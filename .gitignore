@@ -9,6 +9,7 @@ SPEC.sub.md
 
 README.sub.md
 docs/*.sub.md
+skills/**/*.sub.md
 # docs can include e.g., architecture.md, pipeline-reference.md
 
 CLAUDE.md

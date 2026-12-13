@@ -149,7 +149,8 @@ Lead Investigator (LLM) ── tools:
    │                                     └─ returns Verdict JSON (accept | revise | reject)
    └─ submit_report(report_json) ──▶ harness gates (§3.6) ── ok → write outputs, stop
                                                            └ rejected → error text back to Lead
-Stop reasons: submitted | refused | budget_<limit> | timeout | model_error | platform_unavailable
+Stop reasons: submitted | refused | budget_<limit> | model_error | platform_unavailable
+(<limit> = lower-case setting name, e.g. budget_max_llm_calls, budget_run_timeout_s; see §3.6)
 ```
 
 Why this pattern: Supervisor/Hierarchical gives one accountable decision maker (Lead) and specialised workers; Reflection adds an independent check that catches wrong metrics and data traps. Rejected: fixed pipeline (not fully agentic), group chat (unbounded, hard to trace), single agent with self-reflection (no independent verification, fails G1).
@@ -184,7 +185,7 @@ Why this pattern: Supervisor/Hierarchical gives one accountable decision maker (
 - **`budget.py`**: counters for rounds (one round = one `delegate_to_analyst` call), LLM calls (including retries), tool calls, Analyst tool calls per delegation, Critic queries per review, elapsed time. `check_*` raises `BudgetExceeded(limit_name)`; orchestrator converts it to a stop reason.
 - **`skills.py`**: reads `skills/<name>/SKILL.md`, strips front matter, returns text; mapping agent → skills is a constant dict; logs loaded skill names to the trace.
 - **`agents.py`**: builds the three agents with instructions = prompt file + skills, and their tools: Lead gets `delegate_to_analyst`, `request_review`, `submit_report`; Analyst and Critic get the 4 data tools. `delegate_to_analyst` and `request_review` run the worker, parse and validate its JSON (one correction retry, A4), store results in state, return a compact JSON string to the Lead. Every agent uses `default_options={"store": False}` (A1). Workers are exposed as plain async function tools that call `worker.run(...)` (`docs/verified_facts.md` A3.3, B5), not the native `as_tool()`: `as_tool()` runs the worker with streaming, so the call-counting middleware cannot read its token usage and latency, and it returns the worker's text to the Lead before our code can validate it.
-- **`orchestrator.py`**: `run(question, settings) -> RunResult`. Creates run dir `runs/<UTC timestamp>/`, state, budget, trace; runs the Lead; catches `BudgetExceeded`, timeouts, connection errors, model errors; always writes outputs (§5) with a stop reason; never raises to the CLI.
+- **`orchestrator.py`**: `run(question, settings) -> RunResult`. Creates run dir `runs/<UTC timestamp>/`, state, budget, trace; runs the Lead; catches `BudgetExceeded`, timeouts, connection errors, model errors; always writes outputs (§5) with a stop reason; never raises to the CLI. A model request that still times out after `LLM_TIMEOUT_S` (after the one network retry) stops the run with stop reason `budget_llm_timeout_s`, not `model_error`; `budget.py` does not see this timeout, so the orchestrator maps the client's timeout exception to it.
 - **`report.py`**: report JSON schema (§4.4), gate validation (§3.6), markdown rendering. The model writes JSON; code writes markdown.
 - **`trace.py`**: append-only JSONL; redacts any value equal to the key and any header named authorization.
 - **`__main__.py`**: parses one positional question and optional `--run-dir`; prints the report path, status and stop reason; exit code 0 for `complete`/`partial`/`inconclusive`/`refused`, 1 for `error`.
@@ -218,14 +219,14 @@ For schema, `row_count` is the table size (`COUNT(*)`). For sample and query, `r
 ### 3.6 Guards
 
 - **Per-worker caps:** `ANALYST_MAX_TOOL_CALLS` (data tool calls per delegation) and `CRITIC_MAX_QUERIES` (`run_query` calls per review) do not stop the run: over the cap the tool returns a structured error without calling MCP, and the worker answers with the evidence it has.
-- **Budgets:** `MAX_ROUNDS`, `MAX_LLM_CALLS`, `MAX_TOOL_CALLS`, `RUN_TIMEOUT_S`, `LLM_TIMEOUT_S`. On any limit: stop, write a `partial` report from state (findings so far, verdicts, open questions), stop reason `budget_<name>`.
-- **Report gates in `submit_report`** (status `complete` only):
+- **Budgets:** `MAX_ROUNDS`, `MAX_LLM_CALLS`, `MAX_TOOL_CALLS`, `RUN_TIMEOUT_S`, `LLM_TIMEOUT_S`. On any limit: stop, write a `partial` report from state (findings so far, verdicts, open questions), stop reason `budget_<name>` with `<name>` the lower-case setting name (`budget_max_rounds`, `budget_max_llm_calls`, `budget_max_tool_calls`, `budget_run_timeout_s`, `budget_llm_timeout_s`). There is no separate `timeout` stop reason.
+- **Report gates in `submit_report`:** gates 2 and 3 apply to every status the model submits; gates 1 and 4 apply to status `complete` only.
   1. At least one Critic verdict exists in state.
-  2. Every `evidence_id` cited in findings/hypotheses exists in state and came from a successful call.
+  2. Every `evidence_id` cited in findings/hypotheses/data_quality exists in state and came from a successful call.
   3. Every finding has ≥ 1 evidence ID.
   4. If the latest verdict is `reject`, the Lead must have delegated again or must set status `partial`.
   Failing a gate returns the reason to the Lead (costs one LLM call); after 2 gate failures the harness writes a `partial` report.
-- `refused` and `inconclusive` statuses skip gates 1 and 4 but still require valid IDs for any cited evidence.
+- `partial`, `inconclusive` and `refused` therefore skip gates 1 and 4 but must pass gates 2 and 3: every cited evidence ID is valid and every finding cites ≥ 1 evidence ID (a refusal normally has no findings).
 - **Approval points:** none at runtime (read-only). Human approval before the full evaluation run.
 - **Sequential tool execution:** `llm.py` sets `function_invocation_configuration={"allow_concurrent_invocation": False}`, so the calls of one model response run one by one in model order (`docs/verified_facts.md` A4.4). With the default `True`, a Lead response with both `delegate_to_analyst` and `request_review`, or several worker queries, would run concurrently and interleave writes to state, budget counters and evidence IDs. Parallel worker execution is out of scope (§9). Not probed: verify the order in the stage 5 trace.
 - **Idempotency:** data tools are read-only; a repeated identical successful query reuses the existing evidence ID instead of creating a duplicate.
@@ -269,7 +270,7 @@ Prompt files live in `prompts/`. Changes only in the tuning stage, each recorded
   "open_questions": [""]
 }
 ```
-`error` status is set only by the harness. The rendered `report.md` adds stop reason, counters and an evidence appendix (ID → tool and sanitized arguments including SQL when present → row count when available).
+`report.py` rejects a missing or unknown field and a wrong type; `value` is a finite number or `null` (a finding without a number). Gates: §3.6 (2 and 3 for every status, 1 and 4 for `complete` only). `error` status is set only by the harness. The rendered `report.md` adds stop reason, counters and an evidence appendix (ID → tool and sanitized arguments including SQL when present → row count when available).
 
 ### 4.5 Skills
 Each `SKILL.md`: front matter (`name`, `description`) + ≤ 400 words of guidance: `data-discovery` (list → schema → sample before querying; check grain and keys), `revenue-investigation` (define gross/net, compare equal periods, decompose Δnet into volume/price, discount, refund, mix; avoid double counting), `evidence-validation` (recompute key numbers independently, check duplicates on business keys, period filters, join fan-out, causal language). Skills must not contain dataset-specific answers (G8).
