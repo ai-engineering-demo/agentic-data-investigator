@@ -98,9 +98,9 @@ MAX_ROWS_TO_MODEL=50
 LLM_TIMEOUT_S=120
 SEED_DIR=../final-sub/data/seed
 ```
-`config.py`: load once; validate presence and types; `LEHMUS_BASE_URL` must be https; `MCP_URL` must be http(s); fail with a clear message naming the missing variable (never its value). `repr`/`str` of the settings object masks the key. `LEHMUS_BASE_URL` format (with or without `/v1`) is confirmed in stage 1–2. `SEED_DIR` is used only by `eval/compute_ground_truth.py`.
+`config.py`: load once; validate presence and types; `LEHMUS_BASE_URL` must be https; `MCP_URL` must be http(s); fail with a clear message naming the missing variable (never its value). `repr`/`str` of the settings object masks the key. `LEHMUS_BASE_URL` includes `/v1`: the client appends `/responses` (`docs/verified_facts.md` A1.4). `SEED_DIR` is used only by `eval/compute_ground_truth.py`.
 
-`requirements.txt`: only what is used, pinned after stage 1. Expected: the chosen agent framework package(s), `mcp`, `python-dotenv`, `pandas` (eval only), `pytest`. Python 3.14.
+`requirements.txt`: only what is used, pinned after stage 1. Expected: the chosen agent framework package(s), `openai` (injected client for timeout, A1.5), `mcp`, `python-dotenv`, `pandas` (eval only), `pytest`. Python 3.14.
 
 ## 3. Design
 
@@ -118,7 +118,7 @@ SEED_DIR=../final-sub/data/seed
 
 | # | Assumption | Verified in stage | Fallback |
 | --- | --- | --- | --- |
-| A1 | The framework's OpenAI Responses client works with `LEHMUS_BASE_URL` and the key. | 2 | Framework's chat-completions client if Lehmus serves it; else ADK + LiteLLM; else stop and ask. |
+| A1 | The framework's OpenAI Responses client works with `LEHMUS_BASE_URL` and the key, including a tool loop with the default `previous_response_id`. | 2 | `store: False` (full history each request); else the framework's chat-completions client if Lehmus serves it; else ADK + LiteLLM; else stop and ask. |
 | A2 | The chosen model makes correct function calls with typed arguments and continues after tool results, over ≥3 steps. | 2 | Try the next candidate model (Qwen3.8 27B → Qwen3.6-35B-A3B → GPT OSS 120B). |
 | A3 | A worker agent can be exposed to the Lead as a tool (native API or a plain async function that runs the worker). | 1–2 | Plain async function tool that calls the worker agent. |
 | A4 | The model returns parseable JSON when asked in the instructions. | 2 | One correction message with the parse error; then status `error`. |
@@ -173,7 +173,7 @@ Why this pattern: Supervisor/Hierarchical gives one accountable decision maker (
 ### 3.4 Components
 
 - **`config.py`**: §2.
-- **`llm.py`**: one function returning the framework chat client configured from settings (base URL, key, model, timeout). Only file that touches provider settings.
+- **`llm.py`**: one function returning the framework chat client configured from settings (base URL, key, model, timeout). Timeout and retries are set on an injected `AsyncOpenAI` client, because `OpenAIChatClient` has no timeout parameter (`docs/verified_facts.md` A1.5). Only file that touches provider settings.
 - **`mcp_tools.py`**: opens one MCP Streamable HTTP session per run. A factory binds the calling agent to the four async tools in §3.5 for tracing and the Critic cap. Check budgets before calling MCP. Validate the response, apply the model row cap, then store `Evidence(id, agent, tool, args, result, purpose)` in state on success only. Keep sanitized arguments and the tool-specific result shown to the worker. Use §3.6 for repeated queries. Only `run_query` has a purpose.
 - **`state.py`**: `Evidence`, `AnalystResult` (`findings: [{claim, value, unit, evidence_ids}]`, `limitations`), `Verdict` (`verdict`, `issues: [{claim, problem, evidence_ids}]`, `checked_evidence_ids`), `InvestigationState` (question, evidence dict, analyst results, verdicts, gate rejections, counters, stop reason). Plain dataclasses, JSON-serialisable.
 - **`budget.py`**: counters for rounds (one round = one `delegate_to_analyst` call), LLM calls (including retries), tool calls, Critic queries per review, elapsed time. `check_*` raises `BudgetExceeded(limit_name)`; orchestrator converts it to a stop reason.
