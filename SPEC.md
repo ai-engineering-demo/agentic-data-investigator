@@ -174,7 +174,7 @@ Why this pattern: Supervisor/Hierarchical gives one accountable decision maker (
 
 - **`config.py`**: §2.
 - **`llm.py`**: one function returning the framework chat client configured from settings (base URL, key, model, timeout). Only file that touches provider settings.
-- **`mcp_tools.py`**: opens one MCP Streamable HTTP session per run. Exposes 4 async function tools with typed arguments: `list_tables()`, `get_table_schema(table: str)`, `get_table_sample(table: str, limit: int = 5)`, `run_query(sql: str, purpose: str)`. Each call: check budget → call MCP → on `ok` create `Evidence(id, agent, tool, args, columns, rows_truncated, row_count, truncated, purpose)` → return `{"evidence_id", "ok", "columns", "rows", "row_count", "truncated"}`; on error return `{"ok": false, "error": {...}}` without an evidence ID. Never raises into the model loop. A tool factory binds the calling agent name (for the Critic cap and trace).
+- **`mcp_tools.py`**: opens one MCP Streamable HTTP session per run. A factory binds the calling agent to the four async tools in §3.5 for tracing and the Critic cap. Check budgets before calling MCP. Validate the response, apply the model row cap, then store `Evidence(id, agent, tool, args, result, purpose)` in state on success only. Keep sanitized arguments and the tool-specific result shown to the worker. Use §3.6 for repeated queries. Only `run_query` has a purpose.
 - **`state.py`**: `Evidence`, `AnalystResult` (`findings: [{claim, value, unit, evidence_ids}]`, `limitations`), `Verdict` (`verdict`, `issues: [{claim, problem, evidence_ids}]`, `checked_evidence_ids`), `InvestigationState` (question, evidence dict, analyst results, verdicts, gate rejections, counters, stop reason). Plain dataclasses, JSON-serialisable.
 - **`budget.py`**: counters for rounds (one round = one `delegate_to_analyst` call), LLM calls (including retries), tool calls, Critic queries per review, elapsed time. `check_*` raises `BudgetExceeded(limit_name)`; orchestrator converts it to a stop reason.
 - **`skills.py`**: reads `skills/<name>/SKILL.md`, strips front matter, returns text; mapping agent → skills is a constant dict; logs loaded skill names to the trace.
@@ -189,15 +189,26 @@ Why this pattern: Supervisor/Hierarchical gives one accountable decision maker (
 
 | Tool | Agent | Arguments | Returns | Limits |
 | --- | --- | --- | --- | --- |
-| `list_tables` | Analyst, Critic | none | tables + descriptions | counts as tool call |
-| `get_table_schema` | Analyst, Critic | `table: str` | columns, types, descriptions, row_count | |
-| `get_table_sample` | Analyst, Critic | `table: str`, `limit: int ≤ 20` | rows | |
-| `run_query` | Analyst, Critic | `sql: str`, `purpose: str` | evidence_id + rows (≤ `MAX_ROWS_TO_MODEL`) | Critic ≤ `CRITIC_MAX_QUERIES` per review |
+| `list_tables` | Analyst, Critic | none | `tables` with `name`, `description` per table | counts as tool call |
+| `get_table_schema` | Analyst, Critic | `table: str` | `table`, `description`, `columns` with `name`, `type`, `description` per column, `row_count` | |
+| `get_table_sample` | Analyst, Critic | `table: str`, `limit: int = 5` | `columns` (names), `rows`, `row_count`, `truncated` | 1 through server `SAMPLE_MAX_ROWS` (default 20) |
+| `run_query` | Analyst, Critic | `sql: str`, `purpose: str` | `columns` (names), `rows`, `row_count`, `truncated` | Critic ≤ `CRITIC_MAX_QUERIES` per review |
 | `delegate_to_analyst` | Lead | `task: str` | AnalystResult summary JSON | counts a round |
 | `request_review` | Lead | `claims: str` (claims with evidence IDs) | Verdict JSON | |
 | `submit_report` | Lead | `report_json: str` | `"accepted"` or gate error text | |
 
 All tools return structured results and never raise. Least privilege: the Lead has no data tools; no agent has write, file or network tools.
+
+#### MCP contract for worker tools
+
+The first three tools forward their names and arguments unchanged. Map `run_query(sql, purpose)` to `execute_readonly_query(sql)` and keep `purpose` locally. See `app/mcp_server.py` (server tools) and `app/data_service.py` (response fields) in the final-sub repository.
+
+1. If the connection fails at startup or mid-run, stop with `platform_unavailable` and preserve earlier evidence.
+2. Check SDK `is_error` first. A rejected argument can produce a text error without structured data. Return a sanitized `MCP_TOOL_ERROR` in the worker error format below.
+3. Otherwise read `structured_content`. For `ok: false`, preserve the service error code and sanitized message. For example, a rejected write can return `NOT_READ_ONLY` even with `is_error=False`. Missing or malformed content, including a success missing required fields, gives `INVALID_MCP_RESPONSE`. These wrapper codes are local. Every worker error has shape `{"ok": false, "error": {"code": "...", "message": "..."}}`. No failure creates or returns an evidence ID.
+4. For `ok: true`, return the fields in the table plus `ok: true` and `evidence_id`. Keep descriptions intact. Only sample and query results have rows, each a list in column order. An empty list is valid.
+
+For schema, `row_count` is the table size (`COUNT(*)`). For sample and query, `row_count` is the number of rows MCP returned (`len(server_rows)`). Preserve it when sending `server_rows[:MAX_ROWS_TO_MODEL]` to the worker. Set `truncated = server_truncated or len(server_rows) > MAX_ROWS_TO_MODEL`. For example, the current `sales` schema reports 289 rows. A query returning all 289 under the default server cap of 500 shows 50 to the model with `row_count=289` and `truncated=true`. A sample of 5 has `row_count=5` and keeps the server's `truncated=true`.
 
 ### 3.6 Guards
 
@@ -251,7 +262,7 @@ Prompt files live in `prompts/`. Changes only in the tuning stage, each recorded
   "open_questions": [""]
 }
 ```
-`error` status is set only by the harness. The rendered `report.md` adds stop reason, counters and an evidence appendix (ID → SQL → row count).
+`error` status is set only by the harness. The rendered `report.md` adds stop reason, counters and an evidence appendix (ID → tool and sanitized arguments including SQL when present → row count when available).
 
 ### 4.5 Skills
 Each `SKILL.md`: front matter (`name`, `description`) + ≤ 400 words of guidance: `data-discovery` (list → schema → sample before querying; check grain and keys), `revenue-investigation` (define gross/net, compare equal periods, decompose Δnet into volume/price, discount, refund, mix; avoid double counting), `evidence-validation` (recompute key numbers independently, check duplicates on business keys, period filters, join fan-out, causal language). Skills must not contain dataset-specific answers (G8).
