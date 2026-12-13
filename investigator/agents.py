@@ -48,15 +48,26 @@ class CountLlmCalls(ChatMiddleware):
     async def process(self, context: ChatContext, call_next: Callable[[], Awaitable[None]]) -> None:
         self._budget.check_llm_call()
         start = perf_counter()
-        await call_next()
-        usage = getattr(context.result, "usage_details", None)
-        self._trace.write(
-            "llm_call",
-            agent=self._agent,
-            latency_ms=round((perf_counter() - start) * 1000, 1),
-            usage={k: v for k, v in dict(usage).items() if v is not None} if usage else None,
-            counters=asdict(self._budget.counters),
-        )
+        status = "error"
+        error: str | None = None
+        usage = None
+        try:
+            await call_next()
+            status = "ok"
+            usage = getattr(context.result, "usage_details", None)
+        except BaseException as exc:
+            error = type(exc).__name__
+            raise
+        finally:
+            self._trace.write(
+                "llm_call",
+                agent=self._agent,
+                status=status,
+                error=error,
+                latency_ms=round((perf_counter() - start) * 1000, 1),
+                usage={k: v for k, v in dict(usage).items() if v is not None} if usage else None,
+                counters=asdict(self._budget.counters),
+            )
 
 
 def _instructions(agent: str, trace: Trace) -> str:
