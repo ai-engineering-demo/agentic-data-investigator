@@ -1,3 +1,354 @@
-"""MCP client session and the four worker data tools.
+"""MCP client session and the four worker data tools (SPEC §3.4-3.5).
 
-Stub: implemented in stage 4 (SPEC §3.4-3.5)."""
+One Streamable HTTP session is opened per run (`open_mcp_tools`). `McpTools.call` is the
+single path for every data tool call: it checks budgets, calls final-sub over MCP,
+validates the response, truncates rows to `MAX_ROWS_TO_MODEL`, assigns an evidence ID on
+success and writes one trace event. `McpTools.tools_for(agent)` binds the calling agent
+to the four function tools the worker model sees.
+
+Tools never raise: the framework turns an ordinary tool exception into a tool error for
+the model instead of stopping the run (docs/verified_facts.md A2.7). A condition that
+must stop the run (`max_tool_calls`, `run_timeout_s`, lost platform) is therefore
+returned as a structured error and recorded in `state.stop_reason` for the orchestrator.
+"""
+
+import asyncio
+import json
+from collections.abc import AsyncIterator, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import asdict
+from time import perf_counter
+from typing import Annotated, Any
+
+from agent_framework import FunctionTool, tool
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+from mcp.types import CallToolResult
+from pydantic import Field
+
+from investigator.budget import Budget, BudgetExceeded
+from investigator.config import Settings
+from investigator.state import Evidence, InvestigationState
+from investigator.trace import Trace
+
+WORKER_AGENTS = ("analyst", "critic")
+PLATFORM_UNAVAILABLE = "platform_unavailable"  # stop reason (SPEC §3.1)
+
+# Local wrapper error codes (SPEC §3.5). Service codes such as NOT_READ_ONLY pass through.
+MCP_TOOL_ERROR = "MCP_TOOL_ERROR"
+INVALID_MCP_RESPONSE = "INVALID_MCP_RESPONSE"
+LIMIT_REACHED = "LIMIT_REACHED"
+BUDGET_EXCEEDED = "BUDGET_EXCEEDED"
+PLATFORM_ERROR = "PLATFORM_UNAVAILABLE"
+CANCELLED = "CANCELLED"  # trace status only: the call was interrupted and the run is stopping
+
+PER_WORKER_LIMITS = frozenset({"analyst_max_tool_calls", "critic_max_queries"})
+MAX_ERROR_CHARS = 300
+
+# Our tool name -> final-sub MCP tool name. Only run_query is renamed; `purpose` stays local.
+MCP_TOOL_NAMES = {
+    "list_tables": "list_tables",
+    "get_table_schema": "get_table_schema",
+    "get_table_sample": "get_table_sample",
+    "run_query": "execute_readonly_query",
+}
+
+
+class PlatformUnavailable(Exception):
+    """The MCP session could not be opened; the run stops with `platform_unavailable`."""
+
+
+def _error(code: str, message: str) -> dict[str, Any]:
+    return {"ok": False, "error": {"code": code, "message": _clean(message)}}
+
+
+def _clean(text: str) -> str:
+    """One line, bounded length: error text is shown to a model and written to the trace."""
+    text = " ".join(text.split())
+    return text if len(text) <= MAX_ERROR_CHARS else text[: MAX_ERROR_CHARS - 3] + "..."
+
+
+def _is_text(value: Any) -> bool:
+    return isinstance(value, str)
+
+
+def _is_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _all_dicts_with_text(items: Any, keys: tuple[str, ...]) -> bool:
+    return isinstance(items, list) and all(
+        isinstance(item, dict) and all(_is_text(item.get(key)) for key in keys) for item in items
+    )
+
+
+def _tables_view(content: dict[str, Any], max_rows: int) -> dict[str, Any] | None:
+    tables = content.get("tables")
+    if not _all_dicts_with_text(tables, ("name", "description")):
+        return None
+    return {"tables": [{"name": t["name"], "description": t["description"]} for t in tables]}
+
+
+def _schema_view(content: dict[str, Any], max_rows: int) -> dict[str, Any] | None:
+    columns = content.get("columns")
+    if not (
+        _is_text(content.get("table"))
+        and _is_text(content.get("description"))
+        and _all_dicts_with_text(columns, ("name", "type", "description"))
+        and _is_count(content.get("row_count"))
+    ):
+        return None
+    return {
+        "table": content["table"],
+        "description": content["description"],
+        "columns": [{"name": c["name"], "type": c["type"], "description": c["description"]} for c in columns],
+        "row_count": content["row_count"],
+    }
+
+
+def _rows_view(content: dict[str, Any], max_rows: int) -> dict[str, Any] | None:
+    """Sample/query result. `row_count` is what MCP returned, before our row cap (SPEC §3.5)."""
+    columns, rows, truncated = content.get("columns"), content.get("rows"), content.get("truncated")
+    if not (
+        isinstance(columns, list)
+        and all(_is_text(c) for c in columns)
+        and isinstance(rows, list)
+        and all(isinstance(row, list) for row in rows)
+        and isinstance(truncated, bool)
+    ):
+        return None
+    return {
+        "columns": columns,
+        "rows": rows[:max_rows],
+        "row_count": len(rows),
+        "truncated": truncated or len(rows) > max_rows,
+    }
+
+
+VIEWS: dict[str, Callable[[dict[str, Any], int], dict[str, Any] | None]] = {
+    "list_tables": _tables_view,
+    "get_table_schema": _schema_view,
+    "get_table_sample": _rows_view,
+    "run_query": _rows_view,
+}
+
+
+def _text_of(result: CallToolResult) -> str:
+    return " ".join(getattr(item, "text", "") for item in result.content) or "MCP tool reported an error"
+
+
+def worker_view(tool_name: str, result: CallToolResult, max_rows: int) -> dict[str, Any]:
+    """Map one MCP result to the worker format, without an evidence ID (SPEC §3.5 rules 2-4)."""
+    if result.is_error:
+        return _error(MCP_TOOL_ERROR, _text_of(result))
+    content = result.structured_content
+    if not isinstance(content, dict) or not isinstance(content.get("ok"), bool):
+        return _error(INVALID_MCP_RESPONSE, f"{tool_name}: missing or malformed structured content")
+    if content["ok"] is False:
+        error = content.get("error")
+        if not (isinstance(error, dict) and _is_text(error.get("code")) and _is_text(error.get("message"))):
+            return _error(INVALID_MCP_RESPONSE, f"{tool_name}: malformed error response")
+        return _error(error["code"], error["message"])
+    view = VIEWS[tool_name](content, max_rows)
+    if view is None:
+        return _error(INVALID_MCP_RESPONSE, f"{tool_name}: success response is missing required fields")
+    return {"ok": True, **view}
+
+
+class McpTools:
+    """The four data tools over one open MCP session, bound to one run's state."""
+
+    def __init__(
+        self, session: ClientSession, settings: Settings, state: InvestigationState, budget: Budget, trace: Trace
+    ) -> None:
+        self._session = session
+        self._settings = settings
+        self._state = state
+        self._budget = budget
+        self._trace = trace
+        self._evidence_by_call: dict[str, str] = {}  # identical call -> existing evidence ID
+
+    async def call(
+        self, agent: str, tool_name: str, args: dict[str, Any], purpose: str | None = None
+    ) -> dict[str, Any]:
+        """Run one data tool call for `agent` and return the worker result; never raises."""
+        logged_args = dict(args) if purpose is None else {**args, "purpose": purpose}
+        if self._state.stop_reason is not None:
+            response = _error(BUDGET_EXCEEDED, f"The run is stopping ({self._state.stop_reason}); no more tool calls.")
+            return self._traced(agent, tool_name, logged_args, response, latency_ms=None)
+        try:
+            self._budget.check_tool_call(agent, tool_name)
+        except BudgetExceeded as exceeded:
+            return self._refused(agent, tool_name, logged_args, exceeded.limit_name)
+
+        # A hung server must not outlive the run: wait at most the remaining run time. The SDK's
+        # read_timeout_seconds is not enough: its clock starts only after the request is handed
+        # to the transport, which can itself block (docs/verified_facts.md A5.7).
+        remaining_s = max(self._settings.run_timeout_s - self._budget.elapsed_s(), 0.001)
+        start = perf_counter()
+        try:
+            async with asyncio.timeout(remaining_s):
+                result = await self._session.call_tool(MCP_TOOL_NAMES[tool_name], args)
+        except Exception as error:  # timeout or a failed request; the session state is unknown
+            latency_ms = round((perf_counter() - start) * 1000, 1)
+            if self._budget.elapsed_s() >= self._settings.run_timeout_s:
+                return self._refused(agent, tool_name, logged_args, "run_timeout_s", latency_ms)
+            self._stop(PLATFORM_UNAVAILABLE)
+            self._trace.write("error", agent=agent, tool=tool_name, status=PLATFORM_ERROR,
+                              stop_reason=PLATFORM_UNAVAILABLE, message=_clean(_describe(error)))
+            response = _error(PLATFORM_ERROR, "The data platform is unavailable; the run is stopping.")
+            return self._traced(agent, tool_name, logged_args, response, latency_ms)
+        except BaseException:
+            # Cancelled, e.g. because the transport's task group failed when the connection was
+            # lost (docs/verified_facts.md A5.8). Record the call; open_mcp_tools sets the stop reason.
+            latency_ms = round((perf_counter() - start) * 1000, 1)
+            self._traced(agent, tool_name, logged_args, _error(CANCELLED, "The tool call was cancelled."), latency_ms)
+            raise
+        latency_ms = round((perf_counter() - start) * 1000, 1)
+
+        response = worker_view(tool_name, result, self._settings.max_rows_to_model)
+        if response["ok"]:
+            response = self._with_evidence_id(agent, tool_name, args, purpose, response)
+        return self._traced(agent, tool_name, logged_args, response, latency_ms)
+
+    def _with_evidence_id(
+        self, agent: str, tool_name: str, args: dict[str, Any], purpose: str | None, view: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Store a new Evidence, or reuse the ID of an identical earlier call (SPEC §3.6)."""
+        key = json.dumps([tool_name, args], sort_keys=True)
+        existing = self._evidence_by_call.get(key)
+        if existing is not None:
+            return {**self._state.evidence[existing].result, "reused": True}
+        evidence_id = f"E{len(self._state.evidence) + 1}"
+        result = {"ok": True, "evidence_id": evidence_id, **{k: v for k, v in view.items() if k != "ok"}}
+        self._state.evidence[evidence_id] = Evidence(
+            id=evidence_id, agent=agent, tool=tool_name, args=dict(args), result=result, purpose=purpose
+        )
+        self._evidence_by_call[key] = evidence_id
+        return result
+
+    def _refused(
+        self, agent: str, tool_name: str, logged_args: dict[str, Any], limit_name: str, latency_ms: float | None = None
+    ) -> dict[str, Any]:
+        """Structured error for a limit; a run budget also records the stop reason."""
+        if limit_name in PER_WORKER_LIMITS:
+            limit = getattr(self._settings, limit_name)
+            response = _error(
+                LIMIT_REACHED,
+                f"{limit_name}={limit} reached; no more calls of this kind. Answer with the evidence you have.",
+            )
+            return self._traced(agent, tool_name, logged_args, response, latency_ms)
+        stop_reason = f"budget_{limit_name}"
+        self._stop(stop_reason)
+        self._trace.write("budget_stop", agent=agent, tool=tool_name, stop_reason=stop_reason,
+                          counters=asdict(self._state.counters))
+        response = _error(BUDGET_EXCEEDED, f"Run budget {limit_name} reached; the run is stopping.")
+        return self._traced(agent, tool_name, logged_args, response, latency_ms)
+
+    def _stop(self, stop_reason: str) -> None:
+        if self._state.stop_reason is None:
+            self._state.stop_reason = stop_reason
+
+    def _traced(
+        self, agent: str, tool_name: str, logged_args: dict[str, Any], response: dict[str, Any], latency_ms: float | None
+    ) -> dict[str, Any]:
+        ok = response["ok"]
+        self._trace.write(
+            "tool_call",
+            agent=agent,
+            tool=tool_name,
+            args=logged_args,
+            status="ok" if ok else response["error"]["code"],
+            evidence_id=response.get("evidence_id"),
+            reused=response.get("reused", False),
+            row_count=response.get("row_count"),
+            truncated=response.get("truncated"),
+            latency_ms=latency_ms,
+            counters=asdict(self._state.counters),
+        )
+        return response
+
+    def tools_for(self, agent: str) -> list[FunctionTool]:
+        """The four function tools for one worker; each call is traced and capped as `agent`."""
+        if agent not in WORKER_AGENTS:
+            raise ValueError(f"Data tools are only for {', '.join(WORKER_AGENTS)}, not {agent!r}")
+
+        @tool
+        async def list_tables() -> str:
+            """List the tables you can query, with a description of each. Call this first."""
+            return json.dumps(await self.call(agent, "list_tables", {}))
+
+        @tool
+        async def get_table_schema(
+            table: Annotated[str, Field(description="Table name from list_tables")],
+        ) -> str:
+            """Describe one table: its columns (name, type, meaning) and total row count."""
+            return json.dumps(await self.call(agent, "get_table_schema", {"table": table}))
+
+        @tool
+        async def get_table_sample(
+            table: Annotated[str, Field(description="Table name from list_tables")],
+            limit: Annotated[int, Field(description="Number of rows to return (small positive integer)")] = 5,
+        ) -> str:
+            """Return the first rows of one table to see real values."""
+            return json.dumps(await self.call(agent, "get_table_sample", {"table": table, "limit": limit}))
+
+        @tool
+        async def run_query(
+            sql: Annotated[str, Field(description="One read-only SQL query (SELECT or WITH ... SELECT)")],
+            purpose: Annotated[str, Field(description="What this query tests, in one sentence")],
+        ) -> str:
+            """Run one read-only SQL query. Rows shown to you are capped; row_count is the full count
+            returned and truncated=true means rows were cut, so aggregate in SQL."""
+            return json.dumps(await self.call(agent, "run_query", {"sql": sql}, purpose=purpose))
+
+        return [list_tables, get_table_schema, get_table_sample, run_query]
+
+
+@asynccontextmanager
+async def open_mcp_tools(
+    settings: Settings, state: InvestigationState, budget: Budget, trace: Trace
+) -> AsyncIterator[McpTools]:
+    """Open the run's MCP session; raise `PlatformUnavailable` if it fails (SPEC §3.5 rule 1).
+
+    Connection refused surfaces as an `ExceptionGroup` (docs/verified_facts.md A5.8),
+    possibly only when the transport closes, so every failure before the session is
+    ready is mapped to `PlatformUnavailable`. A connection lost mid-run makes the
+    transport's task group fail: it cancels the caller's body (including a pending
+    tool call) and raises an `ExceptionGroup` on exit, also mapped to
+    `PlatformUnavailable`. Evidence already in `state` is kept. An exception raised by
+    the caller's body would come out wrapped in nested `ExceptionGroup`s, so it is held
+    until the session is closed and re-raised as is.
+    """
+    ready = False
+    body_done = False  # the caller's body returned or raised, i.e. was not cancelled
+    body_error: Exception | None = None
+    try:
+        async with AsyncExitStack() as stack:
+            read, write = await stack.enter_async_context(streamable_http_client(settings.mcp_url))
+            session = await stack.enter_async_context(ClientSession(read, write))
+            await session.initialize()
+            ready = True
+            try:
+                yield McpTools(session, settings, state, budget, trace)
+            except Exception as error:
+                body_error = error
+            body_done = True
+    except Exception as error:
+        if body_done:
+            raise
+        reason = "MCP connection lost during the run" if ready else f"Cannot open MCP session at {settings.mcp_url}"
+        message = _clean(f"{reason}: {_describe(error)}")
+        if state.stop_reason is None:
+            state.stop_reason = PLATFORM_UNAVAILABLE
+        trace.write("error", status=PLATFORM_ERROR, stop_reason=PLATFORM_UNAVAILABLE, message=message)
+        raise PlatformUnavailable(message) from error
+    if body_error is not None:
+        raise body_error
+
+
+def _describe(error: BaseException) -> str:
+    """Name the first leaf exception, e.g. `ConnectError: All connection attempts failed`."""
+    while isinstance(error, BaseExceptionGroup) and error.exceptions:
+        error = error.exceptions[0]
+    return f"{type(error).__name__}: {error}"
