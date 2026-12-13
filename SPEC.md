@@ -88,17 +88,22 @@ Do **not** create: a separate architecture doc (report.md covers it), a web UI, 
 LEHMUS_API_KEY=<put your key here>
 LEHMUS_BASE_URL=https://api.lehmus-ai.oulu.fi/v1
 LEHMUS_MODEL=<model id chosen in stage 2>
+# Optional per-agent model ids; empty = LEHMUS_MODEL
+LEHMUS_MODEL_LEAD=
+LEHMUS_MODEL_ANALYST=
+LEHMUS_MODEL_CRITIC=
 MCP_URL=http://127.0.0.1:8000/mcp
 MAX_ROUNDS=4
 MAX_LLM_CALLS=25
 MAX_TOOL_CALLS=20
 CRITIC_MAX_QUERIES=3
+ANALYST_MAX_TOOL_CALLS=10
 RUN_TIMEOUT_S=600
 MAX_ROWS_TO_MODEL=50
 LLM_TIMEOUT_S=120
 SEED_DIR=../final-sub/data/seed
 ```
-`config.py`: load once; validate presence and types; `LEHMUS_BASE_URL` must be https; `MCP_URL` must be http(s); fail with a clear message naming the missing variable (never its value). `repr`/`str` of the settings object masks the key. `LEHMUS_BASE_URL` includes `/v1`: the client appends `/responses` (`docs/verified_facts.md` A1.4). `SEED_DIR` is used only by `eval/compute_ground_truth.py`.
+`config.py`: load once; validate presence and types; `LEHMUS_BASE_URL` must be https; `MCP_URL` must be http(s); fail with a clear message naming the missing variable (never its value). `repr`/`str` of the settings object masks the key. A value still equal to a `<...>` placeholder from `.env.example` is rejected. `LEHMUS_MODEL_LEAD`, `LEHMUS_MODEL_ANALYST`, `LEHMUS_MODEL_CRITIC` are optional; empty means `LEHMUS_MODEL`. `LEHMUS_BASE_URL` includes `/v1`: the client appends `/responses` (`docs/verified_facts.md` A1.4). `SEED_DIR` is used only by `eval/compute_ground_truth.py`.
 
 `requirements.txt`: only what is used, pinned after stage 1. Expected: the chosen agent framework package(s), `openai` (injected client for timeout, A1.5), `mcp`, `python-dotenv`, `pandas` (eval only), `pytest`. Python 3.14.
 
@@ -118,8 +123,8 @@ SEED_DIR=../final-sub/data/seed
 
 | # | Assumption | Verified in stage | Fallback |
 | --- | --- | --- | --- |
-| A1 | The framework's OpenAI Responses client works with `LEHMUS_BASE_URL` and the key, including a tool loop with the default `previous_response_id`. | 2 | `store: False` (full history each request); else the framework's chat-completions client if Lehmus serves it; else ADK + LiteLLM; else stop and ask. |
-| A2 | The chosen model makes correct function calls with typed arguments and continues after tool results, over ≥3 steps. | 2 | Try the next candidate model (Qwen3.8 27B → Qwen3.6-35B-A3B → GPT OSS 120B). |
+| A1 | The framework's OpenAI Responses client works with `LEHMUS_BASE_URL` and the key, including a tool loop. **Stage 2 result:** Lehmus rejects the default `previous_response_id` (HTTP 501), so every agent **must** use `default_options={"store": False}` (full history each request); with it the tool loop works (`docs/verified_facts.md` B2, B3). | 2 | If `store: False` stops working: the framework's chat-completions client if Lehmus serves it; else ADK + LiteLLM; else stop and ask. |
+| A2 | The chosen model makes correct function calls with typed arguments and continues after tool results, over ≥3 steps. **Stage 2 result:** Qwen3.8 27B `Qwen3.8-27B` passed all spike checks and is used for all three agents (B4, B.4). | 2 | Try the next candidate model, for all agents or only the failing one: Gemma4 31B `jwwqblcgkizlhxjjbkcp` (passed the tool checks, failed strict JSON, B7) → Qwen3.8-Flash-Next-NVFP4 `Qwen3.8-Flash-Next-NVFP4` (not tested). Excluded: Qwen3.6-35B-A3B `ctraxdkjuwfrlivzrhgt` (no tool loop possible: Lehmus has no `previous_response_id`, and with `store: False` the framework cannot replay its reasoning items, B6); GPT OSS 120B `azsydsttjnlbfjbgqnwd` (not listed by `GET /v1/models`, B8). API ids from `../docs/assignment.md`. |
 | A3 | A worker agent can be exposed to the Lead as a tool (native API or a plain async function that runs the worker). | 1–2 | Plain async function tool that calls the worker agent. |
 | A4 | The model returns parseable JSON when asked in the instructions. | 2 | One correction message with the parse error; then status `error`. |
 | A5 | `mcp` SDK client connects to final-sub over Streamable HTTP and calls tools from inside the framework's event loop. | 2 | Stop and ask. |
@@ -167,18 +172,18 @@ Why this pattern: Supervisor/Hierarchical gives one accountable decision maker (
 | Critic | `prompts/critic.md` + `evidence-validation` skill | Claims under review + the referenced evidence records (SQL, columns, truncated rows) | Lead's and Analyst's reasoning text |
 
 - Each worker call starts a **fresh** conversation (no carried-over thread), so worker context does not grow across rounds; continuity comes from the evidence index.
-- Token budget per call: TBD after stage 2 measures the model's context limit and actual prompt sizes (A7). Target: largest prompt ≤ 50% of the context window.
+- Token budget per call: the context window of `Qwen3.8-27B` is 262144 tokens (`max_model_len` from `GET /v1/models`, `docs/verified_facts.md` B8; fallback Gemma4 31B: 131072). Target: largest prompt ≤ 50% of the context window (131072 tokens for `Qwen3.8-27B`). Actual prompt sizes are measured from token usage in stages 5–6 (A7). Because of `store: False` (A1), each tool-loop request resends the whole history, so input tokens grow with every step.
 - Memory: only `InvestigationState` for one run. Nothing persists across runs.
 
 ### 3.4 Components
 
 - **`config.py`**: §2.
-- **`llm.py`**: one function returning the framework chat client configured from settings (base URL, key, model, timeout). Timeout and retries are set on an injected `AsyncOpenAI` client, because `OpenAIChatClient` has no timeout parameter (`docs/verified_facts.md` A1.5). Only file that touches provider settings.
-- **`mcp_tools.py`**: opens one MCP Streamable HTTP session per run. A factory binds the calling agent to the four async tools in §3.5 for tracing and the Critic cap. Check budgets before calling MCP. Validate the response, apply the model row cap, then store `Evidence(id, agent, tool, args, result, purpose)` in state on success only. Keep sanitized arguments and the tool-specific result shown to the worker. Use §3.6 for repeated queries. Only `run_query` has a purpose.
+- **`llm.py`**: one function returning the framework chat client for one agent, configured from settings (base URL, key, that agent's model, timeout). Timeout is set and `max_retries=0` on an injected `AsyncOpenAI` client, because `OpenAIChatClient` has no timeout parameter and SDK retries are invisible to the budget (`docs/verified_facts.md` A1.5, A1.7). The harness retries a transient network error at most once and counts the retry in `MAX_LLM_CALLS`. Only file that touches provider settings.
+- **`mcp_tools.py`**: opens one MCP Streamable HTTP session per run. A factory binds the calling agent to the four async tools in §3.5 for tracing and the per-worker caps (Analyst tool calls, Critic queries). Check budgets before calling MCP. Validate the response, apply the model row cap, then store `Evidence(id, agent, tool, args, result, purpose)` in state on success only. Keep sanitized arguments and the tool-specific result shown to the worker. Use §3.6 for repeated queries. Only `run_query` has a purpose.
 - **`state.py`**: `Evidence`, `AnalystResult` (`findings: [{claim, value, unit, evidence_ids}]`, `limitations`), `Verdict` (`verdict`, `issues: [{claim, problem, evidence_ids}]`, `checked_evidence_ids`), `InvestigationState` (question, evidence dict, analyst results, verdicts, gate rejections, counters, stop reason). Plain dataclasses, JSON-serialisable.
-- **`budget.py`**: counters for rounds (one round = one `delegate_to_analyst` call), LLM calls (including retries), tool calls, Critic queries per review, elapsed time. `check_*` raises `BudgetExceeded(limit_name)`; orchestrator converts it to a stop reason.
+- **`budget.py`**: counters for rounds (one round = one `delegate_to_analyst` call), LLM calls (including retries), tool calls, Analyst tool calls per delegation, Critic queries per review, elapsed time. `check_*` raises `BudgetExceeded(limit_name)`; orchestrator converts it to a stop reason.
 - **`skills.py`**: reads `skills/<name>/SKILL.md`, strips front matter, returns text; mapping agent → skills is a constant dict; logs loaded skill names to the trace.
-- **`agents.py`**: builds the three agents with instructions = prompt file + skills, and their tools: Lead gets `delegate_to_analyst`, `request_review`, `submit_report`; Analyst and Critic get the 4 data tools. `delegate_to_analyst` and `request_review` run the worker, parse and validate its JSON (one correction retry, A4), store results in state, return a compact JSON string to the Lead.
+- **`agents.py`**: builds the three agents with instructions = prompt file + skills, and their tools: Lead gets `delegate_to_analyst`, `request_review`, `submit_report`; Analyst and Critic get the 4 data tools. `delegate_to_analyst` and `request_review` run the worker, parse and validate its JSON (one correction retry, A4), store results in state, return a compact JSON string to the Lead. Every agent uses `default_options={"store": False}` (A1). Workers are exposed as plain async function tools that call `worker.run(...)` (`docs/verified_facts.md` A3.3, B5), not the native `as_tool()`: `as_tool()` runs the worker with streaming, so the call-counting middleware cannot read its token usage and latency, and it returns the worker's text to the Lead before our code can validate it.
 - **`orchestrator.py`**: `run(question, settings) -> RunResult`. Creates run dir `runs/<UTC timestamp>/`, state, budget, trace; runs the Lead; catches `BudgetExceeded`, timeouts, connection errors, model errors; always writes outputs (§5) with a stop reason; never raises to the CLI.
 - **`report.py`**: report JSON schema (§4.4), gate validation (§3.6), markdown rendering. The model writes JSON; code writes markdown.
 - **`trace.py`**: append-only JSONL; redacts any value equal to the key and any header named authorization.
@@ -189,7 +194,7 @@ Why this pattern: Supervisor/Hierarchical gives one accountable decision maker (
 
 | Tool | Agent | Arguments | Returns | Limits |
 | --- | --- | --- | --- | --- |
-| `list_tables` | Analyst, Critic | none | `tables` with `name`, `description` per table | counts as tool call |
+| `list_tables` | Analyst, Critic | none | `tables` with `name`, `description` per table | every data tool call counts toward `MAX_TOOL_CALLS`; Analyst ≤ `ANALYST_MAX_TOOL_CALLS` per delegation |
 | `get_table_schema` | Analyst, Critic | `table: str` | `table`, `description`, `columns` with `name`, `type`, `description` per column, `row_count` | |
 | `get_table_sample` | Analyst, Critic | `table: str`, `limit: int = 5` | `columns` (names), `rows`, `row_count`, `truncated` | 1 through server `SAMPLE_MAX_ROWS` (default 20) |
 | `run_query` | Analyst, Critic | `sql: str`, `purpose: str` | `columns` (names), `rows`, `row_count`, `truncated` | Critic ≤ `CRITIC_MAX_QUERIES` per review |
@@ -212,7 +217,8 @@ For schema, `row_count` is the table size (`COUNT(*)`). For sample and query, `r
 
 ### 3.6 Guards
 
-- **Budgets:** `MAX_ROUNDS`, `MAX_LLM_CALLS`, `MAX_TOOL_CALLS`, `CRITIC_MAX_QUERIES`, `RUN_TIMEOUT_S`, `LLM_TIMEOUT_S`. On any limit: stop, write a `partial` report from state (findings so far, verdicts, open questions), stop reason `budget_<name>`.
+- **Per-worker caps:** `ANALYST_MAX_TOOL_CALLS` (data tool calls per delegation) and `CRITIC_MAX_QUERIES` (`run_query` calls per review) do not stop the run: over the cap the tool returns a structured error without calling MCP, and the worker answers with the evidence it has.
+- **Budgets:** `MAX_ROUNDS`, `MAX_LLM_CALLS`, `MAX_TOOL_CALLS`, `RUN_TIMEOUT_S`, `LLM_TIMEOUT_S`. On any limit: stop, write a `partial` report from state (findings so far, verdicts, open questions), stop reason `budget_<name>`.
 - **Report gates in `submit_report`** (status `complete` only):
   1. At least one Critic verdict exists in state.
   2. Every `evidence_id` cited in findings/hypotheses exists in state and came from a successful call.
@@ -269,7 +275,7 @@ Each `SKILL.md`: front matter (`name`, `description`) + ≤ 400 words of guidanc
 
 ## 5. Outputs and reproducibility
 
-Per run in `runs/<ts>/`: `report.json`, `report.md`, `trace.jsonl`, `meta.json` (package versions, model id, base URL host, budgets, git commit, start/end UTC, stop reason, counters; no key). Evaluation: `eval/results/<ts>/` with one run dir per scenario repetition plus `summary.json`, `metrics.md` and `human_checks.json` (written by the human, §6). README records: number of full evaluation runs, prompt changes and reasons, which run was submitted and why. Known non-determinism: model outputs vary between runs; mitigated by repetitions and fixed thresholds, not by cherry-picking.
+Per run in `runs/<ts>/`: `report.json`, `report.md`, `trace.jsonl`, `meta.json` (package versions, model id per agent, base URL host, budgets, git commit, start/end UTC, stop reason, counters; no key: build it from selected `Settings` fields, never `dataclasses.asdict(settings)`, which contains the key). Evaluation: `eval/results/<ts>/` with one run dir per scenario repetition plus `summary.json`, `metrics.md` and `human_checks.json` (written by the human, §6). README records: number of full evaluation runs, prompt changes and reasons, which run was submitted and why. Known non-determinism: model outputs vary between runs; mitigated by repetitions and fixed thresholds, not by cherry-picking.
 
 ## 6. Evaluation
 
@@ -329,4 +335,4 @@ Bias note: Analyst and Critic use the same model, so their errors can correlate.
 
 ## 9. Out of scope (future work)
 
-Input guardrail with `gpt-oss-safeguard-20b`; different models per agent; interactive clarification; long-term memory; RAG over documentation; web UI; real S3/Delta data; parallel worker execution; cloud deployment.
+Input guardrail with `gpt-oss-safeguard-20b`; interactive clarification; long-term memory; RAG over documentation; web UI; real S3/Delta data; parallel worker execution; cloud deployment.

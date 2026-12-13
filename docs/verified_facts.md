@@ -84,7 +84,7 @@ Proof: `.venv/bin/python -c "import importlib.metadata as m; ..."` and `.venv/bi
 | A4.1 | **Count every model call with chat middleware.** Subclass `agent_framework.ChatMiddleware` and implement `async def process(self, context: ChatContext, call_next) -> None` (call `await call_next()`); after `call_next()` `context.result` holds the `ChatResponse`. Register on the client (`OpenAIChatClient(..., middleware=[m])`) or on the agent (`Agent(..., middleware=[m])`). The tool loop calls it once per model request: 1 tool call → 2 calls (Probe 3, client-level; Probe 9, agent-level). A middleware on a client shared by two agents counted both agents' calls (Probe 5: outer 2 + inner 1 = 3). A decorator form `@chat_middleware` also exists (not probed). | `inspect.signature(ChatMiddleware.process)`; `SP/agent_framework/_middleware.py:1023-1083`; Probes 3, 5, 9 |
 | A4.2 | Tool calls can be hooked the same way with `FunctionMiddleware.process(context: FunctionInvocationContext, call_next)` (signature verified, not probed). Our own tool functions can also count themselves. | `inspect.signature(FunctionMiddleware.process)` |
 | A4.3 | **Token usage:** `AgentResponse.usage_details` is a dict (`UsageDetails`) with `input_token_count`, `output_token_count`, `total_token_count` (+ cache/reasoning counts), summed over all model calls in the run. Probe: 2 calls × (10 in, 5 out) → `input_token_count=20, output_token_count=10, total_token_count=30`. Filled from the Responses `usage` object; whether Lehmus returns `usage`: **unknown** (stage 2). | `_types.py:584`; `_chat_client.py:4690-4710`; `_tools.py:6106, 6198-6205`; Probe 3 |
-| A4.4 | **Cap tool-loop iterations:** `OpenAIChatClient(..., function_invocation_configuration={"max_iterations": N, "max_function_calls": M})` (a `TypedDict`). Defaults: `max_iterations=40`, `max_function_calls=None` (unlimited), `max_consecutive_errors_per_request=3`, `allow_concurrent_invocation=True`. `max_iterations` caps model round-trips; `max_function_calls` caps tool executions and is checked **after** each batch of parallel calls (best effort). | `SP/agent_framework/_tools.py:110-111, 2109-2230`; `inspect.signature(OpenAIChatClient.__init__)` |
+| A4.4 | **Cap tool-loop iterations:** `OpenAIChatClient(..., function_invocation_configuration={"max_iterations": N, "max_function_calls": M})` (a `TypedDict`). Defaults: `max_iterations=40`, `max_function_calls=None` (unlimited), `max_consecutive_errors_per_request=3`, `allow_concurrent_invocation=True`. `max_iterations` caps model round-trips; `max_function_calls` caps tool executions and is checked **after** each batch of parallel calls (best effort). `max_duration_seconds` (default `None`) is a wall-clock budget for the whole tool loop: it is also checked only after each batch, so it does not interrupt a model call or tool that is running; when exceeded, tools are disabled and the model is asked for a text answer (same path as `max_function_calls`). Not probed. Impact: it can help `RUN_TIMEOUT_S` but cannot replace a hard timeout around the run. | `SP/agent_framework/_tools.py:110-111, 2109-2230` (`max_duration_seconds`: 2129-2139, 2168-2174); `inspect.signature(OpenAIChatClient.__init__)` |
 | A4.5 | **When `max_iterations` is reached the framework makes one extra model call** with `tool_choice="none"` to force a text answer. Probe: `max_iterations=2`, model kept calling a tool → **3** model calls, last request `tool_choice: "none"`, text `'forced final'`. Impact: worst case per run = `max_iterations + 1` model calls; our budget must count via middleware (A4.1), not assume `max_iterations`. | `_tools.py:6077, 6169-6205`; Probe 4 |
 | A4.6 | Because the cap is on the client, agents that need different caps need different client instances (or the per-run override, which was not verified: **unknown**). | `_chat_client.py:4838-4858` |
 
@@ -110,7 +110,81 @@ Proof: `.venv/bin/python -c "import importlib.metadata as m; ..."` and `.venv/bi
 
 ## Part B: behaviour on Lehmus (stage 2)
 
-Not started. Filled in stage 2.
+> **What:** results of `scripts/spike_lehmus.py` against the real Lehmus API and the running final-sub. **Why:** Part A proves what the framework sends; only a real run proves what Lehmus and each model accept. **Result:** with `store: False`, `Qwen3.8-27B` passed all 7 checks; `Gemma4 31B` passed checks 1–4 and failed check 5; `Qwen3.6-35B-A3B` failed check 2. The human chooses the model (PROMPTS step 2).
+
+### B.0 Runs
+
+All runs: 2026-12-13, host `api.lehmus-ai.oulu.fi`, route `POST /v1/responses` (A1.4), `OpenAIChatClient` with an injected `AsyncOpenAI(timeout=120.0, max_retries=0)` (A1.5, A1.7), `max_iterations=5` (A4.4). An agent-level `ChatMiddleware` (A4.1) counts each model request **before** it is sent; the script stops a model at its first failed check (SPEC §0.1 rule 5) and never retries.
+
+| Run | Command | Agent options | Models | LLM calls counted | HTTP requests sent |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `.venv/bin/python scripts/spike_lehmus.py` | default (tool loop uses `previous_response_id`, A1.9) | `Qwen3.8-27B` | 3 | 3 |
+| 2 | `... spike_lehmus.py ctraxdkjuwfrlivzrhgt jwwqblcgkizlhxjjbkcp --checks 1,2,3 --max-llm-calls 22` | `store: False` | `Qwen3.8-27B`, `ctraxdkjuwfrlivzrhgt` (Qwen3.6-35B-A3B), `jwwqblcgkizlhxjjbkcp` (Gemma4 31B) | 17 | 16 (B6) |
+| 3 | `... spike_lehmus.py jwwqblcgkizlhxjjbkcp --checks 4,5,6,7 --max-llm-calls 20` | `store: False` | `Qwen3.8-27B`, Gemma4 31B | 17 | 17 |
+| | | | **Stage total** | **37 / 40** | **36** |
+
+Model choice for runs 2–3: `Qwen3.8-27B` (current `LEHMUS_MODEL`), Qwen3.6-35B-A3B (SPEC A2 fallback 2) and Gemma4 31B in place of GPT OSS 120B, which `GET /v1/models` does not list (B8). Qwen3.8-Flash-Next-NVFP4 and Muse Glimmer 30B NVFP4 were not tested (budget).
+
+Token usage fields (from `AgentResponse.usage_details`, A4.3): `input_token_count` = tokens the model read (instructions + input + tool schemas + replayed history); `output_token_count` = tokens it wrote; `total_token_count` = input + output; `cache_read_input_token_count` = part of the input served from the server's prompt cache. Example, Qwen3.8-27B check 1: 83 in + 8 out = 91 total. Values below are "in / out / total" summed over the non-streamed requests of one check.
+
+### B.1 Results per check
+
+| # | Check (assumption) | Qwen3.8-27B | Gemma4 31B | Qwen3.6-35B-A3B |
+| --- | --- | --- | --- | --- |
+| 1 | Plain request (A1) | PASS; `The capital of Finland is Helsinki.`; 0.41 s; 83 / 8 / 91 | PASS; same text; 0.41 s; 86 / 8 / 94 | PASS; text starts with `\n\n`; 1.41 s; 81 / 136 / 217 |
+| 2 | Tool `add(a: int, b: int)` (A2) | Run 1 (default options): **FAIL**, HTTP 501 (B.2). Run 2 (`store: False`): PASS; raw args `{"a": 1234, "b": 5678}`; answer `6912`; 2 requests, 1.13 s; 920 / 59 / 979 | PASS; raw args `{"a": 1234, "b": 5678}`; 2 requests, 1.96 s; 367 / 42 / 409 | **FAIL** before the 2nd request was sent (B.2); 1 request, 3.55 s; 415 / 356 / 771 |
+| 3 | `get_value` → `get_value` → `multiply` (A2) | PASS; each call from a separate model turn; raw args `{"key": "pointer"}`, `{"key": "unit_price_b"}`, `{"a": 3.75, "b": 6.2}`; answer `23.25`; 4 requests, 2.76 s; 2566 / 144 / 2710 | PASS; same 3 calls and answer; 4 requests, 3.66 s; 1184 / 78 / 1262 | not run |
+| 4 | Agent as tool (A3) | PASS both. Native `as_tool()`: tool arg `{"task": "What is the reference code?"}`, tool result `The reference code is ZQ-4471-MAPLE.`, final `The code is ZQ-4471-MAPLE`, 1.50 s. Plain async tool: same result, 1.25 s. 6 requests (outer 2 + inner 1, twice) | PASS both; final `The code is ZQ-4471-MAPLE.`; native 2.60 s, plain 2.58 s; 6 requests | not run |
+| 5 | JSON `{"verdict", "issues"}` (A4) | PASS on first try: `{"verdict": "revise", "issues": [...]}` (15% vs 10%); 1 request, 1.81 s; 140 / 105 / 245 | **FAIL**: both replies wrapped in a ```` ```json ```` fence, so `json.loads` failed at char 0 (B.2); 2 requests, 6.66 s | not run |
+| 6 | MCP in the framework's event loop (A5) | PASS; direct `execute_readonly_query` → `{'ok': True, 'columns': ['count_star()'], 'rows': [[289]], 'row_count': 1, 'truncated': False}` in 0.07 s (connect + init + list + call); agent SQL `SELECT COUNT(*) AS row_count FROM sales;`; answer `There are **289 rows** ...`; 2 requests, 1.15 s; 895 / 51 / 946 | not run (stopped at 5) | not run |
+| 7 | Prompt size / context (A7) | largest spike instructions 161 chars; `max_model_len` 262144 (B8); 0 requests | not run; `max_model_len` 131072 from the run-2 listing (B8) | not run; `max_model_len` 131072 (B8) |
+
+Latency per model, over all non-streamed requests: **Qwen3.8-27B** 15 requests, mean 0.64 s, max 1.81 s; **Gemma4 31B** 14 requests, mean 1.22 s, max 3.33 s; **Qwen3.6-35B-A3B** 2 requests, 1.40 s and 3.55 s. A6 estimate = 25 calls × mean: Qwen3.8-27B 25 × 0.64 s = 16 s; Gemma4 25 × 1.22 s = 31 s; both far below `RUN_TIMEOUT_S=600`. Caveat: spike prompts are small (≤ 161 chars of instructions); real prompts with skills and evidence will be longer.
+
+### B.2 Exact errors
+
+Run 1, Qwen3.8-27B, check 2, 2nd request (default options):
+```text
+agent_framework.exceptions.ChatClientException: ("<class 'agent_framework_openai._chat_client.OpenAIChatClient'> service failed to complete the prompt: Error code: 501 - previous_response_id is not supported", InternalServerError('Error code: 501 - previous_response_id is not supported'))
+    caused by: openai.InternalServerError: Error code: 501 - previous_response_id is not supported [status_code=501, body={'message': 'previous_response_id is not supported', 'type': 'invalid_request_error'}]
+```
+
+Run 2, Qwen3.6-35B-A3B, check 2, before the 2nd request (`store: False`):
+```text
+agent_framework.exceptions.ChatClientInvalidRequestException: Stateless replay cannot reconstruct reasoning item(s) rs_a26f201684aad0ca for call(s) chatcmpl-tool-9ae0c30c4225b6a8 because required reasoning replay data is missing or invalid. Use service-side continuation or explicitly configured atomic compaction to exclude each complete reasoning/tool-call group.
+```
+
+Run 3, Gemma4 31B, check 5 (first reply and the reply after one correction were identical):
+```text
+CheckFailed: invalid after one correction: Expecting value: line 1 column 1 (char 0); first='```json\n{"verdict": "reject", "issues": [{"claim": "Revenue grew by 10% from 200 to 230", "problem": "The arithmetic is incorrect; a growth from 200 to 230 is a 15% increase, not 10%."}]}\n```'
+```
+
+### B.3 Facts established
+
+| # | Fact | Proof |
+| --- | --- | --- |
+| B1 | Lehmus accepts the framework's Responses request (A1.10) with and without function tool definitions, and returns a `usage` object that the framework maps to `usage_details` (answers the `unknown` in A4.3 and A1.12). | All three models, check 1–2 first request: HTTP 200 |
+| B2 | **Lehmus rejects `previous_response_id`** with HTTP 501, body `{'message': 'previous_response_id is not supported', 'type': 'invalid_request_error'}` (answers A1.9). The framework's default tool loop therefore cannot finish any tool call on Lehmus. It surfaces as `ChatClientException` with `__cause__` `openai.InternalServerError` (`status_code=501`), as in A1.11. | B.2, run 1 |
+| B3 | **With `Agent(..., default_options={"store": False})` the tool loop works on Lehmus**: each request replays the full history, and Lehmus accepts the `store`, `function_call` and `function_call_output` input items. Impact: input tokens grow with each loop step (Qwen3.8-27B check 3: 568 → 613 → 661 → 724 input tokens). | Runs 2–3, checks 2–4 and 6 |
+| B4 | Qwen3.8-27B and Gemma4 31B send function arguments with JSON types matching the schema (`int` for `add`, numbers for `multiply`, strings for `get_value`/`task`) and continue after tool results over 3 dependent steps. | B.1 checks 2–3, raw `function_call` arguments |
+| B5 | **Agent as tool works both ways on Lehmus** (native `as_tool()` with a streamed inner run, and a plain async function tool calling `inner.run()`). With `as_tool()` the inner run is streamed: the middleware sees it (counted), but `context.result` is a stream, so per-request latency (0.0 s) and token usage (`None`) are not available from the middleware. The plain function tool gives the inner run's usage normally. | Run 3 check 4, `llm_call` lines with `streamed: True, usage: None` |
+| B6 | **Qwen3.6-35B-A3B cannot run a tool loop with `store: False` in this framework version.** Its response contains a reasoning item without replayable encrypted content; the framework refuses to build the next stateless request (`_validate_reasoning_groups_for_stateless_replay`, called at `SP/agent_framework_openai/_chat_client.py:1894`, defined at 1915, raises at 2005; with `store: False` it adds `include: ["reasoning.encrypted_content"]`, lines 1772-1776). The error is raised during request preparation, so the counted 2nd request was **not** sent. Together with B2, neither continuation mode works for this model. | B.2, run 2; installed source |
+| B7 | Qwen3.8-27B returned strict JSON on the first try; Gemma4 31B wrapped valid-looking JSON in a markdown fence both times, also after one correction message naming the parse error. | B.1 check 5, B.2 |
+| B8 | `GET /v1/models` (no LLM call) lists 5 chat models with `max_model_len`: `Qwen3.8-27B` 262144, `Qwen3.8-Flash-Next-NVFP4` 262144, `ctraxdkjuwfrlivzrhgt` (Qwen3.6-35B-A3B) 131072, `jwwqblcgkizlhxjjbkcp` (Gemma4 31B) 131072, `Muse-Glimmer-30B-NVFP4` 131072. **GPT OSS 120B (`azsydsttjnlbfjbgqnwd`) is not listed.** Whether it is still served: `unknown` (not called). | `AsyncOpenAI(...).models.list()` output, 2026-12-13 |
+| B9 | Calling MCP (`ClientSession` over Streamable HTTP) from inside an async function tool, while the agent runs in the same event loop, works (answers A5.9). | Run 3 check 6 |
+| B10 | No HTTP 429, timeout or connection error occurred in 36 requests; the slowest request took 3.55 s (timeout is 120 s). | Runs 1–3 output |
+
+### B.4 Go/no-go table
+
+| Assumption | Checks | Qwen3.8-27B | Gemma4 31B | Qwen3.6-35B-A3B |
+| --- | --- | --- | --- | --- |
+| A1 Responses client + tool loop | 1, 2 | **go with `store: False`** (default `previous_response_id`: no-go, B2) | go with `store: False` | **no-go** (B2, B6) |
+| A2 Typed calls, ≥ 3 steps | 2, 3 | **go** | go | not verified |
+| A3 Agent as tool | 4 | **go** (native and plain) | go (native and plain) | not verified |
+| A4 Parseable JSON | 5 | **go** (first try) | **no-go** with strict `json.loads` (markdown fence, B7) | not verified |
+| A5 MCP from the framework's event loop | 6 | **go** | not verified | not verified |
+| A6 25 × mean latency ≤ `RUN_TIMEOUT_S` | all | **go** on spike prompts: 16 s | go on spike prompts: 31 s | not verified |
+| A7 Context fits the largest prompt | 7 | context 262144 tokens; real prompt size `unknown` until prompts exist (stage 5–6) | context 131072 | context 131072 |
 
 ## Appendix: offline probe method
 

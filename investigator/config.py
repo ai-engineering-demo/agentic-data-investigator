@@ -27,11 +27,15 @@ class Settings:
     lehmus_api_key: str
     lehmus_base_url: str
     lehmus_model: str
+    lead_model: str
+    analyst_model: str
+    critic_model: str
     mcp_url: str
     max_rounds: int
     max_llm_calls: int
     max_tool_calls: int
     critic_max_queries: int
+    analyst_max_tool_calls: int
     run_timeout_s: float
     max_rows_to_model: int
     llm_timeout_s: float
@@ -50,7 +54,16 @@ def _require(env: Mapping[str, str | None], name: str) -> str:
     value = env.get(name)
     if value is None or not value.strip():
         raise ConfigError(f"Missing required environment variable: {name} (set it in .env; see .env.example)")
-    return value.strip()
+    value = value.strip()
+    if value.startswith("<") and value.endswith(">"):
+        raise ConfigError(f"Invalid value for {name}: still the placeholder from .env.example")
+    return value
+
+
+def _model_override(env: Mapping[str, str | None], name: str, default: str) -> str:
+    """Optional per-agent model id; unset or empty falls back to LEHMUS_MODEL."""
+    raw = env.get(name)
+    return _require(env, name) if raw is not None and raw.strip() else default
 
 
 def _positive_int(env: Mapping[str, str | None], name: str) -> int:
@@ -85,15 +98,20 @@ def _url(env: Mapping[str, str | None], name: str, schemes: tuple[str, ...]) -> 
 
 def load_settings(env: Mapping[str, str | None]) -> Settings:
     """Validate a mapping of environment variables into Settings."""
+    model = _require(env, "LEHMUS_MODEL")
     return Settings(
         lehmus_api_key=_require(env, "LEHMUS_API_KEY"),
         lehmus_base_url=_url(env, "LEHMUS_BASE_URL", ("https",)),
-        lehmus_model=_require(env, "LEHMUS_MODEL"),
+        lehmus_model=model,
+        lead_model=_model_override(env, "LEHMUS_MODEL_LEAD", model),
+        analyst_model=_model_override(env, "LEHMUS_MODEL_ANALYST", model),
+        critic_model=_model_override(env, "LEHMUS_MODEL_CRITIC", model),
         mcp_url=_url(env, "MCP_URL", ("http", "https")),
         max_rounds=_positive_int(env, "MAX_ROUNDS"),
         max_llm_calls=_positive_int(env, "MAX_LLM_CALLS"),
         max_tool_calls=_positive_int(env, "MAX_TOOL_CALLS"),
         critic_max_queries=_positive_int(env, "CRITIC_MAX_QUERIES"),
+        analyst_max_tool_calls=_positive_int(env, "ANALYST_MAX_TOOL_CALLS"),
         run_timeout_s=_positive_float(env, "RUN_TIMEOUT_S"),
         max_rows_to_model=_positive_int(env, "MAX_ROWS_TO_MODEL"),
         llm_timeout_s=_positive_float(env, "LLM_TIMEOUT_S"),
