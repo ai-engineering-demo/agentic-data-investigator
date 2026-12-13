@@ -164,6 +164,8 @@ def _evidence_lines(evidence: Evidence) -> list[str]:
     args = [f"{name}={value!r}" for name, value in evidence.args.items() if name != "sql"]
     if args:
         lines.append(f"- Arguments: {', '.join(args)}")
+    elif not evidence.args:
+        lines.append("- Arguments: none")
     if "row_count" in evidence.result:
         lines.append(f"- Row count: {evidence.result['row_count']}")
     if "sql" in evidence.args:

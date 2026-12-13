@@ -94,8 +94,8 @@ LEHMUS_MODEL_ANALYST=
 LEHMUS_MODEL_CRITIC=
 MCP_URL=http://127.0.0.1:8000/mcp
 MAX_ROUNDS=4
-MAX_LLM_CALLS=25
-MAX_TOOL_CALLS=20
+MAX_LLM_CALLS=40
+MAX_TOOL_CALLS=30
 CRITIC_MAX_QUERIES=3
 ANALYST_MAX_TOOL_CALLS=10
 RUN_TIMEOUT_S=600
@@ -103,6 +103,8 @@ MAX_ROWS_TO_MODEL=50
 LLM_TIMEOUT_S=120
 SEED_DIR=../final-sub/data/seed
 ```
+Budget defaults were raised in stage 6 from the initial `MAX_LLM_CALLS=25` and `MAX_TOOL_CALLS=20` (`docs/assignment.md` R-06). In the stage 6 S1 run (`20261213T232501Z`) one delegate + review cycle used 19 LLM calls (Lead 3, Analyst 10, Critic 6) and 13 counted tool calls (Analyst 10, Critic 3). A reflection loop (AC-03: a second delegate + review after `revise`/`reject`, then submit) needs about 37 LLM calls (Lead 5, Analyst 20, Critic 12) and 26 tool calls, which the initial values would stop. Raised before any evaluation run (§6).
+
 `config.py`: load once; validate presence and types; `LEHMUS_BASE_URL` must be https; `MCP_URL` must be http(s); fail with a clear message naming the missing variable (never its value). `repr`/`str` of the settings object masks the key. A value still equal to a `<...>` placeholder from `.env.example` is rejected. `LEHMUS_MODEL_LEAD`, `LEHMUS_MODEL_ANALYST`, `LEHMUS_MODEL_CRITIC` are optional; empty means `LEHMUS_MODEL`. `LEHMUS_BASE_URL` includes `/v1`: the client appends `/responses` (`docs/verified_facts.md` A1.4). `SEED_DIR` is used only by `eval/compute_ground_truth.py`.
 
 `requirements.txt`: only what is used, pinned after stage 1. Expected: the chosen agent framework package(s), `openai` (injected client for timeout, A1.5), `mcp`, `python-dotenv`, `pandas` (eval only), `pytest`. Python 3.14.
@@ -126,9 +128,9 @@ SEED_DIR=../final-sub/data/seed
 | A1 | The framework's OpenAI Responses client works with `LEHMUS_BASE_URL` and the key, including a tool loop. **Stage 2 result:** Lehmus rejects the default `previous_response_id` (HTTP 501), so every agent **must** use `default_options={"store": False}` (full history each request); with it the tool loop works (`docs/verified_facts.md` B2, B3). Not verified on real prompts: if `Qwen3.8-27B` returns a reasoning item that cannot be replayed, the run fails as in B6; stage 5 checks the trace for this error. | 2, 5 | If B6 occurs: stop and report (§0.1 rule 5); the human decides. If `store: False` stops working: the framework's chat-completions client if Lehmus serves it; else ADK + LiteLLM; else stop and ask. |
 | A2 | The chosen model makes correct function calls with typed arguments and continues after tool results, over ≥3 steps. **Stage 2 result:** Qwen3.8 27B `Qwen3.8-27B` passed all spike checks and is used for all three agents (B4, B.4). | 2 | Try the next candidate model, for all agents or only the failing one: Gemma4 31B `jwwqblcgkizlhxjjbkcp` (passed the tool checks, failed strict JSON, B7) → Qwen3.8-Flash-Next-NVFP4 `Qwen3.8-Flash-Next-NVFP4` (not tested). Excluded: Qwen3.6-35B-A3B `ctraxdkjuwfrlivzrhgt` (no tool loop possible: Lehmus has no `previous_response_id`, and with `store: False` the framework cannot replay its reasoning items, B6); GPT OSS 120B `azsydsttjnlbfjbgqnwd` (not listed by `GET /v1/models`, B8). API ids from `../docs/assignment.md`. |
 | A3 | A worker agent can be exposed to the Lead as a tool (native API or a plain async function that runs the worker). | 1–2 | Plain async function tool that calls the worker agent. |
-| A4 | The model returns parseable JSON when asked in the instructions. The harness extracts the first JSON object from the final message (models may add prose or a markdown fence), then validates it. | 2, 5 | One correction retry if no valid object is found; then status `error`. |
+| A4 | The model returns parseable JSON when asked in the instructions. The harness extracts the first JSON object from the final message (models may add prose or a markdown fence), then validates it. | 2, 5 | One correction retry if no valid object is found; then stop reason `model_error` and status `error` (§3.1). |
 | A5 | `mcp` SDK client connects to final-sub over Streamable HTTP and calls tools from inside the framework's event loop. | 2 | Stop and ask. |
-| A6 | Latency × expected calls (≤25) fits `RUN_TIMEOUT_S`. Stage 2 measured only tiny prompts (`docs/verified_facts.md` B.4 limits); real output sizes are measured in stage 5. | 2, 5 | Lower `MAX_ROUNDS`, shorten prompts; human decides. |
+| A6 | Latency × expected calls (≤ `MAX_LLM_CALLS` = 40) fits `RUN_TIMEOUT_S`. Stage 2 measured only tiny prompts (`docs/verified_facts.md` B.4 limits); real output sizes are measured in stage 5. Stage 6 S1 run (`20261213T232501Z`): 19 LLM calls took 164.5 s of model time (mean 8.66 s, max 26.4 s); 40 × 8.66 s ≈ 346 s < 600 s. | 2, 5, 6 | Lower `MAX_ROUNDS`, shorten prompts; human decides. |
 | A7 | Model context window fits the largest prompt (instructions + skills + truncated evidence). | 2 | Shorter skills; lower `MAX_ROWS_TO_MODEL`. |
 | A8 | The chosen agent framework installs and imports on Python 3.14. | 1 | Stop and ask (options: Python 3.12 venv for final-main, or fallback framework per G6). |
 
@@ -149,9 +151,22 @@ Lead Investigator (LLM) ── tools:
    │                                     └─ returns Verdict JSON (accept | revise | reject)
    └─ submit_report(report_json) ──▶ harness gates (§3.6) ── ok → write outputs, stop
                                                            └ rejected → error text back to Lead
-Stop reasons: submitted | refused | budget_<limit> | model_error | platform_unavailable
+Stop reasons: submitted | refused | budget_<limit> | gate_rejected | model_error | platform_unavailable | internal_error
 (<limit> = lower-case setting name, e.g. budget_max_llm_calls, budget_run_timeout_s; see §3.6)
 ```
+
+Report status by stop reason (set by the harness; the model never submits `error`):
+
+| Stop reason | Report status | Written by |
+| --- | --- | --- |
+| `submitted`, `refused` | the status in the accepted report | Lead (passed the gates) |
+| `budget_<limit>` | `partial` | harness, from state (§3.6) |
+| `gate_rejected`: the second rejected `submit_report` (§3.6) | `partial` | harness, from state |
+| `model_error`: model/API failure, worker JSON still invalid after one correction (A4), or the Lead ends without calling `submit_report` (§0.1 rule 5) | `error` | harness, from state |
+| `platform_unavailable` (§3.5) | `error` | harness, from state |
+| `internal_error`: unexpected exception in the harness | `error` | harness, from state |
+
+A harness report keeps the Analyst findings collected so far (with their evidence IDs), the Analyst limitations plus one line naming the stop reason, and the issues of the latest non-`accept` verdict as open questions; `report.md` adds the verdicts, counters and evidence appendix.
 
 Why this pattern: Supervisor/Hierarchical gives one accountable decision maker (Lead) and specialised workers; Reflection adds an independent check that catches wrong metrics and data traps. Rejected: fixed pipeline (not fully agentic), group chat (unbounded, hard to trace), single agent with self-reflection (no independent verification, fails G1).
 
@@ -225,7 +240,7 @@ For schema, `row_count` is the table size (`COUNT(*)`). For sample and query, `r
   2. Every `evidence_id` cited in findings/hypotheses/data_quality exists in state and came from a successful call.
   3. Every finding has ≥ 1 evidence ID.
   4. If the latest verdict is `reject`, the Lead must have delegated again or must set status `partial`.
-  Failing a gate returns the reason to the Lead (costs one LLM call); after 2 gate failures the harness writes a `partial` report.
+  Failing a gate, or a `report_json` that fails the §4.4 schema, returns the reasons to the Lead (costs one LLM call). The second rejected submission stops the run with stop reason `gate_rejected`, and the harness writes a `partial` report (§3.1).
 - `partial`, `inconclusive` and `refused` therefore skip gates 1 and 4 but must pass gates 2 and 3: every cited evidence ID is valid and every finding cites ≥ 1 evidence ID (a refusal normally has no findings).
 - **Approval points:** none at runtime (read-only). Human approval before the full evaluation run.
 - **Sequential tool execution:** `llm.py` sets `function_invocation_configuration={"allow_concurrent_invocation": False}`, so the calls of one model response run one by one in model order (`docs/verified_facts.md` A4.4). With the default `True`, a Lead response with both `delegate_to_analyst` and `request_review`, or several worker queries, would run concurrently and interleave writes to state, budget counters and evidence IDs. Parallel worker execution is out of scope (§9). Not probed: verify the order in the stage 5 trace.
@@ -238,7 +253,9 @@ For schema, `row_count` is the table size (`COUNT(*)`). For sample and query, `r
 
 ### 3.7 Logging / tracing
 
-`runs/<ts>/trace.jsonl`, one event per line: `ts`, `run_id`, `agent`, `event` (`run_start`, `skills_loaded`, `llm_call`, `tool_call`, `delegate`, `review`, `gate_rejected`, `budget_stop`, `error`, `run_end`), `tool`, `args` (SQL truncated to 500 chars), `status`, `evidence_id`, `verdict`, `latency_ms`, `counters`, `stop_reason`. Optional token usage if the client exposes it. No key, no authorization header, no hidden reasoning. Not committed except for the approved final evaluation runs.
+`runs/<ts>/trace.jsonl`, one event per line: `ts`, `run_id`, `agent`, `event` (`run_start`, `skills_loaded`, `llm_call`, `tool_call`, `delegate`, `review`, `submit`, `gate_rejected`, `budget_stop`, `error`, `run_end`), `tool`, `args` (SQL truncated to 500 chars), `status`, `evidence_id`, `verdict`, `latency_ms`, `counters`, `stop_reason`. Optional token usage if the client exposes it. No key, no authorization header, no hidden reasoning. Not committed except for the approved final evaluation runs.
+
+Lead tool events: `delegate` and `review` are written twice per call, when the tool starts (`status=started`, `args` = task or claims) and when it ends (`status=ok`, or `stopped` when the run stopped during the worker run); the end `review` event carries the Critic's `verdict`. `submit` is written when `submit_report` accepts a report (`status=accepted`, `report_status`); a rejected submission is `gate_rejected` (`errors`).
 
 ## 4. Prompts
 

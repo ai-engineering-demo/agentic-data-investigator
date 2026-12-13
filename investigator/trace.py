@@ -20,6 +20,7 @@ EVENTS = frozenset(
         "tool_call",
         "delegate",
         "review",
+        "submit",
         "gate_rejected",
         "budget_stop",
         "error",

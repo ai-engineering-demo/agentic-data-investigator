@@ -455,6 +455,9 @@ class LeadTools:
         if not errors:
             self.report = report
             self._state.stop_reason = REFUSED if report["status"] == "refused" else SUBMITTED
+            self._trace.write("submit", agent="lead", tool="submit_report", status="accepted",
+                              report_status=report["status"], stop_reason=self._state.stop_reason,
+                              counters=self._counters())
             return "accepted"
         self._state.gate_rejections.append("; ".join(errors))
         last = len(self._state.gate_rejections) >= MAX_GATE_FAILURES

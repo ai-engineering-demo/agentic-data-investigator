@@ -25,6 +25,7 @@ from tests.test_config import make_env
 QUESTION = "Why did the test metric change?"
 CLAIM = "The test metric is 1"
 QUERY_RESULT = {"ok": True, "columns": ["n"], "rows": [[1]], "row_count": 1, "truncated": False}
+LEAD_TOOLS = ("delegate_to_analyst", "request_review", "submit_report")
 
 
 class FakeSession:
@@ -106,6 +107,11 @@ def test_submit_without_review_is_rejected(tmp_path: Path) -> None:
     assert rejected[0]["errors"][0].startswith("gate 1")
     # The Lead received the reason as the submit_report result.
     assert "rejected: gate 1" in json.dumps(fake.requests["lead"][2]["input"])
+    lead_tool_events = [(e["event"], e["status"]) for e in events if e.get("tool") in LEAD_TOOLS]
+    assert lead_tool_events == [
+        ("delegate", "started"), ("delegate", "ok"), ("gate_rejected", "rejected"),
+        ("review", "started"), ("review", "ok"), ("submit", "accepted"),
+    ]
     assert (result.status, result.stop_reason) == ("complete", "submitted")
     assert report["status"] == "complete"
     assert fake.unused() == {}
