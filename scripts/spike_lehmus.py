@@ -6,7 +6,7 @@ Usage (from the project root):
 Runs the selected checks (default: all) for LEHMUS_MODEL and then for each extra MODEL_ID.
 Every model request is counted by chat middleware and capped by --max-llm-calls (default 40).
 SPEC §0.1 rule 5: the first failed check stops that model's checks; nothing is retried.
-Agents use store=False because Lehmus rejects previous_response_id (verified_facts.md B4).
+Agents use store=False because Lehmus rejects previous_response_id (verified_facts.md B2, B3).
 """
 
 import argparse
