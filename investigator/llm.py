@@ -9,6 +9,11 @@ from openai import AsyncOpenAI
 from investigator.config import Settings
 
 
+def agent_model(settings: Settings, agent: str) -> str:
+    """Model id for one agent ("lead", "analyst" or "critic"); per-agent ids default to LEHMUS_MODEL."""
+    return {"lead": settings.lead_model, "analyst": settings.analyst_model, "critic": settings.critic_model}[agent]
+
+
 def build_chat_client(settings: Settings, model: str) -> OpenAIChatClient:
     """Responses API client for one agent's model.
 

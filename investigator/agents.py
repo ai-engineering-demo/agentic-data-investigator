@@ -1,51 +1,78 @@
-"""Build the agents and run a worker with validated JSON output (SPEC §3.4).
+"""Build the three agents and the Lead's harness tools (SPEC §3.4-3.5).
 
-Stage 5: only the Data Analyst. `run_analyst_once` is a temporary entry point that runs
-the Analyst alone on one task; the orchestrator replaces it in stage 6.
+The Lead gets `delegate_to_analyst`, `request_review` and `submit_report`. The first two run a
+worker agent inside a plain async function tool (docs/verified_facts.md A3.3), validate its
+JSON with one correction retry (SPEC A4) and store the result in state; `submit_report`
+applies the report gates (SPEC §3.6). The workers get the four data tools from `mcp_tools.py`.
+
+Stopping: whatever ends the run (an accepted report, a budget limit, a lost platform, a model
+error) is recorded in `state.stop_reason`. The next model request of any agent then raises
+`RunStopped` from the call-counting middleware, which ends `agent.run` without sending that
+request (A4.7).
 """
 
-import asyncio
 import json
-import sys
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
-from datetime import UTC, datetime
-from pathlib import Path
 from time import perf_counter
-from typing import Any
+from typing import Annotated, Any
 
-from agent_framework import Agent, AgentResponse, ChatContext, ChatMiddleware, FunctionTool, Message
+from agent_framework import Agent, AgentResponse, ChatContext, ChatMiddleware, FunctionTool, Message, tool
 from agent_framework.exceptions import ChatClientException
+from agent_framework.openai import OpenAIChatClient
 from openai import APITimeoutError
+from pydantic import Field
 
 from investigator.budget import Budget, BudgetExceeded
-from investigator.config import PROJECT_ROOT, Settings, get_settings
-from investigator.llm import build_chat_client
-from investigator.mcp_tools import PlatformUnavailable, open_mcp_tools
-from investigator.report import OBJECT_LISTS, TEXT_LIST, _field_errors
+from investigator.config import PROJECT_ROOT, Settings
+from investigator.mcp_tools import PlatformUnavailable
+from investigator.report import OBJECT_LISTS, TEXT, TEXT_LIST, _field_errors, _one_of, gate_errors, parse_report
 from investigator.skills import load_skills
-from investigator.state import AnalystResult, Finding, InvestigationState
+from investigator.state import AnalystResult, Finding, InvestigationState, Issue, Verdict
 from investigator.trace import Trace
 
 PROMPTS_DIR = PROJECT_ROOT / "prompts"
-RUNS_DIR = PROJECT_ROOT / "runs"
+
+# Stop reasons (SPEC §3.1). GATE_REJECTED and INTERNAL_ERROR are not in SPEC §3.1 yet.
+SUBMITTED = "submitted"
+REFUSED = "refused"
 MODEL_ERROR = "model_error"
 LLM_TIMEOUT = "budget_llm_timeout_s"
+RUN_TIMEOUT = "budget_run_timeout_s"
+GATE_REJECTED = "gate_rejected"  # second rejected submit_report
+INTERNAL_ERROR = "internal_error"  # unexpected exception in the harness
+
+MAX_GATE_FAILURES = 2  # SPEC §3.6
+MAX_REPLY_CHARS = 2000
+RUN_STOPPING = "RUN_STOPPING"
+
 ANALYST_FIELDS = {"findings": OBJECT_LISTS["findings"], "limitations": TEXT_LIST}
+VERDICTS = ("accept", "revise", "reject")
+VERDICT_FIELDS = {"verdict": _one_of(VERDICTS), "checked_evidence_ids": TEXT_LIST}
+ISSUE_FIELDS = {"claim": TEXT, "problem": TEXT, "evidence_ids": TEXT_LIST}
+EVIDENCE_ID = re.compile(r"\bE\d+\b")
+
+
+class RunStopped(Exception):
+    """Raised before a model request once `state.stop_reason` is set; ends `agent.run`."""
 
 
 class CountLlmCalls(ChatMiddleware):
     """Count every model request against the budget and trace it (docs/verified_facts.md A4.1).
 
-    `BudgetExceeded` raised here is not caught by the tool loop and ends `agent.run` (A4.7).
+    Exceptions raised here are not caught by the tool loop and end `agent.run` (A4.7).
     """
 
-    def __init__(self, agent: str, budget: Budget, trace: Trace) -> None:
+    def __init__(self, agent: str, state: InvestigationState, budget: Budget, trace: Trace) -> None:
         self._agent = agent
+        self._state = state
         self._budget = budget
         self._trace = trace
 
     async def process(self, context: ChatContext, call_next: Callable[[], Awaitable[None]]) -> None:
+        if self._state.stop_reason is not None:
+            raise RunStopped(self._state.stop_reason)
         self._budget.check_llm_call()
         start = perf_counter()
         status = "error"
@@ -75,17 +102,22 @@ def _instructions(agent: str, trace: Trace) -> str:
     return f"{prompt}\n\n# Skills\n\n{load_skills(agent, trace)}"
 
 
-def build_analyst(
-    settings: Settings, tools: list[FunctionTool], budget: Budget, trace: Trace
+def build_agent(
+    agent: str,
+    client: OpenAIChatClient,
+    tools: list[FunctionTool],
+    state: InvestigationState,
+    budget: Budget,
+    trace: Trace,
 ) -> Agent:
-    """The Data Analyst: analyst prompt + its skills, and the four data tools only."""
+    """One agent: its prompt + skills as instructions, its tools, and the call-counting middleware."""
     return Agent(
-        build_chat_client(settings, settings.analyst_model),
-        _instructions("analyst", trace),
-        name="analyst",
+        client,
+        _instructions(agent, trace),
+        name=agent,
         tools=tools,
         default_options={"store": False},  # Lehmus rejects previous_response_id (B2, B3)
-        middleware=[CountLlmCalls("analyst", budget, trace)],
+        middleware=[CountLlmCalls(agent, state, budget, trace)],
     )
 
 
@@ -122,46 +154,74 @@ def extract_json_object(text: str) -> Any:
     raise first_error
 
 
-def parse_analyst_result(
-    text: str, state: InvestigationState
-) -> tuple[AnalystResult | None, list[str]]:
-    """Parse the Analyst's final JSON (SPEC §4.2); the result is None when there are errors.
-
-    Besides the shape, every finding must cite at least one evidence ID that exists in state.
-    """
+def _json_object(text: str) -> tuple[dict[str, Any] | None, list[str]]:
     try:
         data = extract_json_object(text)
     except json.JSONDecodeError as error:
         return None, [f"invalid JSON ({error})"]
     if not isinstance(data, dict):
         return None, ["expected a JSON object"]
-    errors = [f"{name}: unknown field" for name in data if name not in ANALYST_FIELDS]
-    errors += _field_errors(data, {"limitations": TEXT_LIST}, "")
-    findings = data.get("findings")
-    if not isinstance(findings, list):
-        errors.append(f"findings: {'expected a list' if 'findings' in data else 'missing'}")
-        return None, errors
-    for index, item in enumerate(findings):
-        where = f"findings[{index}]"
+    return data, []
+
+
+def _unknown_ids(evidence_ids: list[str], state: InvestigationState, where: str) -> list[str]:
+    return [f"{where}: unknown evidence ID '{evidence_id}'" for evidence_id in evidence_ids if evidence_id not in state.evidence]
+
+
+def _object_list_errors(
+    data: dict[str, Any], name: str, fields: dict[str, Any], state: InvestigationState, *, need_evidence: bool
+) -> list[str]:
+    """Shape errors of a list of objects, plus evidence IDs that do not exist in state."""
+    items = data.get(name)
+    if not isinstance(items, list):
+        return [f"{name}: {'expected a list' if name in data else 'missing'}"]
+    errors = []
+    for index, item in enumerate(items):
+        where = f"{name}[{index}]"
         if not isinstance(item, dict):
             errors.append(f"{where}: expected an object")
             continue
-        item_errors = _field_errors(item, ANALYST_FIELDS["findings"], f"{where}.")
-        item_errors += [f"{where}.{key}: unknown field" for key in item if key not in ANALYST_FIELDS["findings"]]
+        item_errors = _field_errors(item, fields, f"{where}.")
+        item_errors += [f"{where}.{key}: unknown field" for key in item if key not in fields]
         if not item_errors:
-            if not item["evidence_ids"]:
+            if need_evidence and not item["evidence_ids"]:
                 item_errors.append(f"{where}: no evidence ID")
-            item_errors += [
-                f"{where}: unknown evidence ID '{evidence_id}'"
-                for evidence_id in item["evidence_ids"]
-                if evidence_id not in state.evidence
-            ]
+            item_errors += _unknown_ids(item["evidence_ids"], state, where)
         errors += item_errors
+    return errors
+
+
+def parse_analyst_result(text: str, state: InvestigationState) -> tuple[AnalystResult | None, list[str]]:
+    """Parse the Analyst's final JSON (SPEC §4.2); the result is None when there are errors.
+
+    Besides the shape, every finding must cite at least one evidence ID that exists in state.
+    """
+    data, errors = _json_object(text)
+    if data is None:
+        return None, errors
+    errors = [f"{name}: unknown field" for name in data if name not in ANALYST_FIELDS]
+    errors += _field_errors(data, {"limitations": TEXT_LIST}, "")
+    errors += _object_list_errors(data, "findings", ANALYST_FIELDS["findings"], state, need_evidence=True)
     if errors:
         return None, errors
-    return AnalystResult(
-        findings=[Finding(**finding) for finding in findings], limitations=data["limitations"]
-    ), []
+    findings = [Finding(**finding) for finding in data["findings"]]
+    return AnalystResult(findings=findings, limitations=data["limitations"]), []
+
+
+def parse_verdict(text: str, state: InvestigationState) -> tuple[Verdict | None, list[str]]:
+    """Parse the Critic's final JSON (SPEC §4.3); every cited evidence ID must exist in state."""
+    data, errors = _json_object(text)
+    if data is None:
+        return None, errors
+    errors = [f"{name}: unknown field" for name in data if name not in VERDICT_FIELDS and name != "issues"]
+    errors += _field_errors(data, VERDICT_FIELDS, "")
+    errors += _object_list_errors(data, "issues", ISSUE_FIELDS, state, need_evidence=False)
+    if not errors:
+        errors += _unknown_ids(data["checked_evidence_ids"], state, "checked_evidence_ids")
+    if errors:
+        return None, errors
+    issues = [Issue(**issue) for issue in data["issues"]]
+    return Verdict(data["verdict"], issues, data["checked_evidence_ids"]), []
 
 
 def _correction(errors: list[str], state: InvestigationState) -> str:
@@ -169,11 +229,8 @@ def _correction(errors: list[str], state: InvestigationState) -> str:
     return (
         f"Your final message was not valid: {'; '.join(errors)}. "
         "Reply again with only the JSON object described in your instructions, no other text. "
-        f"Evidence IDs returned by your tools so far: {ids}."
+        f"Evidence IDs that exist so far: {ids}."
     )
-
-
-MAX_REPLY_CHARS = 2000
 
 
 def _reply_record(response: AgentResponse, text: str) -> dict[str, Any]:
@@ -182,79 +239,257 @@ def _reply_record(response: AgentResponse, text: str) -> dict[str, Any]:
     return {"text": text[:MAX_REPLY_CHARS], "text_chars": len(text), "messages": shape}
 
 
-async def run_analyst(
-    analyst: Agent, task: str, state: InvestigationState, replies: list[dict[str, Any]] | None = None
-) -> tuple[AnalystResult | None, list[str]]:
-    """Run the Analyst on one task; one correction message if its JSON is invalid (SPEC A4).
+async def run_worker[T](
+    worker: Agent,
+    task: str,
+    parse: Callable[[str, InvestigationState], tuple[T | None, list[str]]],
+    state: InvestigationState,
+    replies: list[dict[str, Any]],
+) -> tuple[T | None, list[str]]:
+    """Run a worker on one task; one correction message if its JSON is invalid (SPEC A4).
 
-    Each final reply is appended to `replies` (when given) so an invalid reply can be inspected.
+    Each final reply is appended to `replies` so that an invalid reply can be inspected.
     """
-    replies = [] if replies is None else replies
-    response = await analyst.run(task)
+    response = await worker.run(task)
     first = final_text(response)
     replies.append(_reply_record(response, first))
-    result, errors = parse_analyst_result(first, state)
+    result, errors = parse(first, state)
     if result is not None:
         return result, []
     retry = [Message("user", [task]), Message("assistant", [first]), Message("user", [_correction(errors, state)])]
-    response = await analyst.run(retry)
+    response = await worker.run(retry)
     second = final_text(response)
     replies.append(_reply_record(response, second))
-    result, second_errors = parse_analyst_result(second, state)
+    result, second_errors = parse(second, state)
     return result, [f"first reply: {'; '.join(errors)}", *(f"after correction: {e}" for e in second_errors)]
 
 
-def _describe(error: BaseException) -> str:
+def describe(error: BaseException) -> str:
     cause = f" (caused by {type(error.__cause__).__name__}: {error.__cause__})" if error.__cause__ else ""
     return f"{type(error).__name__}: {error}{cause}"
 
 
-async def run_analyst_once(task: str) -> Path:
-    """Temporary (stage 5): run the Analyst alone on one task; return the run directory.
-
-    Writes `trace.jsonl` and `analyst_result.json`. Never retries a model call.
-    """
-    settings = get_settings()
-    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    run_dir = RUNS_DIR / run_id
-    trace = Trace(run_dir / "trace.jsonl", run_id, settings.lehmus_api_key)
-    state = InvestigationState(question=task)
-    budget = Budget(settings, state.counters)
-    trace.write("run_start", agent="analyst", args={"task": task}, model=settings.analyst_model)
-    result: AnalystResult | None = None
-    errors: list[str] = []
-    replies: list[dict[str, Any]] = []
-    try:
-        async with open_mcp_tools(settings, state, budget, trace) as tools:
-            analyst = build_analyst(settings, tools.tools_for("analyst"), budget, trace)
-            budget.check_round()
-            trace.write("delegate", agent="analyst", args={"task": task}, counters=asdict(state.counters))
-            result, errors = await run_analyst(analyst, task, state, replies)
-    except BudgetExceeded as exceeded:
-        state.stop_reason = state.stop_reason or f"budget_{exceeded.limit_name}"
-        trace.write("budget_stop", agent="analyst", stop_reason=state.stop_reason, counters=asdict(state.counters))
-    except PlatformUnavailable:
-        pass  # open_mcp_tools already set the stop reason and traced the error
-    except ChatClientException as error:
-        state.stop_reason = state.stop_reason or (
-            LLM_TIMEOUT if isinstance(error.__cause__, APITimeoutError) else MODEL_ERROR
-        )
-        trace.write("error", agent="analyst", status=MODEL_ERROR, stop_reason=state.stop_reason, message=_describe(error))
-    status = "ok" if result is not None else ("invalid_json" if errors else "stopped")
-    output: dict[str, Any] = {
-        "status": status,
-        "result": asdict(result) if result is not None else None,
-        "errors": errors,
-        "replies": replies,
-        "stop_reason": state.stop_reason,
-        "counters": asdict(state.counters),
-    }
-    (run_dir / "analyst_result.json").write_text(json.dumps(output, indent=2, ensure_ascii=False) + "\n")
-    trace.write("run_end", agent="analyst", status=status, stop_reason=state.stop_reason,
-                counters=asdict(state.counters))
-    return run_dir
+def stop_run(
+    state: InvestigationState,
+    trace: Trace,
+    agent: str,
+    reason: str,
+    event: str,
+    message: str | None = None,
+    **fields: Any,
+) -> None:
+    """Record a stop reason (the first one wins) and trace it."""
+    if state.stop_reason is not None and event == "budget_stop":
+        return  # already stopping; nothing new to record
+    if state.stop_reason is None:
+        state.stop_reason = reason
+    trace.write(event, agent=agent, stop_reason=state.stop_reason, message=message,
+                counters=asdict(state.counters), **fields)
 
 
-if __name__ == "__main__":
-    # Temporary (stage 5): .venv/bin/python -m investigator.agents "task"
-    print(asyncio.run(run_analyst_once(sys.argv[1])))
+def record_stop(state: InvestigationState, trace: Trace, agent: str, error: Exception) -> None:
+    """Map an exception that ended an agent run to a stop reason (SPEC §3.4, §3.6)."""
+    if isinstance(error, RunStopped | PlatformUnavailable):
+        return  # recorded where the stop began
+    if isinstance(error, BudgetExceeded):
+        stop_run(state, trace, agent, f"budget_{error.limit_name}", "budget_stop")
+    elif isinstance(error, TimeoutError):  # asyncio.timeout around the whole run
+        stop_run(state, trace, agent, RUN_TIMEOUT, "budget_stop")
+    elif isinstance(error, ChatClientException) and isinstance(error.__cause__, APITimeoutError):
+        stop_run(state, trace, agent, LLM_TIMEOUT, "budget_stop", describe(error))
+    elif isinstance(error, ChatClientException):
+        stop_run(state, trace, agent, MODEL_ERROR, "error", describe(error))
+    else:
+        stop_run(state, trace, agent, INTERNAL_ERROR, "error", describe(error))
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def evidence_summary(evidence_id: str, state: InvestigationState) -> str:
+    """One line for the Analyst's evidence index, e.g. `E5: run_query: <purpose> (row_count 4)`."""
+    evidence = state.evidence[evidence_id]
+    detail = evidence.purpose or ", ".join(f"{k}={v}" for k, v in evidence.args.items()) or "no arguments"
+    rows = f" (row_count {evidence.result['row_count']})" if "row_count" in evidence.result else ""
+    return f"{evidence.id}: {evidence.tool}: {_one_line(detail)}{rows}"
+
+
+def analyst_input(task: str, state: InvestigationState) -> str:
+    """Task from the Lead plus a compact index of existing evidence (SPEC §3.3)."""
+    index = "\n".join(f"- {evidence_summary(evidence_id, state)}" for evidence_id in state.evidence) or "none"
+    return (
+        f"Task from the Lead Investigator:\n{task}\n\n"
+        "Evidence collected earlier in this investigation (ID: tool: purpose or arguments). "
+        "You may cite these IDs; call the tool again to see their data.\n"
+        f"{index}"
+    )
+
+
+def critic_input(claims: str, state: InvestigationState, max_queries: int) -> str:
+    """Claims under review plus the evidence records they cite (SPEC §3.3)."""
+    cited = list(dict.fromkeys(EVIDENCE_ID.findall(claims)))
+    records = {}
+    for evidence_id in cited:
+        evidence = state.evidence.get(evidence_id)
+        if evidence is not None:
+            result = {k: v for k, v in evidence.result.items() if k not in ("ok", "evidence_id")}
+            records[evidence_id] = {"tool": evidence.tool, "args": evidence.args, "purpose": evidence.purpose,
+                                    "result": result}
+    parts = [
+        f"Claims to review:\n{claims}",
+        "Evidence records cited in the claims (rows shown may be truncated; row_count is the full count):\n"
+        + (json.dumps(records, ensure_ascii=False) if records else "none"),
+    ]
+    unknown = [evidence_id for evidence_id in cited if evidence_id not in state.evidence]
+    if unknown:
+        parts.append(f"Cited evidence IDs that do not exist: {', '.join(unknown)}")
+    parts.append(f"You may call run_query at most {max_queries} times in this review.")
+    return "\n\n".join(parts)
+
+
+def lead_input(question: str, settings: Settings) -> str:
+    return (
+        f"Question: {question}\n\n"
+        f"Limits for this run: at most {settings.max_rounds} delegations to the Analyst, "
+        f"{settings.critic_max_queries} verification queries per review, and "
+        f"{settings.max_llm_calls} model requests in total for all three agents. "
+        "When a limit is reached the run stops and the harness writes a partial report."
+    )
+
+
+def _error(code: str, message: str) -> dict[str, Any]:
+    return {"ok": False, "error": {"code": code, "message": message}}
+
+
+class LeadTools:
+    """The Lead's three harness tools, bound to one run (SPEC §3.5). Tools never raise."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        state: InvestigationState,
+        budget: Budget,
+        trace: Trace,
+        analyst: Agent,
+        critic: Agent,
+    ) -> None:
+        self._settings = settings
+        self._state = state
+        self._budget = budget
+        self._trace = trace
+        self._analyst = analyst
+        self._critic = critic
+        self.report: dict[str, Any] | None = None  # the accepted report
+
+    def _stopping(self) -> dict[str, Any]:
+        return _error(RUN_STOPPING, f"The run is stopping ({self._state.stop_reason}); the harness writes the report.")
+
+    def _counters(self) -> dict[str, int]:
+        return asdict(self._state.counters)
+
+    async def _run_worker[T](
+        self, agent: str, worker: Agent, task: str, parse: Callable[[str, InvestigationState], tuple[T | None, list[str]]]
+    ) -> T | None:
+        """Run a worker; any failure, or invalid JSON after one correction, stops the run."""
+        replies: list[dict[str, Any]] = []
+        try:
+            result, errors = await run_worker(worker, task, parse, self._state, replies)
+        except Exception as error:
+            record_stop(self._state, self._trace, agent, error)
+            return None
+        if result is None:  # SPEC A4 and §0.1 rule 5: stop after one failed correction
+            stop_run(self._state, self._trace, agent, MODEL_ERROR, "error", "; ".join(errors),
+                     status="invalid_output", replies=replies)
+        return result
+
+    async def delegate(self, task: str) -> dict[str, Any]:
+        if self._state.stop_reason is not None:
+            return self._stopping()
+        try:
+            self._budget.check_round()
+        except BudgetExceeded as exceeded:
+            record_stop(self._state, self._trace, "lead", exceeded)
+            return self._stopping()
+        self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="started",
+                          args={"task": task}, counters=self._counters())
+        result = await self._run_worker("analyst", self._analyst, analyst_input(task, self._state), parse_analyst_result)
+        if result is None:
+            self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="stopped",
+                              stop_reason=self._state.stop_reason, counters=self._counters())
+            return self._stopping()
+        self._state.analyst_results.append(result)
+        cited = sorted({evidence_id for finding in result.findings for evidence_id in finding.evidence_ids})
+        self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="ok",
+                          findings=len(result.findings), evidence_ids=cited, counters=self._counters())
+        return {"ok": True, **asdict(result)}
+
+    async def review(self, claims: str) -> dict[str, Any]:
+        if self._state.stop_reason is not None:
+            return self._stopping()
+        try:
+            self._budget.start_review()
+        except BudgetExceeded as exceeded:
+            record_stop(self._state, self._trace, "lead", exceeded)
+            return self._stopping()
+        self._trace.write("review", agent="lead", tool="request_review", status="started",
+                          args={"claims": claims}, counters=self._counters())
+        task = critic_input(claims, self._state, self._settings.critic_max_queries)
+        verdict = await self._run_worker("critic", self._critic, task, parse_verdict)
+        if verdict is None:
+            self._trace.write("review", agent="lead", tool="request_review", status="stopped",
+                              stop_reason=self._state.stop_reason, counters=self._counters())
+            return self._stopping()
+        self._state.add_verdict(verdict)
+        self._trace.write("review", agent="lead", tool="request_review", status="ok", verdict=verdict.verdict,
+                          issues=len(verdict.issues), evidence_ids=verdict.checked_evidence_ids,
+                          counters=self._counters())
+        return {"ok": True, **asdict(verdict)}
+
+    async def submit(self, report_json: str) -> str:
+        if self._state.stop_reason is not None:
+            return f"rejected: the run is stopping ({self._state.stop_reason})."
+        report, errors = parse_report(report_json)
+        if report is not None:
+            errors = gate_errors(report, self._state)
+        if not errors:
+            self.report = report
+            self._state.stop_reason = REFUSED if report["status"] == "refused" else SUBMITTED
+            return "accepted"
+        self._state.gate_rejections.append("; ".join(errors))
+        last = len(self._state.gate_rejections) >= MAX_GATE_FAILURES
+        if last:
+            self._state.stop_reason = GATE_REJECTED
+        self._trace.write("gate_rejected", agent="lead", tool="submit_report", status="rejected", errors=errors,
+                          rejections=len(self._state.gate_rejections), stop_reason=self._state.stop_reason,
+                          counters=self._counters())
+        if last:
+            return f"rejected: {'; '.join(errors)}. Second rejected report: the run stops with a partial report."
+        return f"rejected: {'; '.join(errors)}. Fix the report and call submit_report again."
+
+    def tools(self) -> list[FunctionTool]:
+        @tool
+        async def delegate_to_analyst(
+            task: Annotated[str, Field(description="One focused task: metric definition, periods or groups, breakdown")],
+        ) -> str:
+            """Give the Data Analyst one task. It queries the data and returns JSON findings (claim, value,
+            unit, evidence_ids) and limitations. Each call counts as one delegation round."""
+            return json.dumps(await self.delegate(task), ensure_ascii=False)
+
+        @tool
+        async def request_review(
+            claims: Annotated[str, Field(description="The claims to check, each with its number and evidence IDs, "
+                                                     "plus the metric definitions used")],
+        ) -> str:
+            """Ask the Evidence Critic to check claims against the evidence they cite. Returns JSON with a
+            verdict (accept, revise or reject), issues and the evidence IDs it checked."""
+            return json.dumps(await self.review(claims), ensure_ascii=False)
+
+        @tool
+        async def submit_report(
+            report_json: Annotated[str, Field(description="The final report: one JSON object as a string")],
+        ) -> str:
+            """Submit the final report. Returns "accepted" (the run ends) or the reasons it was rejected."""
+            return await self.submit(report_json)
+
+        return [delegate_to_analyst, request_review, submit_report]

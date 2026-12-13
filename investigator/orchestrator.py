@@ -1,3 +1,231 @@
-"""Run one investigation: gates, stop reason, outputs.
+"""Run one investigation end to end (SPEC §3.1, §3.4, §5).
 
-Stub: implemented in stage 6 (SPEC §3.4)."""
+`run(question, settings)` creates the run directory, state, budget and trace, opens the MCP
+session, builds the three agents and runs the Lead until it submits an accepted report or a
+stop condition ends the run. It always writes `report.json`, `report.md`, `trace.jsonl` and
+`meta.json`, and never raises to the CLI: every failure becomes a stop reason.
+
+Status of the written report:
+- report accepted by the gates: the status the Lead submitted (stop reason `submitted` or `refused`);
+- budget limit or a second rejected submission: `partial`, written by the harness from state;
+- model error, lost platform or unexpected error: `error`, written by the harness from state.
+"""
+
+import asyncio
+import importlib.metadata
+import json
+import platform
+import subprocess
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from agent_framework.openai import OpenAIChatClient
+
+from investigator.agents import (
+    GATE_REJECTED,
+    MAX_REPLY_CHARS,
+    MODEL_ERROR,
+    LeadTools,
+    build_agent,
+    final_text,
+    lead_input,
+    record_stop,
+    stop_run,
+)
+from investigator.budget import Budget
+from investigator.config import PROJECT_ROOT, Settings
+from investigator.llm import agent_model, build_chat_client
+from investigator.mcp_tools import McpTools, PlatformUnavailable, open_mcp_tools
+from investigator.report import render_markdown
+from investigator.state import Counters, InvestigationState
+from investigator.trace import Trace
+
+RUNS_DIR = PROJECT_ROOT / "runs"
+AGENTS = ("lead", "analyst", "critic")
+PACKAGES = ("agent-framework-core", "agent-framework-openai", "mcp", "openai", "python-dotenv")
+BUDGET_FIELDS = (
+    "max_rounds",
+    "max_llm_calls",
+    "max_tool_calls",
+    "critic_max_queries",
+    "analyst_max_tool_calls",
+    "run_timeout_s",
+    "llm_timeout_s",
+    "max_rows_to_model",
+)
+
+ClientFactory = Callable[[str], OpenAIChatClient]  # agent name -> chat client
+ToolsOpener = Callable[[Settings, InvestigationState, Budget, Trace], AbstractAsyncContextManager[McpTools]]
+
+
+@dataclass
+class RunResult:
+    run_dir: Path
+    report_path: Path
+    status: str
+    stop_reason: str
+    counters: Counters
+
+
+def run(
+    question: str,
+    settings: Settings,
+    *,
+    run_dir: Path | None = None,
+    make_client: ClientFactory | None = None,
+    open_tools: ToolsOpener = open_mcp_tools,
+) -> RunResult:
+    """Run one investigation. `make_client` and `open_tools` are replaced only by offline tests."""
+    return asyncio.run(investigate(question, settings, run_dir, make_client, open_tools))
+
+
+async def investigate(
+    question: str,
+    settings: Settings,
+    run_dir: Path | None = None,
+    make_client: ClientFactory | None = None,
+    open_tools: ToolsOpener = open_mcp_tools,
+) -> RunResult:
+    started = datetime.now(UTC)
+    run_dir = run_dir or RUNS_DIR / started.strftime("%Y%m%dT%H%M%SZ")
+    run_dir.mkdir(parents=True, exist_ok=True)
+    trace = Trace(run_dir / "trace.jsonl", run_dir.name, settings.lehmus_api_key)
+    state = InvestigationState(question=question)
+    budget = Budget(settings, state.counters)
+    make_client = make_client or _lehmus_clients(settings)
+    trace.write("run_start", agent="lead", args={"question": question},
+                models={agent: agent_model(settings, agent) for agent in AGENTS}, budgets=_budgets(settings))
+
+    accepted = await _run_lead(question, settings, state, budget, trace, make_client, open_tools)
+    if state.stop_reason is None:  # defensive: every path above sets a stop reason
+        stop_run(state, trace, "lead", MODEL_ERROR, "error", "The run ended without a stop reason")
+    report = accepted if accepted is not None else harness_report(state)
+
+    report_path = run_dir / "report.md"
+    (run_dir / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    report_path.write_text(render_markdown(report, state), encoding="utf-8")
+    ended = datetime.now(UTC)
+    meta = _meta(settings, state, report["status"], started, ended)
+    (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    trace.write("run_end", agent="lead", status=report["status"], stop_reason=state.stop_reason,
+                elapsed_s=meta["elapsed_s"], counters=asdict(state.counters))
+    return RunResult(run_dir, report_path, report["status"], state.stop_reason, state.counters)
+
+
+async def _run_lead(
+    question: str,
+    settings: Settings,
+    state: InvestigationState,
+    budget: Budget,
+    trace: Trace,
+    make_client: ClientFactory,
+    open_tools: ToolsOpener,
+) -> dict[str, Any] | None:
+    """Run the Lead inside the run's MCP session; return the accepted report, if any."""
+    lead_tools: LeadTools | None = None
+    try:
+        async with open_tools(settings, state, budget, trace) as tools:
+            analyst = build_agent("analyst", make_client("analyst"), tools.tools_for("analyst"), state, budget, trace)
+            critic = build_agent("critic", make_client("critic"), tools.tools_for("critic"), state, budget, trace)
+            lead_tools = LeadTools(settings, state, budget, trace, analyst, critic)
+            lead = build_agent("lead", make_client("lead"), lead_tools.tools(), state, budget, trace)
+            try:
+                # Hard limit for the whole run: budget checks alone cannot interrupt a running call (A4.4).
+                async with asyncio.timeout(max(settings.run_timeout_s - budget.elapsed_s(), 0.001)):
+                    response = await lead.run(lead_input(question, settings))
+                # A normal return means the Lead answered in text without an accepted submit_report
+                # (SPEC §0.1 rule 5: no tool call when required).
+                if state.stop_reason is None:
+                    stop_run(state, trace, "lead", MODEL_ERROR, "error", "The Lead ended without calling submit_report",
+                             status="no_report", reply=final_text(response)[:MAX_REPLY_CHARS])
+            except Exception as error:
+                record_stop(state, trace, "lead", error)
+    except PlatformUnavailable:
+        pass  # open_mcp_tools set the stop reason and traced the error
+    except Exception as error:
+        record_stop(state, trace, "lead", error)
+    return lead_tools.report if lead_tools is not None else None
+
+
+def harness_report(state: InvestigationState) -> dict[str, Any]:
+    """Report written by the harness when no report was accepted (SPEC §3.6): findings so far,
+    Analyst limitations and the open issues of the latest verdict. Verdicts and the evidence
+    appendix are added by `render_markdown` from state."""
+    reason = state.stop_reason or MODEL_ERROR
+    status = "partial" if reason.startswith("budget_") or reason == GATE_REJECTED else "error"
+    latest = state.verdicts[-1] if state.verdicts else None
+    open_questions = []
+    if latest is not None and latest.verdict != "accept":
+        open_questions = [f"{issue.claim}: {issue.problem}" for issue in latest.issues]
+    limitations = [
+        f"The run stopped before the Lead submitted an accepted report (stop reason: {reason}). "
+        "The harness wrote this report from the Analyst findings collected so far; "
+        "they were not necessarily reviewed by the Critic."
+    ]
+    limitations += [text for result in state.analyst_results for text in result.limitations]
+    return {
+        "status": status,
+        "question": state.question,
+        "assumptions": [],
+        "metric_definitions": [],
+        "findings": [asdict(finding) for result in state.analyst_results for finding in result.findings],
+        "hypotheses": [],
+        "data_quality": [],
+        "limitations": limitations,
+        "open_questions": open_questions,
+    }
+
+
+def _lehmus_clients(settings: Settings) -> ClientFactory:
+    def make_client(agent: str) -> OpenAIChatClient:
+        return build_chat_client(settings, agent_model(settings, agent))
+
+    return make_client
+
+
+def _budgets(settings: Settings) -> dict[str, float]:
+    return {name: getattr(settings, name) for name in BUDGET_FIELDS}
+
+
+def _package_versions() -> dict[str, str | None]:
+    versions: dict[str, str | None] = {"python": platform.python_version()}
+    for name in PACKAGES:
+        try:
+            versions[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            versions[name] = None
+    return versions
+
+
+def _git_commit() -> str | None:
+    try:
+        result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=PROJECT_ROOT, capture_output=True, text=True,
+                                timeout=5, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() or None
+
+
+def _meta(
+    settings: Settings, state: InvestigationState, status: str, started: datetime, ended: datetime
+) -> dict[str, Any]:
+    """Run metadata (SPEC §5), built from selected settings fields only: never the API key."""
+    return {
+        "question": state.question,
+        "status": status,
+        "stop_reason": state.stop_reason,
+        "counters": asdict(state.counters),
+        "started_utc": started.isoformat(),
+        "ended_utc": ended.isoformat(),
+        "elapsed_s": round((ended - started).total_seconds(), 1),
+        "models": {agent: agent_model(settings, agent) for agent in AGENTS},
+        "base_url_host": urlsplit(settings.lehmus_base_url).hostname,
+        "budgets": _budgets(settings),
+        "packages": _package_versions(),
+        "git_commit": _git_commit(),
+    }

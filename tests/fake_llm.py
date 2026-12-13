@@ -1,0 +1,76 @@
+"""Scripted fake of the Lehmus Responses API for offline tests (SPEC R-11).
+
+Each agent gets a real `OpenAIChatClient` whose HTTP transport is an in-process
+`httpx2.MockTransport` (the probe method in docs/verified_facts.md, Appendix). The framework's
+tool loop, middleware and response parsing run unchanged; only the model replies are scripted,
+one step per model request, per agent. Outputs of this fake are never reported as system
+results (SPEC §0.2 rule 4).
+
+Example: `FakeLlm({"lead": [call("submit_report", report_json="{...}")]})`.
+"""
+
+import json
+from typing import Any
+
+import httpx2
+from agent_framework.openai import OpenAIChatClient
+from openai import AsyncOpenAI
+
+Step = dict[str, Any]
+
+
+def call(name: str, **arguments: Any) -> Step:
+    """The model calls one tool with these arguments."""
+    return {"type": "function_call", "name": name, "arguments": json.dumps(arguments)}
+
+
+def say(content: str | dict[str, Any]) -> Step:
+    """The model answers with text; a dict is sent as its JSON text."""
+    return {"type": "message", "text": content if isinstance(content, str) else json.dumps(content)}
+
+
+def _output_item(step: Step, number: int) -> dict[str, Any]:
+    if step["type"] == "function_call":
+        return {"type": "function_call", "id": f"fc_{number}", "call_id": f"call_{number}", "name": step["name"],
+                "arguments": step["arguments"], "status": "completed"}
+    return {"type": "message", "id": f"msg_{number}", "role": "assistant", "status": "completed",
+            "content": [{"type": "output_text", "text": step["text"], "annotations": []}]}
+
+
+def _response(step: Step, number: int) -> dict[str, Any]:
+    return {
+        "id": f"resp_{number}", "object": "response", "created_at": 0, "model": "fake", "status": "completed",
+        "output": [_output_item(step, number)], "parallel_tool_calls": False, "tool_choice": "auto", "tools": [],
+        "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15,
+                  "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}},
+    }
+
+
+class FakeLlm:
+    """Scripted model replies per agent; records every request body the framework sent."""
+
+    def __init__(self, scripts: dict[str, list[Step]]) -> None:
+        self.scripts = {agent: list(steps) for agent, steps in scripts.items()}
+        self.requests: dict[str, list[dict[str, Any]]] = {}
+        self._count = 0
+
+    def client(self, agent: str) -> OpenAIChatClient:
+        """Chat client for one agent, configured like `investigator.llm.build_chat_client`."""
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            self.requests.setdefault(agent, []).append(json.loads(request.content))
+            steps = self.scripts.get(agent)
+            if not steps:
+                return httpx2.Response(500, json={"error": {"message": f"fake script for {agent} is exhausted"}})
+            self._count += 1
+            return httpx2.Response(200, json=_response(steps.pop(0), self._count))
+
+        http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+        async_client = AsyncOpenAI(api_key="fake-key", base_url="https://fake.invalid/v1", max_retries=0,
+                                   http_client=http_client)
+        return OpenAIChatClient(model=f"fake-{agent}", async_client=async_client,
+                                function_invocation_configuration={"allow_concurrent_invocation": False})
+
+    def unused(self) -> dict[str, int]:
+        """Number of scripted steps not consumed, per agent."""
+        return {agent: len(steps) for agent, steps in self.scripts.items() if steps}
