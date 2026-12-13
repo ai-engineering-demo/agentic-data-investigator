@@ -100,7 +100,7 @@ SEED_DIR=../final-sub/data/seed
 ```
 `config.py`: load once; validate presence and types; `LEHMUS_BASE_URL` must be https; `MCP_URL` must be http(s); fail with a clear message naming the missing variable (never its value). `repr`/`str` of the settings object masks the key. `LEHMUS_BASE_URL` format (with or without `/v1`) is confirmed in stage 1–2. `SEED_DIR` is used only by `eval/compute_ground_truth.py`.
 
-`requirements.txt`: only what is used, pinned after stage 1. Expected: the chosen agent framework package(s), `mcp`, `python-dotenv`, `pandas` (eval only), `pytest`. Python 3.12.
+`requirements.txt`: only what is used, pinned after stage 1. Expected: the chosen agent framework package(s), `mcp`, `python-dotenv`, `pandas` (eval only), `pytest`. Python 3.14.
 
 ## 3. Design
 
@@ -125,6 +125,7 @@ SEED_DIR=../final-sub/data/seed
 | A5 | `mcp` SDK client connects to final-sub over Streamable HTTP and calls tools from inside the framework's event loop. | 2 | Stop and ask. |
 | A6 | Latency × expected calls (≤25) fits `RUN_TIMEOUT_S`. | 2 | Lower `MAX_ROUNDS`, shorten prompts; human decides. |
 | A7 | Model context window fits the largest prompt (instructions + skills + truncated evidence). | 2 | Shorter skills; lower `MAX_ROWS_TO_MODEL`. |
+| A8 | The chosen agent framework installs and imports on Python 3.14. | 1 | Stop and ask (options: Python 3.12 venv for final-main, or fallback framework per G6). |
 
 ### 3.1 Pattern and data flow
 
