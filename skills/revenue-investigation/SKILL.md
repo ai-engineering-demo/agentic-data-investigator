@@ -27,6 +27,6 @@ Then split Δgross into:
 
 State which method you used. The parts should add up to Δnet; report any remainder.
 
-For each part give the amount and its share of Δnet. Test several candidate drivers, including ones that turn out small or move the opposite way. Break the change down by a dimension such as category when the total may hide different behaviour.
+For each part give the amount and, when Δnet is nonzero, its share of Δnet. Test several candidate drivers, including ones that turn out small or move the opposite way. Break the change down by a dimension such as category when the total may hide different behaviour.
 
 **Wording.** These are contributing factors in observational data. Do not say that one of them caused the change in customer behaviour.

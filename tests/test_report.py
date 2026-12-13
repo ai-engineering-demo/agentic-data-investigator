@@ -84,6 +84,20 @@ def test_gate_2_unknown_evidence_id(section: str) -> None:
     assert errors == [f"gate 2: {section}[0] cites unknown evidence ID 'E9'"]
 
 
+def test_gate_2_evidence_from_failed_call() -> None:
+    state = make_state()
+    state.evidence["E2"] = Evidence(
+        id="E2",
+        agent="analyst",
+        tool="run_query",
+        args={"sql": "DELETE FROM sales"},
+        result={"ok": False, "error": {"code": "NOT_READ_ONLY", "message": "Rejected"}},
+    )
+    finding = {"claim": "c", "value": 1, "unit": "", "evidence_ids": ["E2"]}
+    errors = gate_errors(make_report(findings=[finding]), state)
+    assert errors == ["gate 2: findings[0] cites evidence ID 'E2' that is not a successful tool result"]
+
+
 def test_gate_3_finding_without_evidence() -> None:
     finding = {"claim": "c", "value": None, "unit": "", "evidence_ids": []}
     errors = gate_errors(make_report(findings=[finding]), make_state())

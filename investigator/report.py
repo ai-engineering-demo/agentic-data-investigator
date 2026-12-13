@@ -108,11 +108,13 @@ def gate_errors(report: Mapping[str, Any], state: InvestigationState) -> list[st
         errors.append("gate 1: status 'complete' needs at least one Critic verdict; call request_review")
     for name in ("findings", "hypotheses", "data_quality"):
         for index, item in enumerate(report[name]):
-            errors += [
-                f"gate 2: {name}[{index}] cites unknown evidence ID '{evidence_id}'"
-                for evidence_id in item["evidence_ids"]
-                if evidence_id not in state.evidence
-            ]
+            for evidence_id in item["evidence_ids"]:
+                evidence = state.evidence.get(evidence_id)
+                source = f"gate 2: {name}[{index}]"
+                if evidence is None:
+                    errors.append(f"{source} cites unknown evidence ID '{evidence_id}'")
+                elif evidence.result.get("ok") is not True:
+                    errors.append(f"{source} cites evidence ID '{evidence_id}' that is not a successful tool result")
     errors += [
         f"gate 3: findings[{index}] has no evidence ID"
         for index, finding in enumerate(report["findings"])

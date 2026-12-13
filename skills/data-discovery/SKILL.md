@@ -13,7 +13,7 @@ Work in this order and do not guess names.
 Before writing an analysis query, establish:
 
 - **Grain:** what one row represents (for example one order line).
-- **Keys:** which column should identify a row. Test that it is unique by comparing `COUNT(*)` with `COUNT(DISTINCT key)`. If they differ, inspect the repeated rows before deciding how to treat them.
+- **Keys:** identify the columns that should uniquely identify a row. For a single key, count missing keys with `COUNT(*) - COUNT(key)` and extra occurrences of non-null keys with `COUNT(key) - COUNT(DISTINCT key)`. Inspect repeated rows before deciding how to treat them.
 - **Joins:** the join key must be unique on the lookup side. Compare row counts before and after the join.
 - **Coverage:** minimum and maximum date, so that compared periods are complete.
 - **Missing values:** count nulls in the columns you aggregate or group by.
