@@ -113,7 +113,7 @@ def _rows_view(content: dict[str, Any], max_rows: int) -> dict[str, Any] | None:
         isinstance(columns, list)
         and all(_is_text(c) for c in columns)
         and isinstance(rows, list)
-        and all(isinstance(row, list) for row in rows)
+        and all(isinstance(row, list) and len(row) == len(columns) for row in rows)
         and isinstance(truncated, bool)
     ):
         return None
