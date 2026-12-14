@@ -18,7 +18,7 @@ from dataclasses import asdict
 from time import perf_counter
 from typing import Annotated, Any
 
-from agent_framework import Agent, AgentResponse, ChatContext, ChatMiddleware, FunctionTool, Message, tool
+from agent_framework import Agent, AgentResponse, ChatContext, ChatMiddleware, ChatResponse, FunctionTool, Message, tool
 from agent_framework.exceptions import ChatClientException
 from agent_framework.openai import OpenAIChatClient
 from openai import APITimeoutError
@@ -34,7 +34,7 @@ from investigator.trace import Trace
 
 PROMPTS_DIR = PROJECT_ROOT / "prompts"
 
-# Stop reasons (SPEC §3.1). GATE_REJECTED and INTERNAL_ERROR are not in SPEC §3.1 yet.
+# Stop reasons (SPEC §3.1).
 SUBMITTED = "submitted"
 REFUSED = "refused"
 MODEL_ERROR = "model_error"
@@ -58,6 +58,16 @@ class RunStopped(Exception):
     """Raised before a model request once `state.stop_reason` is set; ends `agent.run`."""
 
 
+def _requested_tools(response: ChatResponse) -> list[str]:
+    """Names in one model response, before any of its local tools run (A4.8)."""
+    return [
+        item.name
+        for message in response.messages
+        for item in message.contents
+        if item.type == "function_call" and item.name and not item.informational_only and not item.hosted
+    ]
+
+
 class CountLlmCalls(ChatMiddleware):
     """Count every model request against the budget and trace it (docs/verified_facts.md A4.1).
 
@@ -78,10 +88,13 @@ class CountLlmCalls(ChatMiddleware):
         status = "error"
         error: str | None = None
         usage = None
+        requested_tools: list[str] | None = None
         try:
             await call_next()
+            if isinstance(context.result, ChatResponse):
+                requested_tools = _requested_tools(context.result)
+                usage = context.result.usage_details
             status = "ok"
-            usage = getattr(context.result, "usage_details", None)
         except BaseException as exc:
             error = type(exc).__name__
             raise
@@ -91,6 +104,7 @@ class CountLlmCalls(ChatMiddleware):
                 agent=self._agent,
                 status=status,
                 error=error,
+                requested_tools=requested_tools,
                 latency_ms=round((perf_counter() - start) * 1000, 1),
                 usage={k: v for k, v in dict(usage).items() if v is not None} if usage else None,
                 counters=asdict(self._budget.counters),
@@ -441,10 +455,12 @@ class LeadTools:
                               stop_reason=self._state.stop_reason, counters=self._counters())
             return self._stopping()
         self._state.add_verdict(verdict)
+        details = asdict(verdict)
         self._trace.write("review", agent="lead", tool="request_review", status="ok", verdict=verdict.verdict,
-                          issues=len(verdict.issues), evidence_ids=verdict.checked_evidence_ids,
+                          issues=len(verdict.issues), issue_details=details["issues"],
+                          evidence_ids=verdict.checked_evidence_ids,
                           counters=self._counters())
-        return {"ok": True, **asdict(verdict)}
+        return {"ok": True, **details}
 
     async def submit(self, report_json: str) -> str:
         if self._state.stop_reason is not None:

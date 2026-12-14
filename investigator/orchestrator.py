@@ -41,7 +41,7 @@ from investigator.budget import Budget
 from investigator.config import PROJECT_ROOT, Settings
 from investigator.llm import agent_model, build_chat_client
 from investigator.mcp_tools import McpTools, PlatformUnavailable, open_mcp_tools
-from investigator.report import render_markdown
+from investigator.report import format_issue, render_markdown
 from investigator.state import Counters, InvestigationState
 from investigator.trace import Trace
 
@@ -161,7 +161,7 @@ def harness_report(state: InvestigationState) -> dict[str, Any]:
     latest = state.verdicts[-1] if state.verdicts else None
     open_questions = []
     if latest is not None and latest.verdict != "accept":
-        open_questions = [f"{issue.claim}: {issue.problem}" for issue in latest.issues]
+        open_questions = [format_issue(issue) for issue in latest.issues]
     limitations = [
         f"The run stopped before the Lead submitted an accepted report (stop reason: {reason}). "
         "The harness wrote this report from the Analyst findings collected so far; "

@@ -8,7 +8,7 @@ import math
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from investigator.state import Evidence, InvestigationState
+from investigator.state import Evidence, InvestigationState, Issue
 
 MODEL_STATUSES = ("complete", "partial", "inconclusive", "refused")  # "error" is harness-only
 HYPOTHESIS_RESULTS = ("supported", "rejected", "unresolved")
@@ -146,14 +146,16 @@ def _finding_line(finding: Mapping[str, Any]) -> str:
     return f"- {_inline(finding['claim'])}{value}{_cited(finding['evidence_ids'])}"
 
 
+def format_issue(issue: Issue) -> str:
+    """Keep the Critic's citations with the issue wherever it appears."""
+    return f"{_inline(issue.claim)}: {_inline(issue.problem)}{_cited(issue.evidence_ids)}"
+
+
 def _verdict_lines(state: InvestigationState) -> list[str]:
     lines = []
     for number, verdict in enumerate(state.verdicts, start=1):
         lines.append(f"- Review {number}: {verdict.verdict}")
-        lines += [
-            f"  - {_inline(issue.claim)}: {_inline(issue.problem)}{_cited(issue.evidence_ids)}"
-            for issue in verdict.issues
-        ]
+        lines += [f"  - {format_issue(issue)}" for issue in verdict.issues]
     return lines
 
 
