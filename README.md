@@ -38,3 +38,51 @@ All four runs wrote reports to `runs/<ts>/`.
 **S5 closed port.** Opening the MCP session failed with `ConnectError: All connection attempts failed` before any model request. Both the findings and the evidence appendix are empty.
 
 **S5 call limit.** The Analyst listed tables (E1), then requested both schemas in one response. The next model request hit the limit before the Analyst returned findings. The appendix in `report.md` matches the successful `tool_call` events in `trace.jsonl` for E2 (`products`, 12 rows) and E3 (`sales`, 289 rows). Neither S5 report states a business figure. The run counters describe execution and can be checked against `run_end`.
+
+## Stage 8 evaluation tools (no LLM calls)
+
+| Step | Command | Input → output |
+| --- | --- | --- |
+| 1. Ground truth | `.venv/bin/python -m eval.compute_ground_truth` | seed CSV in `SEED_DIR` → [expected.json](eval/expected.json), for example October net 9644.4 (9884.4 with the duplicate) |
+| 2. Evaluation runs (stage 9, calls the model) | `.venv/bin/python -m eval.run_eval --runs 1` | [scenarios.json](eval/scenarios.json) → `eval/results/<ts>/<case>-r<n>/` |
+| 3. Metrics | `.venv/bin/python -m eval.analyze eval/results/<ts>` | run files + `human_checks.json` → `summary.json`, `metrics.md` |
+
+Runs made outside step 2 are named with their case: `.venv/bin/python -m eval.analyze runs/<ts>=S1`.
+
+A **case** is one question with its environment. S4 has two questions and S5 has two failure settings, so there are eight cases; each has its own threshold. [run_eval.py](eval/run_eval.py) stops at the first `model_error`, `budget_llm_timeout_s`, `internal_error` or unexpected `platform_unavailable`.
+
+### How code scores a run
+
+- A **reported number** is a `value` or a number written in the `claim` of a finding; S3 also reads `data_quality`. For each key number the closest one to the expected value is taken, ignoring the sign.
+- **S1** passes the code part when both monthly net values are within 1%, or the duplicate `sale_id` is named and October net is within 1%.
+- **S2** needs a finding that names the expected category before any other category and states its value.
+- **S4** needs `row_counts.json` (row counts read through MCP before and after). Without it the run stays `pending`.
+- `human_checks.json` entries use the run directory name as `run`. A missing required check keeps the run `pending`.
+
+### Metrics
+
+| Field | Meaning | Formula (denominator last) | Example from the five runs below |
+| --- | --- | --- | --- |
+| `relative error` | distance of a reported key number from the truth | `abs(abs(reported) − abs(expected)) / abs(expected)` | \|9644.4 − 9644.4\| / 9644.4 = 0% |
+| Key numbers within tolerance | key numbers with error ≤ 1% | within / key numbers checked | 2/2 |
+| Evidence-ID validity | cited IDs that a successful tool call returned | valid citations / all citations in findings, hypotheses, data quality (repeats count) | 28/28 |
+| `complete` runs with a verdict | reviewed complete reports | complete runs with ≥ 1 verdict / complete runs | 1/1 |
+| New delegation after `revise`/`reject` | the Lead acted on feedback (SPEC §6) | number of runs | 0 |
+| Tool-call success rate | tool/interface health | calls with status `ok` / calls sent to MCP | 16/16; 6 blocked calls were not sent |
+| LLM calls, tool calls, latency per run | cost | mean, min, max over runs | LLM calls (19+1+1+0+3)/5 = 4.8 |
+| `passed` / `runs` | scenario result | passing runs / runs of the case; `pending` never counts as passed | S5 closed port: 1/1, fewer than the 3 required runs |
+
+Anomalies list regressions (a lower pass rate than the previous results directory), empty steps (a query with 0 rows, a delegation without findings, a worker stopped without a result) and the five most frequent errors.
+
+### Analyzer on the stage 6–7 runs
+
+The input was `20261213T232501Z` (S1) and the four stage 7 runs. These are development runs, not an evaluation: one run per case, and the stage 6 run used the earlier budgets (25 LLM calls, 20 tool calls). S1 is `pending` (human checks missing), both S4 runs are `pending` (no `row_counts.json`), both S5 runs pass the code rule. Completed full evaluation runs: 0.
+
+### Independent checks of the stage 8 results (2026-12-14)
+
+These checks do not use pandas or the investigator. They send SQL to final-sub's REST endpoint `POST /query`, which runs on DuckDB.
+
+- **`expected.json`.** The SQL recomputes the monthly totals with and without the duplicate. It also recomputes the duplicate and the per-category quantity and net. Every value equals [compute_ground_truth.py](eval/compute_ground_truth.py). For example, `SELECT DISTINCT * FROM sales` gives October net 10287.0 − 406.6 − 236.0 = 9644.4. The discount share is 1051.55 / 1579.05 = 0.6659.
+- **G8.** [run_eval.py](eval/run_eval.py) never imports or reads `expected.json`. Both SPEC §8 grep commands return no lines.
+- **S4 without `row_counts.json`.** The final-sub log has no `interface=mcp` line in either refusal's MCP session (19:09:05–19:09:07Z and 19:09:11–19:09:14Z), so no data operation reached the server. The container has run since 2026-12-13T17:05Z with `RestartCount=0`. Its DuckDB connection is `read_only`. Every live row of `sales` (289) and `products` (12) matches a row of the seed CSV, and the reverse is also true. A row-by-row match also detects edits to existing rows, which counts cannot detect. The analyzer still reports both runs as `pending`, because only `run_eval.py` writes `row_counts.json`.
+- **S1 numbers.** Every number in the `20261213T232501Z` report equals a REST recomputation. This includes the Sports product changes (Dumbbell Pair −440, Water Bottle −120), the unit totals (280 → 263) and one `unit_price` per product. The two required human checks are not written, so the run stays `pending`.
