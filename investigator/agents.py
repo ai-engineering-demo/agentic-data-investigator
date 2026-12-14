@@ -433,10 +433,10 @@ class LeadTools:
                               stop_reason=self._state.stop_reason, counters=self._counters())
             return self._stopping()
         self._state.analyst_results.append(result)
-        cited = sorted({evidence_id for finding in result.findings for evidence_id in finding.evidence_ids})
-        self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="ok",
-                          findings=len(result.findings), evidence_ids=cited, counters=self._counters())
-        return {"ok": True, **asdict(result)}
+        details = asdict(result)  # findings, limitations (SPEC §4.2)
+        self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="ok", **details,
+                          counters=self._counters())
+        return {"ok": True, **details}
 
     async def review(self, claims: str) -> dict[str, Any]:
         if self._state.stop_reason is not None:
@@ -455,10 +455,8 @@ class LeadTools:
                               stop_reason=self._state.stop_reason, counters=self._counters())
             return self._stopping()
         self._state.add_verdict(verdict)
-        details = asdict(verdict)
-        self._trace.write("review", agent="lead", tool="request_review", status="ok", verdict=verdict.verdict,
-                          issues=len(verdict.issues), issue_details=details["issues"],
-                          evidence_ids=verdict.checked_evidence_ids,
+        details = asdict(verdict)  # verdict, issues, checked_evidence_ids (SPEC §4.3)
+        self._trace.write("review", agent="lead", tool="request_review", status="ok", **details,
                           counters=self._counters())
         return {"ok": True, **details}
 

@@ -255,7 +255,7 @@ For schema, `row_count` is the table size (`COUNT(*)`). For sample and query, `r
 
 `runs/<ts>/trace.jsonl`, one event per line: `ts`, `run_id`, `agent`, `event` (`run_start`, `skills_loaded`, `llm_call`, `tool_call`, `delegate`, `review`, `submit`, `gate_rejected`, `budget_stop`, `error`, `run_end`), `tool`, `args` (SQL truncated to 500 chars), `status`, `evidence_id`, `verdict`, `latency_ms`, `counters`, `stop_reason`. Optional token usage if the client exposes it. No key, no authorization header, no hidden reasoning. Not committed except for the approved final evaluation runs.
 
-Lead tool events: `delegate` and `review` are written twice per call, when the tool starts (`status=started`, `args` = task or claims) and when it ends (`status=ok`, or `stopped` when the run stopped during the worker run); the end `review` event carries the Critic's `verdict`. `submit` is written when `submit_report` accepts a report (`status=accepted`, `report_status`); a rejected submission is `gate_rejected` (`errors`).
+Lead tool events: `delegate` and `review` are written twice per call, when the tool starts (`status=started`, `args` = task or claims) and when it ends (`status=ok`, or `stopped` when the run stopped during the worker run). The `status=ok` event carries the worker's validated JSON under its canonical field names: `findings` and `limitations` for `delegate` (§4.2); `verdict`, `issues` and `checked_evidence_ids` for `review` (§4.3). `submit` is written when `submit_report` accepts a report (`status=accepted`, `report_status`); a rejected submission is `gate_rejected` (`errors`). Every `llm_call` carries `requested_tools`: the tools requested in that model response, in order (`[]` for a text answer, `null` when the request failed; `docs/verified_facts.md` A4.8). One response can request several tools, which then run one by one (§3.6), so `requested_tools` shows whether a delegation that follows a verdict was requested after the Lead saw the verdict or in the same response as the `request_review`.
 
 ## 4. Prompts
 
@@ -309,10 +309,18 @@ Defined now, before implementation. Thresholds are **proposed** and must be appr
 | Scenario pass (rule per scenario below) | `analyze.py` vs `expected.json`, plus `human_checks.json` | Task success. |
 | Numerical accuracy: relative error of reported key numbers | `report.json` vs `expected.json` | Correctness; tolerance ≤ 1%. |
 | Evidence-ID validity | gates + `analyze.py` | Anti-fabrication; must be 100% in accepted reports. |
-| Critic participation and effect: % complete runs with ≥ 1 verdict; # runs where a `revise`/`reject` verdict was followed by new delegation | trace | Proves reflection is real (AC-03, AC-07). |
+| Critic participation and effect | trace (§3.7) | Proves reflection is real: percentage of `complete` runs with ≥ 1 verdict; number of runs with a new delegation after `revise` or `reject` (AC-03, AC-07). |
 | Tool-call success rate | trace | Tool/interface health. |
 | LLM calls, tool calls, latency per run; stop-reason distribution | trace, meta | Cost and bounded autonomy. |
 | Number of full evaluation runs | README | Avoid cherry-picking. |
+
+**New delegation after feedback.** Count a run once if its trace shows all three events in order (§3.7).
+
+1. A `review` with `status=ok` and a verdict of `revise` or `reject`.
+2. A later Lead `llm_call` whose `requested_tools` includes `delegate_to_analyst`.
+3. A `delegate` with `status=started` for that request, before the next Lead `llm_call` or `run_end`.
+
+If a budget limit or an earlier stop blocks the request before `started`, it does not count. Once delegation starts, it counts even if the Analyst later stops because of a budget limit. This metric measures the Lead's action, so it does not require `delegate` with `status=ok`.
 
 | Scenario | Question (in `scenarios.json`) | Pass rule | Runs | Threshold |
 | --- | --- | --- | --- | --- |
