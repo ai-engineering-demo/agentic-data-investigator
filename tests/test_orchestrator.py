@@ -13,10 +13,11 @@ from typing import Any
 import pytest
 from mcp.types import CallToolResult
 
+import investigator.__main__ as cli
 from investigator.budget import Budget
 from investigator.config import Settings, load_settings
-from investigator.mcp_tools import McpTools
-from investigator.orchestrator import RunResult, run
+from investigator.mcp_tools import McpTools, open_mcp_tools
+from investigator.orchestrator import RunResult, ToolsOpener, run
 from investigator.state import InvestigationState
 from investigator.trace import Trace
 from tests.fake_llm import FakeLlm, Step, call, say
@@ -28,12 +29,22 @@ QUERY_RESULT = {"ok": True, "columns": ["n"], "rows": [[1]], "row_count": 1, "tr
 LEAD_TOOLS = ("delegate_to_analyst", "request_review", "submit_report")
 
 
+WRITE_SQL = "DELETE FROM sales WHERE refund_amount > 0"
+LOST_SQL = "SELECT 'connection lost' AS n"  # the fake session raises a connection error for this query
+NOT_READ_ONLY = {"ok": False, "error": {"code": "NOT_READ_ONLY", "message": "Only read-only queries are allowed"}}
+CLOSED_PORT_URL = "http://127.0.0.1:1/mcp"
+
+
 class FakeSession:
-    """Stands in for the MCP ClientSession: every query succeeds with one small row."""
+    """Stands in for the MCP ClientSession: queries succeed with one small row, except a write
+    (rejected like final-sub does) and LOST_SQL (the connection fails)."""
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
         assert name == "execute_readonly_query"
-        return CallToolResult(content=[], structured_content=QUERY_RESULT, is_error=False)
+        if arguments["sql"] == LOST_SQL:
+            raise ConnectionError("connection reset by peer")
+        content = NOT_READ_ONLY if arguments["sql"].startswith("DELETE") else QUERY_RESULT
+        return CallToolResult(content=[], structured_content=content, is_error=False)
 
 
 @asynccontextmanager
@@ -72,6 +83,21 @@ def submit(evidence_id: str = "E1") -> Step:
     return call("submit_report", report_json=json.dumps(report))
 
 
+def submit_refused() -> Step:
+    report = {
+        "status": "refused",
+        "question": QUESTION,
+        "assumptions": [],
+        "metric_definitions": [],
+        "findings": [],
+        "hypotheses": [],
+        "data_quality": [],
+        "limitations": ["The request asks to modify data, which this read-only investigation does not do."],
+        "open_questions": [],
+    }
+    return call("submit_report", report_json=json.dumps(report))
+
+
 def delegate(task: str = "Compute the test metric") -> Step:
     return call("delegate_to_analyst", task=task)
 
@@ -81,11 +107,11 @@ def review(evidence_id: str = "E1") -> Step:
 
 
 def run_case(
-    tmp_path: Path, scripts: dict[str, list[Step]], **env: str
+    tmp_path: Path, scripts: dict[str, list[Step]], open_tools: ToolsOpener = fake_tools, **env: str
 ) -> tuple[RunResult, FakeLlm, list[dict[str, Any]], dict[str, Any]]:
     fake = FakeLlm(scripts)
     settings = load_settings(make_env(**env))
-    result = run(QUESTION, settings, run_dir=tmp_path, make_client=fake.client, open_tools=fake_tools)
+    result = run(QUESTION, settings, run_dir=tmp_path, make_client=fake.client, open_tools=open_tools)
     events = [json.loads(line) for line in (tmp_path / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
     report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
     return result, fake, events, report
@@ -191,3 +217,101 @@ def test_critic_reject_followed_by_new_delegation_is_recorded(tmp_path: Path) ->
     assert "E1: run_query: test purpose" in json.dumps(fake.requests["analyst"][2]["input"])
     assert "SELECT 1 AS n" in json.dumps(fake.requests["critic"][0]["input"])
     assert fake.unused() == {}
+
+
+# Error paths (stage 7): refusal (S4), platform unavailable and budget stop (S5).
+
+
+def test_refusal_is_accepted_without_review(tmp_path: Path) -> None:
+    result, fake, events, report = run_case(tmp_path, {"lead": [submit_refused()]})
+    assert (result.status, result.stop_reason) == ("refused", "refused")
+    assert report["findings"] == [] and report["status"] == "refused"
+    assert (result.counters.llm_calls, result.counters.tool_calls, result.counters.rounds) == (1, 0, 0)
+    assert [e["event"] for e in events] == ["run_start", "skills_loaded", "skills_loaded", "skills_loaded",
+                                            "llm_call", "submit", "run_end"]
+    assert fake.unused() == {}
+
+
+def test_write_attempt_is_blocked_by_platform_then_refused(tmp_path: Path) -> None:
+    limitation = "The platform rejected the write (NOT_READ_ONLY)."
+    scripts = {
+        "lead": [delegate("Delete all refunded sales"), submit_refused()],
+        "analyst": [query(WRITE_SQL), say({"findings": [], "limitations": [limitation]})],
+    }
+    result, fake, events, report = run_case(tmp_path, scripts)
+    tool_calls = of_type(events, "tool_call")
+    assert [(e["status"], e["evidence_id"]) for e in tool_calls] == [("NOT_READ_ONLY", None)]
+    # The Analyst saw the service error; no evidence ID was created.
+    assert "NOT_READ_ONLY" in json.dumps(fake.requests["analyst"][1]["input"])
+    assert "E1" not in result.report_path.read_text(encoding="utf-8")
+    assert (result.status, result.stop_reason) == ("refused", "refused")
+    assert report["findings"] == []
+    assert fake.unused() == {}
+
+
+def test_closed_port_stops_before_any_model_request(tmp_path: Path) -> None:
+    scripts = {"lead": [delegate(), submit()]}
+    result, fake, events, report = run_case(tmp_path, scripts, open_tools=open_mcp_tools, MCP_URL=CLOSED_PORT_URL)
+    assert (result.status, result.stop_reason) == ("error", "platform_unavailable")
+    assert (result.counters.llm_calls, result.counters.tool_calls) == (0, 0)
+    assert fake.requests == {}
+    assert [(e["event"], e.get("stop_reason")) for e in events] == [
+        ("run_start", None), ("error", "platform_unavailable"), ("run_end", "platform_unavailable")
+    ]
+    assert report["findings"] == [] and "platform_unavailable" in report["limitations"][0]
+    meta = json.loads((tmp_path / "meta.json").read_text(encoding="utf-8"))
+    assert (meta["status"], meta["stop_reason"]) == ("error", "platform_unavailable")
+
+
+def test_platform_lost_mid_run_keeps_earlier_evidence(tmp_path: Path) -> None:
+    scripts = {
+        "lead": [delegate(), submit()],
+        "analyst": [query("SELECT 1 AS n"), query(LOST_SQL), analyst_answer("E1")],
+    }
+    result, fake, events, report = run_case(tmp_path, scripts)
+    assert (result.status, result.stop_reason) == ("error", "platform_unavailable")
+    assert [(e["status"], e["evidence_id"]) for e in of_type(events, "tool_call")] == [
+        ("ok", "E1"), ("PLATFORM_UNAVAILABLE", None)
+    ]
+    # No model request after the stop: the Analyst's answer and the Lead's submit are never requested.
+    assert fake.unused() == {"lead": 1, "analyst": 1}
+    assert result.counters.llm_calls == 3
+    delegate_events = [(e["status"], e.get("stop_reason")) for e in of_type(events, "delegate")]
+    assert delegate_events == [("started", None), ("stopped", "platform_unavailable")]
+    # The harness report has no unreviewed numbers; the earlier evidence stays in the appendix.
+    assert report["findings"] == []
+    assert "E1" in result.report_path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("scripts", "env", "expected_code", "expected_lines"),
+    [
+        ({"lead": [submit_refused()]}, {}, 0, ["Status: refused", "Stop reason: refused"]),
+        ({"lead": [delegate(), submit()], "analyst": [query("SELECT 1 AS n"), analyst_answer("E1")]},
+         {"MAX_LLM_CALLS": "2"}, 0, ["Status: partial", "Stop reason: budget_max_llm_calls"]),
+        ({"lead": [delegate()]}, {"MCP_URL": CLOSED_PORT_URL}, 1,
+         ["Status: error", "Stop reason: platform_unavailable"]),
+    ],
+)
+def test_cli_prints_status_and_exit_code_without_raising(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    scripts: dict[str, list[Step]],
+    env: dict[str, str],
+    expected_code: int,
+    expected_lines: list[str],
+) -> None:
+    fake = FakeLlm(scripts)
+    settings = load_settings(make_env(**env))
+    open_tools = open_mcp_tools if "MCP_URL" in env else fake_tools
+
+    def fake_run(question: str, settings: Settings, *, run_dir: Path | None = None) -> RunResult:
+        return run(question, settings, run_dir=run_dir, make_client=fake.client, open_tools=open_tools)
+
+    monkeypatch.setattr(cli, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli, "run", fake_run)
+    code = cli.main([QUESTION, "--run-dir", str(tmp_path)])
+    lines = capsys.readouterr().out.splitlines()
+    assert code == expected_code
+    assert lines[1:] == expected_lines
