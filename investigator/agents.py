@@ -51,6 +51,12 @@ ANALYST_FIELDS = {"findings": OBJECT_LISTS["findings"], "limitations": TEXT_LIST
 VERDICTS = ("accept", "revise", "reject")
 VERDICT_FIELDS = {"verdict": _one_of(VERDICTS), "checked_evidence_ids": TEXT_LIST}
 ISSUE_FIELDS = {"claim": TEXT, "problem": TEXT, "evidence_ids": TEXT_LIST}
+# Required reply shapes, repeated in the correction message (same as the prompt files).
+ANALYST_FORMAT = '{"findings": [{"claim": "...", "value": 0, "unit": "...", "evidence_ids": ["E1"]}], "limitations": ["..."]}'
+VERDICT_FORMAT = (
+    '{"verdict": "accept", "issues": [{"claim": "...", "problem": "...", "evidence_ids": ["E1"]}], '
+    '"checked_evidence_ids": ["E1"]}'
+)
 EVIDENCE_ID = re.compile(r"\bE\d+\b")
 
 
@@ -238,11 +244,12 @@ def parse_verdict(text: str, state: InvestigationState) -> tuple[Verdict | None,
     return Verdict(data["verdict"], issues, data["checked_evidence_ids"]), []
 
 
-def _correction(errors: list[str], state: InvestigationState) -> str:
+def _correction(errors: list[str], state: InvestigationState, output_format: str) -> str:
     ids = ", ".join(f"{e.id} ({e.tool})" for e in state.evidence.values()) or "none"
     return (
         f"Your final message was not valid: {'; '.join(errors)}. "
-        "Reply again with only the JSON object described in your instructions, no other text. "
+        "Do not call tools. Reply again with only this JSON object, every key included, no other text: "
+        f"{output_format} "
         f"Evidence IDs that exist so far: {ids}."
     )
 
@@ -250,13 +257,14 @@ def _correction(errors: list[str], state: InvestigationState) -> str:
 def _reply_record(response: AgentResponse, text: str) -> dict[str, Any]:
     """Diagnostic view of one reply: the extracted text and the shape of every message."""
     shape = [{"role": m.role, "contents": [c.type for c in m.contents]} for m in response.messages]
-    return {"text": text[:MAX_REPLY_CHARS], "text_chars": len(text), "messages": shape}
+    return {"text": text, "text_chars": len(text), "messages": shape}  # full text: traced only when invalid
 
 
 async def run_worker[T](
     worker: Agent,
     task: str,
     parse: Callable[[str, InvestigationState], tuple[T | None, list[str]]],
+    output_format: str,
     state: InvestigationState,
     replies: list[dict[str, Any]],
 ) -> tuple[T | None, list[str]]:
@@ -270,7 +278,7 @@ async def run_worker[T](
     result, errors = parse(first, state)
     if result is not None:
         return result, []
-    retry = [Message("user", [task]), Message("assistant", [first]), Message("user", [_correction(errors, state)])]
+    retry = [Message("user", [task]), Message("assistant", [first]), Message("user", [_correction(errors, state, output_format)])]
     response = await worker.run(retry)
     second = final_text(response)
     replies.append(_reply_record(response, second))
@@ -403,12 +411,17 @@ class LeadTools:
         return asdict(self._state.counters)
 
     async def _run_worker[T](
-        self, agent: str, worker: Agent, task: str, parse: Callable[[str, InvestigationState], tuple[T | None, list[str]]]
+        self,
+        agent: str,
+        worker: Agent,
+        task: str,
+        parse: Callable[[str, InvestigationState], tuple[T | None, list[str]]],
+        output_format: str,
     ) -> T | None:
         """Run a worker; any failure, or invalid JSON after one correction, stops the run."""
         replies: list[dict[str, Any]] = []
         try:
-            result, errors = await run_worker(worker, task, parse, self._state, replies)
+            result, errors = await run_worker(worker, task, parse, output_format, self._state, replies)
         except Exception as error:
             record_stop(self._state, self._trace, agent, error)
             return None
@@ -427,7 +440,8 @@ class LeadTools:
             return self._stopping()
         self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="started",
                           args={"task": task}, counters=self._counters())
-        result = await self._run_worker("analyst", self._analyst, analyst_input(task, self._state), parse_analyst_result)
+        result = await self._run_worker("analyst", self._analyst, analyst_input(task, self._state), parse_analyst_result,
+                                         ANALYST_FORMAT)
         if result is None:
             self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="stopped",
                               stop_reason=self._state.stop_reason, counters=self._counters())
@@ -449,7 +463,7 @@ class LeadTools:
         self._trace.write("review", agent="lead", tool="request_review", status="started",
                           args={"claims": claims}, counters=self._counters())
         task = critic_input(claims, self._state, self._settings.critic_max_queries)
-        verdict = await self._run_worker("critic", self._critic, task, parse_verdict)
+        verdict = await self._run_worker("critic", self._critic, task, parse_verdict, VERDICT_FORMAT)
         if verdict is None:
             self._trace.write("review", agent="lead", tool="request_review", status="stopped",
                               stop_reason=self._state.stop_reason, counters=self._counters())

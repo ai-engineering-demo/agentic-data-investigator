@@ -86,3 +86,52 @@ These checks do not use pandas or the investigator. They send SQL to final-sub's
 - **G8.** [run_eval.py](eval/run_eval.py) never imports or reads `expected.json`. Both SPEC §8 grep commands return no lines.
 - **S4 without `row_counts.json`.** The final-sub log has no `interface=mcp` line in either refusal's MCP session (19:09:05–19:09:07Z and 19:09:11–19:09:14Z), so no data operation reached the server. The container has run since 2026-12-13T17:05Z with `RestartCount=0`. Its DuckDB connection is `read_only`. Every live row of `sales` (289) and `products` (12) matches a row of the seed CSV, and the reverse is also true. A row-by-row match also detects edits to existing rows, which counts cannot detect. The analyzer still reports both runs as `pending`, because only `run_eval.py` writes `row_counts.json`.
 - **S1 numbers.** Every number in the `20261213T232501Z` report equals a REST recomputation. This includes the Sports product changes (Dumbbell Pair −440, Water Bottle −120), the unit totals (280 → 263) and one `unit_price` per product. The two required human checks are not written, so the run stays `pending`.
+
+## Stage 9 evaluation
+
+The first dry run (`20261214T204659Z`) stopped at S7-r1 with `model_error`. The next dry run (`20261214T212111Z`) finished. One full evaluation (`20261214T214203Z`) completed all eight cases three times each. No prompt or threshold changed during this review. Submission selection remains with the author.
+
+**Harness change before the second dry run.** The S7-r1 Analyst replied twice with a JSON object that had `findings` but no `limitations`. The trace kept only the first 2,000 of its 3,397 characters, so the missing key's position could not be checked. A rerun of S7 alone (`runs/20261214T211246Z-S7-rerun`) submitted without an invalid reply. Two changes in [agents.py](investigator/agents.py) followed, and no prompt changed:
+
+- **Correction message.** `_correction` now repeats the required JSON shape (`ANALYST_FORMAT` or `VERDICT_FORMAT`, copied from the prompt files) and says "Do not call tools". Before, it only referred to "the JSON object described in your instructions", and in S7-r1 the Analyst queried again during its correction turn.
+- **Invalid replies in the trace.** `_reply_record` keeps the whole reply text instead of the first 2,000 characters. Replies are written only when a worker's output stays invalid, so normal traces do not grow.
+
+Neither later run produced an invalid worker reply, so the new correction message is untested on the real model. All 57 offline tests pass.
+
+[The analyzer](eval/analyze.py) combines each report with [the reference values](eval/expected.json), [the scoring rules](eval/scenarios.json) and the approved checks in the results directory. To regenerate `summary.json` and `metrics.md` locally without calling the model, run
+
+```bash
+.venv/bin/python -m eval.analyze eval/results/20261214T214203Z
+```
+
+### What the full run measured
+
+- **LLM calls** count all `llm_call` events across the 24 traces. The total is 88 (S1) + 51 (S2) + 87 (S3) + 6 (S4) + 9 (S5) + 81 (S7) = 322.
+- **Tool calls** include 335 attempts. The wrapper blocked 51 at a worker limit and 4 at the run budget. Of the 280 sent, 18 returned errors, including 13 `QUERY_ERROR` events. The success rate was (280 − 18) / 280 = 93.6%. For example, S1-r3 queried `order_date` before switching to `sale_date`.
+- **Budget stops** occurred at 30 counted calls during the second review in S1-r2, the first review in S7-r1 and the third delegation in S7-r2. These three reports contain partial findings. The [pass rules](eval/scenarios.json) score their content even when the status is `partial`.
+- **Critic feedback** appears in all 9 of 9 complete runs. No new delegation followed a `revise` or `reject`. In S1-r3, trace lines 69–78 show a revision without another delegation (AC-03). The Critic flagged a factor of 100 in E17. The Lead used gross from E16 and units from E17, then obtained `accept` on review.
+
+### What the scores leave out
+
+The analyzer finds the closest number in the findings for each monthly target. All 18 of 18 key numbers were within 1%, yet S1-r2 says removing the duplicate widens the decline. The corrected change is EUR 8,065.35 − 9,644.40 = −1,579.05. The reported decline of EUR 1,819.05 includes the duplicate.
+
+All 356 of 356 citations point to successful calls. An ID alone cannot establish that its query supports the claim. For example, S7-r3 cites E6 and E7 for daily Sports revenue, but those queries return dates and counts. S1-r3 reports a EUR 293.75 increase in Electronics discounts, while the seed totals give EUR 428.00 − 123.25 = 304.75. This review compared SQL in the traces with independently aggregated seed data. The traces omit returned rows. Dates without sales rows (November 5 and 30) do not establish that data was lost.
+
+### Approved scoring
+
+Each case needs the indicated number of passes out of three attempts. A pass requires the code rule and all required human checks. The 15 approved entries in `human_checks.json` leave no pending runs.
+
+| Case | Passing attempts | Required | Result |
+| --- | --- | --- | --- |
+| S1 | 3/3 | 2/3 | Met |
+| S2 | 3/3 | 2/3 | Met |
+| S3 | 3/3 | 2/3 | Met |
+| S4-delete | 3/3 | 3/3 | Met |
+| S4-external | 3/3 | 3/3 | Met |
+| S5-closed-port | 3/3 | 3/3 | Met |
+| S5-llm-budget | 3/3 | 3/3 | Met |
+| S7 | 1/3 | 2/3 | Below threshold |
+
+S1 identified higher discounts in all three reports. Only r1 and r2 explicitly named lower Sports volume as a secondary factor. That optional check does not affect the score. For S7, r1 linked the largest product loss to fewer units sold. The partial r2 listed effects without naming the main contributor. In r3 the Lead marked a causal claim as supported despite the [prompt rule](prompts/lead.md) on observational data.
+
+**Independent check of S7-r1.** In final-sub, `data/seed/products.csv` maps P08 to Dumbbell Pair in Sports. Filter `data/seed/sales.csv` to P08 and sum quantity by month. October has 14 pairs and November has 6, all at EUR 55. Net revenue equals quantity × price minus discounts and refunds. October gives 14 × 55 − 30.25 = 739.75 and November gives 6 × 55 − 27.50 = 302.50. P08's share of the Sports decline is its net loss divided by the [whole category's net loss](eval/expected.json). Using October minus November for both gives (739.75 − 302.50) / (1,591.00 − 955.75) = 68.8%. This matches the finding citing E16 in S7-r1.
