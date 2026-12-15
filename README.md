@@ -172,13 +172,14 @@ S7 passed 1 of 3 runs, below the approved 2/3. S7-r2 stopped `partial` on the to
 
 **Why `MAX_TOOL_CALLS` stays at 30.** When the tool budget stopped S7-r2, it had used 36 of `MAX_LLM_CALLS=40`, so a higher tool budget would likely move the stop to the LLM budget. Raising both would raise the cost of every run and weaken the bounded-autonomy evidence. The budgets were already raised once, in stage 6. Repeated calls spend budget without adding information, so removing that waste comes before allowing more calls.
 
-**Tuning plan.** Stage 9 allows at most three iterations, each with one change, checked by a dry run before any full run. `MAX_TOOL_CALLS=30`, `MAX_LLM_CALLS=40` and the SPEC §6 thresholds stay unchanged.
+**Tuning plan.** Stage 9 allows at most three prompt iterations (SPEC §7), each with one change, checked by a dry run before any full run. `MAX_TOOL_CALLS=30`, `MAX_LLM_CALLS=40` and the SPEC §6 thresholds stay unchanged.
 
 | Round | Change | Type | Targets | Status |
 | --- | --- | --- | --- | --- |
 | 1 | The causal-wording rule in [lead.md](prompts/lead.md) also covers hypothesis text: write each hypothesis as a possible contributing factor, never as "caused by" | Prompt | S7-r3 | Applied; dry run `20261214T230104Z` stopped at S7-r1 (`model_error`); repeated as `20261214T232452Z` after the harness change below |
 | 2 | A repeated call returns the stored result without calling MCP and without counting toward `MAX_TOOL_CALLS` | Harness. Needs SPEC §3.5 and §3.6 changes, analyzer tool-call statistics (served calls have no final-sub log line, AC-02), and a README note on the changed budget accounting | S1-r2, S7-r1 | Applied; S1 smoke test `20261215T082413Z` stopped on `budget_max_tool_calls`; dry run `20261215T083738Z` finished all cases |
 | 3 | Dedup rule in [lead.md](prompts/lead.md): rows with the same record identifier at the table's documented grain and identical across all columns are duplicates; primary findings and derived comparisons use deduplicated figures, `data_quality` reports the original figures and the effect, and uncertainty is stated | Prompt | S1-r1 of `20261215T083738Z` | Applied; dry run `20261215T091516Z` |
+| 4 | The Lead's first message states the tool budget and the allowances per delegation and per review, and adds a budget plan with an estimated number of delegations ([`lead_input`](investigator/agents.py)) | Prompt text built by the harness; third prompt change under SPEC §7 | S1 completion: 1 of 3 in `20261215T123126Z` | Applied; smoke test and dry run pending |
 
 Round 1 does not send hypotheses to the Critic. That would be a second change and could make the Critic run more queries in an already tight budget.
 
@@ -225,7 +226,7 @@ S4 and S5 passed in both rounds. Round 1 sent 16 repeats to MCP; round 2 sent no
 
 **Known limitations not addressed by rounds 1–3.** The Critic accepted the round 2 S1 report that kept the duplicate. The Lead does not see the remaining budget, and the round 3 smoke test still ran out during a corrective delegation. Workers keep requesting tools after `LIMIT_REACHED` (19 times by the Analyst in round 2 S1-r1). The analyzer takes the closest number in the findings for each target, so an unrelated number within 1% could also produce a false pass; the human checks read the report for this reason.
 
-**Round 3 human checks and remaining content errors.** The approved checks in `20261215T091516Z/human_checks.json` pass S1-r1 (primary, no overclaim and the recorded secondary Sports contributor) and S7-r1, so every case of that dry run passes. Two errors remain that the pass rules do not score. S1-r1 marks "Higher refunds contributed to the decrease" as `rejected` (E9), although refunds rose from 236.00 to 263.50 EUR and so reduced net revenue by 27.50 EUR, a small contribution. S7-r1 splits the gross change into volume −571.73, average price −78.27 and a separate mix effect −1.00, then reports a +1.00 residual so the parts reconcile (E17). Volume and average price alone already give −571.73 − 78.27 = −650.00, the exact gross change, so the extra mix term and its residual are not supported. Round 3 closes the tuning; there is no round 4.
+**Round 3 human checks and remaining content errors.** The approved checks in `20261215T091516Z/human_checks.json` pass S1-r1 (primary, no overclaim and the recorded secondary Sports contributor) and S7-r1, so every case of that dry run passes. Two errors remain that the pass rules do not score. S1-r1 marks "Higher refunds contributed to the decrease" as `rejected` (E9), although refunds rose from 236.00 to 263.50 EUR and so reduced net revenue by 27.50 EUR, a small contribution. S7-r1 splits the gross change into volume −571.73, average price −78.27 and a separate mix effect −1.00, then reports a +1.00 residual so the parts reconcile (E17). Volume and average price alone already give −571.73 − 78.27 = −650.00, the exact gross change, so the extra mix term and its residual are not supported. Round 3 was planned as the last round; [round 4](#round-4-budget-plan-in-the-leads-first-message) reopened the tuning after the fifth full evaluation.
 
 **Second full evaluation, aborted (`20261215T101539Z`, commit `a1d94fa`).** The runner stopped after its first run. In S1-r1 the Analyst's ninth LLM call got no response within `LLM_TIMEOUT_S=120` (`APITimeoutError: Request timed out`), so the run ended `partial` with `budget_llm_timeout_s` after 9 LLM calls and 10 tool calls, and [the runner](eval/run_eval.py) stopped the evaluation (SPEC §0.1 rule 5). The eight earlier calls of that run took 0.7 to 9.9 s. Across the 1,133 LLM calls recorded in `runs/` and `eval/results/` before it, the slowest took 54.7 s, the 99th percentile was 37.8 s, and none timed out. Right after the stop the Lehmus endpoint answered in 0.03 s and final-sub was up. This attempt is kept and counted as an aborted full evaluation.
 
@@ -365,3 +366,53 @@ Three runs per case cannot separate the effect of rounds 1–3 and the harness c
 **Limits of numerical scoring.** The analyzer compares 18 specified targets across all runs. Other figures can disagree with the seed data even when those targets match. S1-r3 reports a Sports decline of EUR 858.75. The [reference totals](eval/expected.json) give 1,591.00 − 955.75 = 635.25. S7-r3 reports a 75.1% share for the Dumbbell Pair. Dividing the product loss by the Sports loss gives (739.75 − 302.50) / 635.25 = 68.8%.
 
 **Recovery policy.** [R-13](docs/assignment.md) specifies one retry. [SPEC §3.6](SPEC.md) and [the settings](investigator/config.py) allow two resends by default. R-06 includes retries in the initial call budget, while the current counter groups resends with the original call and excludes probes. Neither evaluation on `0957b04` used recovery, so these results do not measure its effect.
+
+### Round 4: budget plan in the Lead's first message
+
+**Why the tuning reopened.** Round 3 was planned as the last round. The fifth full evaluation then passed all 24 runs, but only 1 of its 3 S1 runs was `complete`. A run is `complete` when the Lead submits a report that passes the gates (stop reason `submitted`). It is `partial` when the harness stops it on a budget or timeout and writes the report from the evidence in state. The S1 pass rule does not require `complete`, so S1 passed 3/3 although two of its runs ended before a review was finished. Round 4 aims at S1 `complete` in at least 2 of 3 runs, ideally 3 of 3, with the budgets unchanged.
+
+**Rounds and prompt changes.** SPEC §7 allows at most three prompt iterations in stage 9, one change each. The tuning plan numbered every change as a round, including the harness change of round 2, and therefore called round 3 the last.
+
+| Round | Change | Type | Prompt change (SPEC §7, at most 3) |
+| --- | --- | --- | --- |
+| 1 | Contribution wording for hypotheses in [lead.md](prompts/lead.md) | Prompt | 1 |
+| 2 | Repeated calls served from stored evidence in [`McpTools.call`](investigator/mcp_tools.py) | Harness | — |
+| 3 | Dedup rule in [lead.md](prompts/lead.md) | Prompt | 2 |
+| 4 | Budget plan in the Lead's first message, built by [`lead_input`](investigator/agents.py) | Prompt text built by the harness | 3 |
+
+The default for a missing `limitations` and the in-run recovery are harness fixes outside the rounds. After round 4, SPEC §7 allows no further prompt change.
+
+**What the S1 traces show.** In all 12 analytic runs of the fifth full evaluation, the first delegation used all 10 Analyst calls (`ANALYST_MAX_TOOL_CALLS`). With `MAX_TOOL_CALLS=30` and at most 3 Critic queries per review (`CRITIC_MAX_QUERIES`), two full delegations and a review fit: 10 + 10 + 3 = 23. A third full delegation leaves 30 − 30 = 0 calls for the review. The Lead's first message gave 4 delegations, 3 queries per review and 40 model requests. It named neither the 30-call tool budget nor the 10-call allowance per delegation. In `20261215T123126Z`:
+- S1-r1 asked for two delegations in its first response (trace line 5) and for a third at line 57. The first review started at 25 counted tool calls and returned `revise` at 28. The second review stopped at the 30th tool call and the 40th LLM call (line 97).
+- S1-r2 delegated twice and requested a review at 19 tool calls and 25 LLM calls (line 60). It got `accept` and submitted with its 31st LLM call (line 73).
+- S1-r3 started a third delegation after 16 LLM calls and 16 tool calls (line 42). That delegation took 16 more LLM calls and 10 tool calls (lines 43–77), and the run reached 40 LLM calls during the review (line 95).
+
+**Delegations and completion in S1 runs.** "Delegations" is the number of `delegate` events with `status=started` in a run's trace. The table covers the 13 S1 runs since round 2, when tool-call accounting changed. These are the round 2 and round 3 smoke tests and dry runs, the dry run on `0957b04`, and the S1 runs of the second to fifth full evaluations.
+
+| Delegations | S1 runs | Complete | Partial, by stop reason |
+| --- | --- | --- | --- |
+| 0 or 1 | 2 | 0 | 2 `budget_llm_timeout_s` (second and third full evaluations) |
+| 2 | 5 | 4 | 1 `budget_run_timeout_s` (fourth full evaluation, slow model replies) |
+| 3 | 6 | 0 | 5 `budget_max_tool_calls`, 1 `budget_max_llm_calls` |
+
+The complete rate is the complete runs divided by the S1 runs in the same row: 4 / 5 = 80% with two delegations and 0 / 6 = 0% with three. Before round 2, repeats still counted toward the budget. In the seven S1 runs from that period, 4 of 5 were complete with two delegations and 1 of 2 with more (four delegations in the round 1 dry run `20261214T230104Z`). This is an association, not a measured effect. The runs differ in code, endpoint speed and sampling, and a Lead may delegate a third time because an investigation is harder.
+
+**The change.** [`lead_input`](investigator/agents.py) builds the Lead's first message. Before round 4 its limits text read:
+
+> Limits for this run: at most 4 delegations to the Analyst, 3 verification queries per review, and 40 model requests in total for all three agents. When a limit is reached the run stops and the harness writes a partial report.
+
+With the `.env` values it now reads:
+
+> Limits for this run: at most 4 delegations, 40 model requests shared across all agents, and 30 counted data tool calls in total. When a limit is reached the run stops and the harness writes a partial report. Each Analyst delegation can use up to 10 counted data tool calls. Each Critic review can use up to 3 run_query calls; its other data tool calls also count toward the total.
+>
+> Plan your investigation within the shared budget. Reserve sufficient capacity for Critic review and final submission. Prefer focused, sequential delegations. With the current budget, approximately 2 delegations can leave room for review; this is a planning estimate, not a limit. Adapt this plan to the question, available evidence and remaining budget. Additional delegation is appropriate when necessary to resolve material issues raised by the Critic and the budget still allows it.
+
+- **`suggested_delegations`**: how many delegations can each use their full tool allowance and still leave the Critic's queries for one review. Formula: `min(MAX_ROUNDS, (MAX_TOOL_CALLS − CRITIC_MAX_QUERIES) // ANALYST_MAX_TOOL_CALLS)`, never below 0. The divisor is the allowance per delegation, which [the settings](investigator/config.py) require to be at least 1. With the `.env` values: (30 − 3) // 10 = 2 and min(4, 2) = 2. The number is a planning estimate; `MAX_ROUNDS` remains the limit that stops the run.
+- **`MIN_CYCLE_LLM_CALLS = 6`**: the fewest model requests for one full cycle. The Lead delegates, requests a review and submits (3), the Analyst runs one query and answers (2), and the Critic gives its verdict (1). With fewer model requests, the message states the limits without the plan. S5-llm-budget (`MAX_LLM_CALLS=3`) is in this group.
+- **Low tool budgets.** An estimate of 0, for example with `MAX_TOOL_CALLS=12` (10 + 3 > 12), gives no number. Instead, the plan says that a full delegation would leave too little room for review, so delegations should stay small. A count of one is singular ("at most 1 delegation").
+- **Limits of the estimate.** It counts tool calls only. Two minimal delegations need at least 9 model requests (Lead 4, Analyst 4, Critic 1), so with 6 to 8 requests the estimate of 2 overstates what fits. The evaluation cases use 40 or 3. The Lead still sees only the totals: the results of `delegate_to_analyst` and `request_review` carry findings and verdicts but no counters, so the "remaining budget" is the Lead's own reckoning.
+- **Unchanged.** The prompt files and skills, budgets and caps, served repeats, retries and recovery, the analyzer, the thresholds, the report gates and the orchestration stay as they were. The Lead still decides how many delegations to make, what each covers, and when to request a review and submit. The text names no table, column, category, ID or period (G8).
+
+**Checks (no LLM calls).** The two SPEC §8 greps (G7–G8 and dataset facts) return nothing. `pytest` passes 75 tests. The 11 new tests in [tests/test_orchestrator.py](tests/test_orchestrator.py) cover the estimate for five budgets, a zero allowance without division by zero, the full message, the plan at 3, 5 and 6 model requests, and the wording for low budgets.
+
+**Status.** The S1 smoke test and the dry run have not run yet.

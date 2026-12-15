@@ -7,6 +7,7 @@ only the HTTP transport to the model and the MCP session are replaced (SPEC R-11
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -391,3 +392,58 @@ def test_broken_reply_gets_its_json_error_not_errors_of_a_nested_object(tmp_path
     correction = json.dumps(fake.requests["analyst"][2]["input"])
     assert "invalid JSON" in correction and "</tool_call>" in correction
     assert "unknown field" not in correction  # the nested finding object was not taken for the reply
+
+
+# The Lead's first message: limits and budget plan (tuning round 4).
+EVAL_BUDGET = {"MAX_ROUNDS": "4", "MAX_LLM_CALLS": "40", "MAX_TOOL_CALLS": "30",
+               "CRITIC_MAX_QUERIES": "3", "ANALYST_MAX_TOOL_CALLS": "10"}
+
+
+def budget_settings(**overrides: str) -> Settings:
+    return load_settings(make_env(**{**EVAL_BUDGET, **overrides}))
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({}, 2),  # (30 - 3) // 10
+        ({"MAX_TOOL_CALLS": "13"}, 1),
+        ({"MAX_TOOL_CALLS": "12"}, 0),  # 10 + 3 does not fit in 12
+        ({"MAX_TOOL_CALLS": "2"}, 0),  # fewer than the Critic's queries: 0, never negative
+        ({"MAX_ROUNDS": "1", "MAX_TOOL_CALLS": "100"}, 1),  # MAX_ROUNDS bounds the estimate
+    ],
+)
+def test_suggested_delegations_follows_the_tool_budget(overrides: dict[str, str], expected: int) -> None:
+    assert agents.suggested_delegations(budget_settings(**overrides)) == expected
+
+
+def test_suggested_delegations_does_not_divide_by_zero() -> None:
+    # load_settings rejects 0; a Settings built directly still gets an estimate bounded by MAX_ROUNDS
+    assert agents.suggested_delegations(replace(budget_settings(), analyst_max_tool_calls=0)) == 4
+
+
+def test_lead_input_states_the_limits_and_a_budget_plan() -> None:
+    text = agents.lead_input(QUESTION, budget_settings())
+    assert text.startswith(f"Question: {QUESTION}\n\nLimits for this run: at most 4 delegations, ")
+    for part in ("40 model requests shared across all agents", "30 counted data tool calls in total",
+                 "When a limit is reached the run stops and the harness writes a partial report.",
+                 "Each Analyst delegation can use up to 10 counted data tool calls.",
+                 "Each Critic review can use up to 3 run_query calls; its other data tool calls also count",
+                 "approximately 2 delegations can leave room for review; this is a planning estimate, not a limit."):
+        assert part in text
+
+
+@pytest.mark.parametrize(("max_llm_calls", "has_plan"), [("3", False), ("5", False), ("6", True)])
+def test_budget_plan_needs_requests_for_one_full_cycle(max_llm_calls: str, has_plan: bool) -> None:
+    text = agents.lead_input(QUESTION, budget_settings(MAX_LLM_CALLS=max_llm_calls))
+    assert ("Plan your investigation" in text) is has_plan
+    assert f"{max_llm_calls} model requests shared across all agents" in text
+    assert "When a limit is reached the run stops and the harness writes a partial report." in text
+
+
+def test_low_tool_budget_gets_no_estimate_and_counts_of_one_are_singular() -> None:
+    none_fits = agents.lead_input(QUESTION, budget_settings(MAX_TOOL_CALLS="12"))
+    assert "approximately" not in none_fits and "keep delegations small" in none_fits
+    one_round = agents.lead_input(QUESTION, budget_settings(MAX_ROUNDS="1", CRITIC_MAX_QUERIES="1"))
+    assert "at most 1 delegation, " in one_round and "up to 1 run_query call;" in one_round
+    assert "approximately 1 delegation can leave room for review" in one_round

@@ -49,6 +49,9 @@ MAX_GATE_FAILURES = 2  # SPEC §3.6
 PROBE_INTERVAL_S = 15.0  # wait before each probe while a failed model request is recovered (SPEC §3.6)
 PROBE_TIMEOUT_S = 30.0
 MAX_REPLY_CHARS = 2000
+# Fewest model requests for one full cycle: the Lead delegates, requests a review and submits (3),
+# the Analyst runs one query and answers (2), the Critic gives its verdict (1).
+MIN_CYCLE_LLM_CALLS = 6
 RUN_STOPPING = "RUN_STOPPING"
 
 ANALYST_FIELDS = {"findings": OBJECT_LISTS["findings"], "limitations": TEXT_LIST}
@@ -441,14 +444,50 @@ def critic_input(claims: str, state: InvestigationState, max_queries: int) -> st
     return "\n\n".join(parts)
 
 
-def lead_input(question: str, settings: Settings) -> str:
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}" + ("" if number == 1 else "s")
+
+
+def suggested_delegations(settings: Settings) -> int:
+    """Delegations that can each use their full tool allowance and still leave the run room for
+    one review's queries. A planning estimate, not a limit; 0 when not even one delegation fits."""
+    per_delegation = max(1, settings.analyst_max_tool_calls)  # config already requires >= 1
+    room = settings.max_tool_calls - settings.critic_max_queries
+    return max(0, min(settings.max_rounds, room // per_delegation))
+
+
+def budget_plan(settings: Settings) -> str:
+    """Planning advice for the Lead, or "" when the run cannot afford one full cycle."""
+    if settings.max_llm_calls < MIN_CYCLE_LLM_CALLS:
+        return ""
+    count = suggested_delegations(settings)
+    if count == 0:
+        estimate = ("With the current budget, a delegation that uses its full tool allowance would leave "
+                    "too little room for review, so keep delegations small.")
+    else:
+        estimate = (f"With the current budget, approximately {_count(count, 'delegation')} can leave room for "
+                    "review; this is a planning estimate, not a limit.")
     return (
-        f"Question: {question}\n\n"
-        f"Limits for this run: at most {settings.max_rounds} delegations to the Analyst, "
-        f"{settings.critic_max_queries} verification queries per review, and "
-        f"{settings.max_llm_calls} model requests in total for all three agents. "
-        "When a limit is reached the run stops and the harness writes a partial report."
+        "Plan your investigation within the shared budget. Reserve sufficient capacity for Critic review "
+        f"and final submission. Prefer focused, sequential delegations. {estimate} Adapt this plan to the "
+        "question, available evidence and remaining budget. Additional delegation is appropriate when "
+        "necessary to resolve material issues raised by the Critic and the budget still allows it."
     )
+
+
+def lead_input(question: str, settings: Settings) -> str:
+    """Question plus the run's limits and, when the budget allows a full cycle, a budget plan."""
+    limits = (
+        f"Limits for this run: at most {_count(settings.max_rounds, 'delegation')}, "
+        f"{_count(settings.max_llm_calls, 'model request')} shared across all agents, and "
+        f"{_count(settings.max_tool_calls, 'counted data tool call')} in total. "
+        "When a limit is reached the run stops and the harness writes a partial report. "
+        f"Each Analyst delegation can use up to {_count(settings.analyst_max_tool_calls, 'counted data tool call')}. "
+        f"Each Critic review can use up to {_count(settings.critic_max_queries, 'run_query call')}; its other "
+        "data tool calls also count toward the total."
+    )
+    plan = budget_plan(settings)
+    return f"Question: {question}\n\n{limits}" + (f"\n\n{plan}" if plan else "")
 
 
 def _error(code: str, message: str) -> dict[str, Any]:
