@@ -67,7 +67,7 @@ A **case** is one question with its environment. S4 has two questions and S5 has
 | Key numbers within tolerance | key numbers with error ≤ 1% | within / key numbers checked | 2/2 |
 | Evidence-ID validity | cited IDs that a successful tool call returned | valid citations / all citations in findings, hypotheses, data quality (repeats count) | 28/28 |
 | `complete` runs with a verdict | reviewed complete reports | complete runs with ≥ 1 verdict / complete runs | 1/1 |
-| New delegation after `revise`/`reject` | the Lead acted on feedback (SPEC §6) | number of runs | 0 |
+| New delegation after `revise`/`reject` | the Lead delegated again after a `revise` or `reject` verdict (SPEC §6). A claim revised without a new delegation is not counted, although it also meets AC-03 (SPEC §8) | number of runs | 0 |
 | Tool-call success rate | tool/interface health | calls with status `ok` / calls sent to MCP | 16/16; 6 blocked calls were not sent |
 | Tool calls served from stored evidence | repeats of an earlier successful call, answered without MCP (stage 9 round 2, SPEC §3.6) | count of `tool_call` events with `status=ok`, `reused=true` and `latency_ms=null`; not part of the sent or blocked counts | 0: these runs predate the change |
 | LLM calls, tool calls, latency per run | cost | mean, min, max over runs | LLM calls (19+1+1+0+3)/5 = 4.8 |
@@ -179,7 +179,7 @@ S7 passed 1 of 3 runs, below the approved 2/3. S7-r2 stopped `partial` on the to
 | 1 | The causal-wording rule in [lead.md](prompts/lead.md) also covers hypothesis text: write each hypothesis as a possible contributing factor, never as "caused by" | Prompt | S7-r3 | Applied; dry run `20261214T230104Z` stopped at S7-r1 (`model_error`); repeated as `20261214T232452Z` after the harness change below |
 | 2 | A repeated call returns the stored result without calling MCP and without counting toward `MAX_TOOL_CALLS` | Harness. Needs SPEC §3.5 and §3.6 changes, analyzer tool-call statistics (served calls have no final-sub log line, AC-02), and a README note on the changed budget accounting | S1-r2, S7-r1 | Applied; S1 smoke test `20261215T082413Z` stopped on `budget_max_tool_calls`; dry run `20261215T083738Z` finished all cases |
 | 3 | Dedup rule in [lead.md](prompts/lead.md): rows with the same record identifier at the table's documented grain and identical across all columns are duplicates; primary findings and derived comparisons use deduplicated figures, `data_quality` reports the original figures and the effect, and uncertainty is stated | Prompt | S1-r1 of `20261215T083738Z` | Applied; dry run `20261215T091516Z` |
-| 4 | The Lead's first message states the tool budget and the allowances per delegation and per review, and adds a budget plan with an estimated number of delegations ([`lead_input`](investigator/agents.py)) | Prompt text built by the harness; third prompt change under SPEC §7 | S1 completion: 1 of 3 in `20261215T123126Z` | Applied; smoke test and dry run pending |
+| 4 | The Lead's first message states the tool budget and the allowances per delegation and per review, and adds a budget plan with an estimated number of delegations ([`lead_input`](investigator/agents.py)) | Prompt text built by the harness; third prompt change under SPEC §7 | S1 completion: 1 of 3 in `20261215T123126Z` | Applied; S1 smoke test `runs/20261215T160200Z-S1-smoke-r4` complete; dry run `20261215T160647Z` passes all eight cases |
 
 Round 1 does not send hypotheses to the Critic. That would be a second change and could make the Critic run more queries in an already tight budget.
 
@@ -374,6 +374,7 @@ Three runs per case cannot separate the effect of rounds 1–3 and the harness c
 - **Assignment.** R-13: one retry, then the run stops with `model_error` or `budget_llm_timeout_s`. R-06 lists "≤25 LLM calls incl. retries" and "≤10 min per run" as initial defaults that SPEC tunes. Here the recovery budget bounds the retries, the requests total reports them, and the 10 min apply to the run clock.
 - **Rejected.** Counting resends in `MAX_LLM_CALLS` would let a single 503 turn a complete S1 run into a partial one, so endpoint faults would distort the metric under tuning. Counting lost time and dropping the probes would bring back the aborted evaluations.
 - **Evidence so far.** No recorded run has used this path: 128 traces with 1,754 LLM calls contain no `llm_retry` or `llm_probe` event. Its behaviour is shown only by offline tests with a fake model (503, timeout, 400).
+- **Status.** Accepted by the author after the round 4 dry run. `LLM_RETRIES=1` stays and the recovery is not reverted.
 
 ### Round 4: budget plan in the Lead's first message
 
@@ -423,4 +424,44 @@ With the `.env` values it now reads:
 
 **Checks (no LLM calls).** The two SPEC §8 greps (G7–G8 and dataset facts) return nothing. `pytest` passes 75 tests. The 11 new tests in [tests/test_orchestrator.py](tests/test_orchestrator.py) cover the estimate for five budgets, a zero allowance without division by zero, the full message, the plan at 3, 5 and 6 model requests, and the wording for low budgets.
 
-**Status.** The S1 smoke test and the dry run have not run yet.
+**S1 smoke test (`runs/20261215T160200Z-S1-smoke-r4`, commit `79ff3ad`, not part of the evaluation).** The run was `complete` after 32 LLM calls and 26 counted tool calls in 245 s. The Lead asked for one delegation per response (D1 10, D2 10 counted tool calls) and requested a review after 21 LLM calls and 20 tool calls (trace line 52). The Critic returned `revise`; the Lead requested a second review, got `accept` and submitted with its 32nd LLM call (line 74). Both monthly net values are at 0.00% and the duplicate is corrected. Human checks were not made for this run.
+
+**Round 4 dry run (`20261215T160647Z`, commit `79ff3ad`, 110 LLM calls).** All eight cases finished in 17.1 min, including 7 pauses of 30 s. The commit also holds the recovery decision (`LLM_RETRIES=1`); no model request failed, so it did not affect the runs. S2, S3, S4 and S5 pass. S1-r1 and S7-r1 pass the code checks with all key numbers at 0.00%, and their approved human checks pass (below). S5-llm-budget received only the limits, without a plan, and stopped on `budget_max_llm_calls` as expected.
+
+| Case | Dry run `20261215T121535Z` (`0957b04`) | Round 4 dry run `20261215T160647Z` (`79ff3ad`) |
+| --- | --- | --- |
+| S1 | `budget_max_tool_calls`; LLM 27; tools 30; served 2; delegations 3; review stopped | `submitted`; LLM 38; tools 28; served 4; delegations 2; `revise`, `revise`, `accept` |
+| S2 | `submitted`; LLM 20; tools 13; served 3; delegations 1; `accept` | `submitted`; LLM 24; tools 16; served 7; delegations 2; `accept` |
+| S3 | `submitted`; LLM 19; tools 15; served 2; delegations 2; `accept` | `submitted`; LLM 20; tools 12; served 1; delegations 1; `accept` |
+| S7 | `submitted`; LLM 29; tools 25; served 3; delegations 3; `accept` | `submitted`; LLM 23; tools 18; served 4; delegations 2; `revise` |
+| All 8 cases | LLM 100; sent 86, of which 73 succeeded (84.9%); served 10; blocked 12 | LLM 110; sent 78, of which 71 succeeded (91.0%); served 16; blocked 20 |
+
+"Tools" is the counted tool calls, all sent to MCP. "Blocked" counts calls the wrapper did not send: 11 `LIMIT_REACHED` and 1 `BUDGET_EXCEEDED` before, 20 `LIMIT_REACHED` now. The 7 failed calls of round 4 are 4 `QUERY_ERROR`, 2 `TABLE_NOT_ALLOWED` and 1 `PARSE_ERROR`; all 13 before were `QUERY_ERROR`.
+
+- **Delegations.** No analytic run of the round 4 dry run used three delegations (S1 2, S2 2, S3 1, S7 2), against 3, 1, 2 and 3 in the earlier dry run. In the smoke test and these four runs, every Lead response asked for exactly one tool; in `20261215T123126Z`, S1-r1 had asked for two delegations in one response.
+- **S1 budget margin.** S1-r1 submitted with its 38th of 40 LLM calls and 28 of 30 tool calls. After two delegations (D1 10, D2 8 counted tool calls) it requested three reviews: `revise` at trace line 63, `revise` at line 75 and `accept` at line 91. After each `revise` the Lead requested a new review rather than a new delegation, so the count of new delegations after feedback stays 0. The claims it sent changed after each verdict (AC-03 below). The plan left room for review, and the Lead spent it on reviews.
+- **S7.** S7-r1 submitted after its only verdict, `revise`, without a second review (gate 1 needs one verdict of any kind).
+
+Under round 4, S1 was `complete` in 2 of 2 runs (smoke test and dry run), against 1 of 3 in `20261215T123126Z`. Two single runs do not show a stable effect; a full evaluation is needed for the comparison.
+
+**Human checks of the round 4 dry run.** The author's approved checks are in `20261215T160647Z/human_checks.json`:
+- S1-r1 passes `primary_contributor`: the finding citing E10 and E15 names the EUR 1,051.55 discount increase as the single largest driver, 66.60% of the net decline. It passes `no_causal_overclaim`: the supported hypotheses say "contributed to". The recorded `secondary_contributor` is false. The report lists lower total volume (280 to 263 units) and the Sports decline (EUR −635.25) separately and calls the decrease broad across categories. This check does not affect the score.
+- S7-r1 passes `primary_contributor`: lower volume (55 to 36 units at constant prices) accounts for the whole gross decline of EUR 650.00, and lower discounts partly offset it. It passes `no_causal_overclaim`.
+
+With these checks all eight cases of the dry run pass, one run each. The analyzer reports no regression against `20261215T123126Z`.
+
+**AC-03 in S1-r1: revised claims without a new delegation.** SPEC §8 accepts a new delegation or a revised claim as evidence that a Critic verdict changed a later decision. The metric "new delegation after `revise`/`reject`" counts only the first kind (SPEC §6) and is 0 for this dry run. The S1-r1 trace (`20261215T160647Z/S1-r1/trace.jsonl`) shows the second kind after both `revise` verdicts:
+
+| Trace line | Event | What changed |
+| --- | --- | --- |
+| 54 | `review` started | Claim 5 splits the net change into volume −585.55 and net price −993.50, from net prices per unit rounded to 4 decimals. Claim 9 says the duplicate S0110 "qty 8, gross 480.00" was removed |
+| 63 | `revise` | The Critic asks for full precision and gives volume ≈ −585.46 and net price ≈ −993.59 |
+| 64–65 | Lead requests a review; `review` started | Claim 5 now reads −585.46 and −993.59 ("only component values updated") |
+| 75 | `revise` | The Critic's SQL recomputation (E19) returns volume −585.55, so −585.46 is wrong. Claim 9 is ambiguous: 8 units and 480.00 are the totals of the two rows |
+| 76–77 | Lead requests a review; `review` started | Claim 5 is back to −585.55 and −993.50 and cites E19. Claim 9 says one row of the pair (qty 4, gross 240.00) was dropped |
+| 91 | `accept` | The Critic lists E19 among the 11 evidence IDs it checked |
+| 93 | `submit` accepted | `complete`: the decomposition finding cites E15, E19 and E10, and `data_quality` says one row (qty 4, gross 240.00) was dropped |
+
+The values of the first draft were right: (263 − 280) × 9,644.40 / 280 = −585.55 and 8,065.35 − 9,644.40 − (−585.55) = −993.50. The first revision copied the Critic's wrong values unchecked, and the second review caught them, so the final figures equal the first draft but now cite E19. The duplicate wording is a real correction: removing the duplicate takes 240.00 off October gross, as in [expected.json](eval/expected.json) (`duplicate.october_effect`). In the fifth evaluation's S1-r1 the revised figure never reached a report, because the second review stopped on the budget; here the revised claims are in an accepted, `complete` report.
+
+**Status.** The human checks of the dry run are approved. A full evaluation of round 4 follows, with code, prompts, budgets, recovery, the analyzer and the thresholds unchanged.

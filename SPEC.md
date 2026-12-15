@@ -186,7 +186,7 @@ Why this pattern: Supervisor/Hierarchical gives one accountable decision maker (
 
 | Agent | Instructions contain | Per-call input | Excluded |
 | --- | --- | --- | --- |
-| Lead | `prompts/lead.md` + `revenue-investigation` skill | Question; then tool results from its own tools (worker JSON summaries, verdicts, gate errors) | Raw rows, worker transcripts |
+| Lead | `prompts/lead.md` + `revenue-investigation` skill | First message: question, run limits and, when `MAX_LLM_CALLS` ≥ `MIN_CYCLE_LLM_CALLS`, a budget plan (§4.1, [`lead_input`](investigator/agents.py)); then tool results from its own tools (worker JSON summaries, verdicts, gate errors) | Raw rows, worker transcripts, budget used so far (counters go to the trace, not to the Lead's tool results) |
 | Analyst | `prompts/analyst.md` + `data-discovery` + `revenue-investigation` skills | Task text from Lead + compact evidence index (ID, one-line summary) of existing evidence | Lead's transcript, verdict history |
 | Critic | `prompts/critic.md` + `evidence-validation` skill | Claims under review + the referenced evidence records (SQL, columns, truncated rows) | Lead's and Analyst's reasoning text |
 
