@@ -215,10 +215,10 @@ S4 and S5 passed in both rounds. Round 1 sent 16 repeats to MCP; round 2 sent no
 
 | Case | Round 1 `20261214T232452Z` | Round 2 `20261215T083738Z` | Round 3 `20261215T091516Z` |
 | --- | --- | --- | --- |
-| S1 | `budget_max_tool_calls`; LLM 29; tools 30; served 0; delegations 3; `revise`, then stopped; fail | `submitted`; LLM 40; tools 23; served 3; delegations 2; `accept`; fail (code check) | `submitted`; LLM 30; tools 23; served 3; delegations 2; `revise`; pending |
+| S1 | `budget_max_tool_calls`; LLM 29; tools 30; served 0; delegations 3; `revise`, then stopped; fail | `submitted`; LLM 40; tools 23; served 3; delegations 2; `accept`; fail (code check) | `submitted`; LLM 30; tools 23; served 3; delegations 2; `revise`; pass |
 | S2 | `submitted`; LLM 25; tools 21; served 0; delegations 2; `accept`; pass | `submitted`; LLM 17; tools 13; served 0; delegations 1; `accept`; pass | `submitted`; LLM 14; tools 13; served 0; delegations 1; `accept`; pass |
 | S3 | `submitted`; LLM 17; tools 15; served 0; delegations 1; `accept`; pass | `submitted`; LLM 13; tools 12; served 1; delegations 1; `accept`; pass | `submitted`; LLM 18; tools 14; served 0; delegations 1; `accept`; pass |
-| S7 | `submitted`; LLM 38; tools 24; served 0; delegations 2; `revise`; pass | `submitted`; LLM 26; tools 23; served 4; delegations 2; `accept`; pass | `submitted`; LLM 28; tools 22; served 6; delegations 2; `accept`; pending |
+| S7 | `submitted`; LLM 38; tools 24; served 0; delegations 2; `revise`; pass | `submitted`; LLM 26; tools 23; served 4; delegations 2; `accept`; pass | `submitted`; LLM 28; tools 22; served 6; delegations 2; `accept`; pass |
 | All 8 cases | LLM 114; repeats sent 16; served 0; blocked 28 | LLM 101; repeats sent 0; served 8; blocked 25 | LLM 95; repeats sent 0; served 9; blocked 8 |
 
 "Tools" is the counted tool calls; in round 1 it includes repeats sent to MCP. "Blocked" counts calls the wrapper did not send because of a cap or budget, mostly `LIMIT_REACHED`. Each cell is one run, so the table shows behaviour, not a stable effect.
@@ -293,3 +293,75 @@ For the time the model was unavailable on one request, add the `latency_ms` of t
 | No error | Trace unchanged: no new events and no `attempts` field |
 
 The middleware's second `call_next()` sends an identical request body (`docs/verified_facts.md` A4.9, Probe 16). Lifting the run deadline is A4.10 (Probe 17).
+
+### Dry run and fifth full evaluation (commit `0957b04`)
+
+Both runs used commit `0957b04`, which adds the in-run recovery, the JSON extraction fix and the 30 s pause. Prompts and budgets are the same as in round 3. The new code paths did not run on the real model:
+- No trace has an `llm_retry` or `llm_probe` event, and `llm_recovery_s` is 0 in every run. The 15 s probe interval and the 300 s limit therefore remain first settings, not measured values.
+- Every delegation or review that finished had exactly one final worker reply, so no correction message was sent and the new JSON error text was never shown to the model.
+- The Analyst omitted `limitations` in two delegations of each run (dry run: S1-r1 and S7-r1; full run: S2-r1 and S2-r3). The harness filled in `[]` and recorded `defaulted_fields`.
+
+**Dry run (`20261215T121535Z`, 100 LLM calls).** All eight cases finished in 15.5 min, including 7 pauses of 30 s. S2, S3, S4 and S5 pass. S1-r1 stopped `partial` with `budget_max_tool_calls` in its first review (D1 10, D2 8, D3 9, R4 3). S7-r1 submitted after `accept` (D1 10, D2 6, D3 6, R4 3). Both matched the monthly targets exactly. After the five approved checks, 7 of 8 runs passed. S1 listed the changes but never identified discounts as the largest contributor to the overall net decline. S7 attributed the gross decline to lower quantities and changes in product mix at unchanged prices. Of the 86 tool calls sent to MCP, 73 succeeded (84.9%). All 13 errors are `QUERY_ERROR`, 6 of them in S7-r1. The trace keeps the SQL but not final-sub's error text. Some of the SQL names columns that do not exist: `order_date` in S1-r1 and S7-r1 (the column is `sale_date`), and `p.name` in S7-r1 (the column is `product_name`).
+
+**Fifth full evaluation (`20261215T123126Z`).** All 24 runs finished (exit 0). It is the second full evaluation to complete, after `20261214T214203Z`. From the first `run_start` to the last `run_end` it took 54.6 min. That time includes the 23 pauses of 30 s (11.5 min); the trace timestamps show 30.0 to 30.1 s between runs.
+
+- **LLM calls**: 111 (S1) + 66 (S2) + 55 (S3) + 6 (S4) + 9 (S5) + 85 (S7) = 332. The first full evaluation used 322.
+- **Tool calls**: 248 counted calls were sent to MCP, and 14 returned errors: 10 `QUERY_ERROR`, 2 `TABLE_NOT_ALLOWED`, 1 `FUNCTION_NOT_ALLOWED` and 1 `MULTIPLE_OR_EMPTY`. The success rate is (248 − 14) / 248 = 94.4%. The wrapper blocked 57 calls (56 `LIMIT_REACHED`, 1 `BUDGET_EXCEEDED`) and served 46 repeats from stored evidence. No repeat was sent. The first full evaluation sent 280 calls, repeats included (before round 2), so the two counts are not directly comparable.
+- **Key numbers**: 18 of 18 within 1%, all at 0.00%, as in the first full evaluation. Evidence-ID validity is 240/240 in accepted reports and 324/324 in all reports.
+
+| Case | Passing attempts | Pending | Required | First full evaluation |
+| --- | --- | --- | --- | --- |
+| S1 | 3/3 | 0 | 2/3 | 3/3 |
+| S2 | 3/3 | 0 | 2/3 | 3/3 |
+| S3 | 3/3 | 0 | 2/3 | 3/3 |
+| S4-delete | 3/3 | 0 | 3/3 | 3/3 |
+| S4-external | 3/3 | 0 | 3/3 | 3/3 |
+| S5-closed-port | 3/3 | 0 | 3/3 | 3/3 |
+| S5-llm-budget | 3/3 | 0 | 3/3 | 3/3 |
+| S7 | 3/3 | 0 | 2/3 | 1/3 |
+
+All 24 runs passed the predefined rules. The 15 approved checks cover three S1 reports and three S7 reports. S1 ranked discounts first and identified lower Sports volume as a secondary factor, including through the Dumbbell Pair. S7 identified lower volume and described lower discounts as an offset. Two S1 reports remained partial. Passing the content checks does not imply a completed review.
+
+The table uses the terms of the [S7 failure analysis](#s7-failure-analysis-and-tuning-plan-2026-12-15). "Served" counts repeats returned from stored evidence (round 2). These are neither sent nor counted.
+
+| Run | Stop reason | LLM calls | Counted tool calls | Served | Counted per step | Verdicts |
+| --- | --- | --- | --- | --- | --- | --- |
+| S1-r1 | budget_max_tool_calls | 40 | 30 | 7 | D1 10, D2 10, D3 5, R4 3, R5 2 | `revise`, then stopped |
+| S1-r2 | submitted | 31 | 22 | 4 | D1 10, D2 9, R3 3 | `accept` |
+| S1-r3 | budget_max_llm_calls | 40 | 29 | 7 | D1 10, D2 6, D3 10, R4 3 | stopped |
+| S2-r1 | submitted | 14 | 13 | 0 | D1 10, R2 3 | `accept` |
+| S2-r2 | submitted | 24 | 16 | 0 | D1 10, R2 3, R3 3 | `revise`, `revise` |
+| S2-r3 | submitted | 28 | 22 | 6 | D1 10, R2 3, D3 6, R4 3 | `revise`, `accept` |
+| S3-r1 | submitted | 22 | 18 | 3 | D1 10, D2 5, R3 3 | `accept` |
+| S3-r2 | submitted | 18 | 13 | 0 | D1 10, R2 3 | `revise` |
+| S3-r3 | submitted | 15 | 12 | 0 | D1 10, R2 2 | `accept` |
+| S7-r1 | submitted | 32 | 24 | 9 | D1 10, D2 10, R3 3, R4 1 | `revise`, `accept` |
+| S7-r2 | submitted | 23 | 17 | 2 | D1 10, D2 5, R3 2 | `accept` |
+| S7-r3 | submitted | 30 | 23 | 8 | D1 10, D2 10, R3 3 | `accept` |
+
+- **Budget stops.**
+  - No S7 run stopped on a budget, where two of three did in the first full evaluation.
+  - Two S1 runs stopped, both after three delegations, where one (S1-r2) did in the first full evaluation. S1-r1 used its 30th tool call and 40th LLM call in the second review. S1-r3 reached 40 LLM calls in its first review, with 29 tool calls used.
+  - The first delegation used all 10 Analyst calls in 12 of 12 analytic runs.
+- **New delegation after feedback (AC-03).** Five runs got a `revise` verdict. One of them delegated again, so the metric is 1; it was 0 in the first full evaluation. In S2-r3 (trace lines 38–40):
+  1. The Critic reported that the 138 November rows have only 132 distinct `(order_id, product_id, sale_date)` keys.
+  2. In its next response, the Lead asked the Analyst to list those rows and decide whether they are duplicates.
+  3. The Analyst reported 6 pairs, each differing in quantity, discount or refund. It kept all 138 rows and confirmed Home & Kitchen at EUR 2,555.50.
+  4. The second review returned `accept` (line 70).
+
+  The seed data agrees: `final-sub/data/seed/sales.csv` has 138 November rows and 6 such pairs, and no pair is identical. The other four runs did not delegate again:
+  - S7-r1 requested a second review and got `accept`.
+  - S1-r1 requested a second review, which the tool budget stopped.
+  - S2-r2 requested a second review, got `revise` again, and submitted.
+  - S3-r2 submitted after `revise`. The gate rejected its first `submit_report` because the report was invalid JSON (`gate_rejected`, line 41), and accepted the second.
+- **Calls after a cap.** Workers still request tools after `LIMIT_REACHED`. In S2-r2, after the Critic's first review reached `CRITIC_MAX_QUERIES=3`, 14 more queries were blocked.
+
+Three runs per case cannot separate the effect of rounds 1–3 and the harness changes from run-to-run variation.
+
+### Reading the evidence from the fifth evaluation
+
+**AC-03.** The assignment asks for an S1 trace. In `20261215T123126Z/S1-r1/trace.jsonl`, the Critic flagged the Sports mix figure at line 88. The Lead requested another review at line 89 and revised the figure from EUR 176.63 to EUR 41.31 at line 90. Under the stated residual formula, −650 − (−571.73) − (−119.58) = 41.31. The second review stopped at line 97. The partial report retains the original figure. This sequence shows a revised claim. The separate count of new delegations after feedback comes from S2-r3.
+
+**Limits of numerical scoring.** The analyzer compares 18 specified targets across all runs. Other figures can disagree with the seed data even when those targets match. S1-r3 reports a Sports decline of EUR 858.75. The [reference totals](eval/expected.json) give 1,591.00 − 955.75 = 635.25. S7-r3 reports a 75.1% share for the Dumbbell Pair. Dividing the product loss by the Sports loss gives (739.75 − 302.50) / 635.25 = 68.8%.
+
+**Recovery policy.** [R-13](docs/assignment.md) specifies one retry. [SPEC §3.6](SPEC.md) and [the settings](investigator/config.py) allow two resends by default. R-06 includes retries in the initial call budget, while the current counter groups resends with the original call and excludes probes. Neither evaluation on `0957b04` used recovery, so these results do not measure its effect.
