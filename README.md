@@ -254,7 +254,7 @@ What happens to one failed request:
 3. Every 15 s a probe is sent and traced as an `llm_probe` event, until one is answered.
 4. The clock restarts and the same request is sent again. The call still has a single `llm_call` event, now with `attempts: 2`.
 
-Limits: at most `LLM_RETRIES` resends per request and at most `LLM_RECOVERY_MAX_S` seconds lost per run. Both are optional `.env` settings; the defaults are 2 and 300. Past a limit, the run stops as before, with `budget_llm_timeout_s` for a timeout or `model_error` otherwise.
+Limits: at most `LLM_RETRIES` resends per request and at most `LLM_RECOVERY_MAX_S` seconds lost per run. Both are optional `.env` settings; the defaults were 2 and 300 (`LLM_RETRIES` defaults to 1 since the [recovery decision](#reading-the-evidence-from-the-fifth-evaluation)). Past a limit, the run stops as before, with `budget_llm_timeout_s` for a timeout or `model_error` otherwise.
 
 The two open questions were decided this way:
 - A resend is not a new call for `MAX_LLM_CALLS`, and probes are not counted.
@@ -292,6 +292,8 @@ For the time the model was unavailable on one request, add the `latency_ms` of t
 | HTTP 400, HTTP 501, or `LLM_RETRIES=0` | `model_error` with no resend |
 | `RUN_TIMEOUT_S=1` and two recoveries of 0.7 s | Wall time 1.46 s, `submitted`, `llm_recovery_s` 1.4 |
 | No error | Trace unchanged: no new events and no `attempts` field |
+
+These cases ran with the default of that time, `LLM_RETRIES=2`. With the current default of 1, a second 503 on the same request ends the run with `model_error` after one resend (offline check with the fake model, no LLM calls).
 
 The middleware's second `call_next()` sends an identical request body (`docs/verified_facts.md` A4.9, Probe 16). Lifting the run deadline is A4.10 (Probe 17).
 
@@ -365,7 +367,13 @@ Three runs per case cannot separate the effect of rounds 1–3 and the harness c
 
 **Limits of numerical scoring.** The analyzer compares 18 specified targets across all runs. Other figures can disagree with the seed data even when those targets match. S1-r3 reports a Sports decline of EUR 858.75. The [reference totals](eval/expected.json) give 1,591.00 − 955.75 = 635.25. S7-r3 reports a 75.1% share for the Dumbbell Pair. Dividing the product loss by the Sports loss gives (739.75 − 302.50) / 635.25 = 68.8%.
 
-**Recovery policy.** [R-13](docs/assignment.md) specifies one retry. [SPEC §3.6](SPEC.md) and [the settings](investigator/config.py) allow two resends by default. R-06 includes retries in the initial call budget, while the current counter groups resends with the original call and excludes probes. Neither evaluation on `0957b04` used recovery, so these results do not measure its effect.
+**Recovery policy (decision record).** The details are in [SPEC §3.6](SPEC.md).
+- **Context.** Before in-run recovery, one failed model request ended the run, and the runner then stopped the evaluation. The second and third full evaluations were aborted this way by a single timed-out request. S1 runs often use all 40 counted LLM calls; S1-r1 and S1-r3 did here.
+- **Decision.** Keep two budgets apart. The agent budgets bound and measure the investigation. The recovery budget absorbs endpoint failures. A failed request is sent again only after a one-sentence probe gets an answer. With `store=False` the real request carries the whole history, so the cheap probe tests the endpoint first, much like the half-open state of a circuit breaker. `LLM_RETRIES` now defaults to 1, the one retry of [R-13](docs/assignment.md). The evaluations on `0957b04` ran with 2 and never used it.
+- **Consequences.** A resend is not a new counted call, probes are not counted, and lost time is outside `RUN_TIMEOUT_S`. A run can therefore last up to 600 + 300 + 120 = 1,020 s. *Model requests sent* is the number of all requests to the model: counted LLM calls + resends + probes. It is a count with no denominator, and the analyzer reports each part ([recovery metrics](#in-run-recovery-from-model-errors-after-the-fourth-aborted-evaluation)). In this evaluation it is 332 + 0 + 0 = 332.
+- **Assignment.** R-13: one retry, then the run stops with `model_error` or `budget_llm_timeout_s`. R-06 lists "≤25 LLM calls incl. retries" and "≤10 min per run" as initial defaults that SPEC tunes. Here the recovery budget bounds the retries, the requests total reports them, and the 10 min apply to the run clock.
+- **Rejected.** Counting resends in `MAX_LLM_CALLS` would let a single 503 turn a complete S1 run into a partial one, so endpoint faults would distort the metric under tuning. Counting lost time and dropping the probes would bring back the aborted evaluations.
+- **Evidence so far.** No recorded run has used this path: 128 traces with 1,754 LLM calls contain no `llm_retry` or `llm_probe` event. Its behaviour is shown only by offline tests with a fake model (503, timeout, 400).
 
 ### Round 4: budget plan in the Lead's first message
 

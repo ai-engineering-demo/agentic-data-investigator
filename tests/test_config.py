@@ -49,7 +49,7 @@ def test_repr_and_str_mask_the_key() -> None:
 
 def test_recovery_settings_are_optional_and_validated() -> None:
     settings = load_settings(make_env())
-    assert (settings.llm_retries, settings.llm_recovery_max_s) == (2, 300.0)
+    assert (settings.llm_retries, settings.llm_recovery_max_s) == (1, 300.0)
     settings = load_settings(make_env(LLM_RETRIES="0", LLM_RECOVERY_MAX_S="60"))
     assert (settings.llm_retries, settings.llm_recovery_max_s) == (0, 60.0)
     with pytest.raises(ConfigError, match="LLM_RETRIES"):

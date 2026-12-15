@@ -355,7 +355,8 @@ def test_transient_model_error_is_sent_again_without_a_new_counted_call(
 
 def test_recovery_time_does_not_count_toward_run_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(agents, "PROBE_INTERVAL_S", 0.6)
-    result, _, events, _ = run_case(tmp_path, one_cycle(), failures={"critic": [503, 503]}, RUN_TIMEOUT_S="1")
+    result, _, events, _ = run_case(tmp_path, one_cycle(), failures={"critic": [503, 503]}, RUN_TIMEOUT_S="1",
+                                    LLM_RETRIES="2")  # two resends of one request
     meta = json.loads((tmp_path / "meta.json").read_text(encoding="utf-8"))
     assert (result.status, result.stop_reason) == ("complete", "submitted")
     assert meta["elapsed_s"] > 1 and meta["llm_recovery_s"] >= 1.2  # wall time over RUN_TIMEOUT_S=1
