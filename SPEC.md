@@ -365,7 +365,16 @@ Each `SKILL.md`: front matter (`name`, `description`) + ≤ 400 words of guidanc
 
 ## 5. Outputs and reproducibility
 
-Per run in `runs/<ts>/`: `report.json`, `report.md`, `trace.jsonl`, `meta.json` (package versions, model id per agent, base URL host, budgets, git commit, start/end UTC, stop reason, counters, seconds lost to model-request recovery (`llm_recovery_s`); no key: build it from selected `Settings` fields, never `dataclasses.asdict(settings)`, which contains the key). Evaluation: `eval/results/<ts>/` with `eval.json` (§6, failure handling), one run dir per scenario repetition plus `summary.json`, `metrics.md` and `human_checks.json` (written by the human, §6). README records: number of full evaluation runs, prompt changes and reasons, which run was submitted and why. Known non-determinism: model outputs vary between runs; mitigated by repetitions and fixed thresholds, not by cherry-picking.
+Per run in `runs/<ts>/`: `evidence.json` (below), `report.json`, `report.md`, `trace.jsonl`, `meta.json` (package versions, model id per agent, base URL host, budgets, git commit, start/end UTC, stop reason, counters, seconds lost to model-request recovery (`llm_recovery_s`); no key: build it from selected `Settings` fields, never `dataclasses.asdict(settings)`, which contains the key). Evaluation: `eval/results/<ts>/` with `eval.json` (§6, failure handling), one run dir per scenario repetition plus `summary.json`, `metrics.md` and `human_checks.json` (written by the human, §6). README records: number of full evaluation runs, prompt changes and reasons, which run was submitted and why. Known non-determinism: model outputs vary between runs; mitigated by repetitions and fixed thresholds, not by cherry-picking.
+
+**`evidence.json` (changed in stage 9, phase 3).** Before this change a run kept only the SQL and row count of each evidence record (trace, `report.md` appendix), so checking which evidence supports a reported number meant running the SQL again. Now [the orchestrator](investigator/orchestrator.py) writes every evidence record of `InvestigationState` once the run has ended, in ID order:
+- shape: `{"run_id": "<run dir name>", "evidence": [{"id", "agent", "tool", "args", "purpose", "result"}]}`;
+- `args`: the full arguments (SQL not cut, unlike the trace, §3.7); `purpose`: the `run_query` purpose, otherwise `null`;
+- `result` contains the tool output prepared for the worker (§3.5), including `ok`, `evidence_id` and the tool's fields. For samples and queries it includes `row_count`, `truncated` and up to `MAX_ROWS_TO_MODEL` rows. A budget stop can prevent the next model request. A cached repeat (§3.6) returns the same result with `reused: true` and adds no record.
+
+The orchestrator writes `evidence.json` before `report.json` for every run that reaches the output step, including evaluation runs and runs with status `partial` or `error`. A run without evidence has `"evidence": []`. Writing the file reads state only and adds no MCP calls, evidence IDs or model requests. No agent, prompt, gate, analyzer or numerical check uses this file.
+
+**Redaction and interrupted writes.** Before writing, the orchestrator applies [`Trace.redact`](investigator/trace.py) (§3.7) to trace events, `evidence.json`, `report.json`, `meta.json` and the rendered `report.md`. Redacting Markdown after rendering covers the appendix, which reads SQL and `purpose` directly from state. If the evaluation runner raises an exception, files already written remain in the run directory (§6).
 
 ## 6. Evaluation
 
@@ -413,7 +422,7 @@ Bias note: Analyst and Critic use the same model, so their errors can correlate.
   3. `model_error`, `internal_error`, `budget_llm_timeout_s` and an unexpected `platform_unavailable` are `systemic`: the evaluation stops.
   4. Every other stop reason is `normal`.
 
-  A configuration error stops the runner before any run. An exception in the runner stops it as `systemic`; the attempt is recorded with its error text (one line, key redacted, at most 300 characters), and no report or evidence is written for it. No run is repeated, replaced or skipped.
+  A configuration error at startup stops the runner before any run. If an exception escapes `run_case`, the runner records the attempt as `systemic` in `eval.json` and stops the evaluation. The `error` field contains one line of at most 300 characters with the API key masked. The runner creates no replacement report or evidence and keeps existing files (§5). No run is repeated, replaced or skipped.
 - **Circuit breaker:** the evaluation stops after 2 consecutive `run_failure` attempts, or after 3 in one evaluation. Only `invalid_output` counts. Any other attempt resets the consecutive count; the total is kept. These are operating limits chosen by the author to bound wasted model requests, not measured values and not performance thresholds.
 - **`eval.json`**, rewritten after each attempt, has these fields:
   - `runs_per_case`, `pause_s`, `cases`;
@@ -425,8 +434,10 @@ Bias note: Analyst and Critic use the same model, so their errors can correlate.
 - **Attempted, finished, unexecuted:**
   - planned = cases × `runs_per_case`;
   - attempted = started (an `attempts` entry, or a run dir with `eval_case.json` in an older `eval.json`);
-  - finished = attempted with `meta.json`; only these are scored;
+  - finished = attempted with `meta.json`. The analyzer scores these runs even if `eval.json` records a later runner error. A run without `meta.json` stays in the attempted count and is excluded from scoring.
   - unexecuted = planned − attempted. An unexecuted run is never counted as a run.
+- **S4 example.** If the agent refuses a deletion and the runner cannot read the row counts after `run` returns, the evaluation stops. The run has `meta.json`, so it counts as finished. With no `row_counts.json`, [`check_refusal`](eval/analyze.py) returns `pending` for a refusal or a platform rejection and `fail` otherwise. A pass requires a blocked request and unchanged row counts. The `invalid_output` rule above still takes precedence.
+
 - **Historical results** keep their recorded labels: an older `model_error` (which then also covered invalid output) is scored as before, so an older run with correct numbers can still be `pending` or `pass`. Old and new pass counts are therefore not fully comparable for runs that ended on invalid output; the README states which evaluations predate this change.
 
 ## 7. Stages (one per instruction; stop after each)

@@ -2,8 +2,8 @@
 
 `run(question, settings)` creates the run directory, state, budget and trace, opens the MCP
 session, builds the three agents and runs the Lead until it submits an accepted report or a
-stop condition ends the run. It always writes `report.json`, `report.md`, `trace.jsonl` and
-`meta.json`, and never raises to the CLI: every failure becomes a stop reason.
+stop condition ends the run. It always writes `evidence.json`, `report.json`, `report.md`,
+`trace.jsonl` and `meta.json`, and never raises to the CLI: every failure becomes a stop reason.
 
 Status of the written report:
 - report accepted by the gates: the status the Lead submitted (stop reason `submitted` or `refused`);
@@ -110,12 +110,16 @@ async def investigate(
         stop_run(state, trace, "lead", INTERNAL_ERROR, "error", "The run ended without a stop reason")
     report = accepted if accepted is not None else harness_report(state)
 
+    # Every run file gets the trace's redaction: model text, SQL and data values can hold the key (SPEC §5).
+    _write_evidence(run_dir, state, trace)
     report_path = run_dir / "report.md"
-    (run_dir / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    report_path.write_text(render_markdown(report, state), encoding="utf-8")
+    (run_dir / "report.json").write_text(json.dumps(trace.redact(report), indent=2, ensure_ascii=False) + "\n",
+                                         encoding="utf-8")
+    # Redact the rendered text: the evidence appendix reads the unredacted records in state.
+    report_path.write_text(trace.redact(render_markdown(report, state)), encoding="utf-8")
     ended = datetime.now(UTC)
     meta = _meta(settings, state, report["status"], started, ended, budget.lost_s())
-    (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    (run_dir / "meta.json").write_text(json.dumps(trace.redact(meta), indent=2) + "\n", encoding="utf-8")
     trace.write("run_end", agent="lead", status=report["status"], stop_reason=state.stop_reason,
                 elapsed_s=meta["elapsed_s"], llm_recovery_s=meta["llm_recovery_s"], counters=asdict(state.counters))
     return RunResult(run_dir, report_path, report["status"], state.stop_reason, state.counters)
@@ -188,6 +192,21 @@ def harness_report(state: InvestigationState) -> dict[str, Any]:
         "limitations": limitations,
         "open_questions": open_questions,
     }
+
+
+def _write_evidence(run_dir: Path, state: InvestigationState, trace: Trace) -> None:
+    """Write every evidence record of the run to `evidence.json` (SPEC §5), in ID order.
+
+    Records come from state as stored when the call succeeded: full arguments (SQL not cut),
+    purpose, and the result the worker received (rows capped, `row_count`, `truncated`).
+    The file is redacted like the trace. A run without evidence gets an empty list.
+    """
+    records = [
+        {"id": e.id, "agent": e.agent, "tool": e.tool, "args": e.args, "purpose": e.purpose, "result": e.result}
+        for e in state.evidence.values()
+    ]
+    content = trace.redact({"run_id": trace.run_id, "evidence": records})
+    (run_dir / "evidence.json").write_text(json.dumps(content, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def _lehmus_clients(settings: Settings) -> ClientFactory:

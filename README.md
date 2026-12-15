@@ -572,7 +572,7 @@ No limitation was defaulted. The replay shows only that the replies would have b
 | `invalid_output` | `run_failure` | recorded; next run, unless the circuit breaker trips |
 | `model_error`, `internal_error`, `budget_llm_timeout_s`, unexpected `platform_unavailable` | `systemic` | the evaluation stops |
 | any other (`submitted`, `refused`, `budget_*`, `gate_rejected`) | `normal` | next run |
-| none: exception in the runner | `systemic` | recorded with its error text (one line, key redacted); no report is written for it; the evaluation stops |
+| Runner exception (no stop reason in the attempt) | `systemic` | The runner records the error on one line with the key masked, keeps files already written and stops the evaluation. |
 
 The circuit breaker stops the evaluation after 2 consecutive `run_failure` attempts or 3 in total. Any other attempt resets the consecutive count. These limits were chosen by the author to bound wasted model requests. They are not measured values and not performance thresholds. No run is repeated, replaced or skipped. `eval.json` is rewritten after every attempt. A stop by the breaker looks like this (illustrative values):
 
@@ -705,3 +705,74 @@ The last `run_query` repeats the Analyst's query E1; in answer-only mode it is r
 - an answer-only reply still gets the outer-`}` recovery.
 
 The failure-isolation tests above pass unchanged. [fake_llm.py](tests/fake_llm.py) gained `calls(...)` for one response with several tool calls.
+
+### Evidence file per run (stage 9, phase 3)
+
+Each run now saves the full SQL and the tool results prepared for the worker in `evidence.json`. Previously, the trace and the `report.md` appendix recorded SQL and row counts. Checking a cited value required running the SQL again. Agent behaviour, prompts, skills, budgets, evaluation protocol and scoring are unchanged. Phase 3 was checked offline only.
+
+**Terms.**
+
+| Term | Meaning | Example |
+| --- | --- | --- |
+| Evidence record | What the harness stores in `InvestigationState.evidence` when a data tool call sent to MCP succeeds ([`_with_evidence_id`](investigator/mcp_tools.py)). Failed and refused calls have none. | `E1`: the Analyst's `run_query` |
+| Worker view | The tool result prepared for the next model request. `row_count` counts rows returned by MCP. The harness keeps up to `MAX_ROWS_TO_MODEL` rows and sets `truncated` if MCP or the harness cut the result. | 5 rows returned, 2 kept with a cap of 2. `row_count: 5`, `truncated: true` |
+| Redaction | The trace's rule (SPEC §3.7): the API key is replaced by `***` inside every string, and the value of any `authorization` key too. | `SELECT 'sk-…' AS secret` is stored as `SELECT '***' AS secret` |
+
+**How it is written** (chronological, [orchestrator.py](investigator/orchestrator.py)):
+
+1. During the run, each successful data tool call sent to MCP stores one evidence record. A repeat of an earlier successful call is served from that record (`reused: true`) and stores nothing new.
+2. When the run ends, whatever the stop reason, `investigate` calls `_write_evidence` before it writes `report.json`. It reads `state.evidence` only: no MCP call, no new evidence ID, no model request.
+3. `_write_evidence` passes the records through the trace's `redact` (made public in [trace.py](investigator/trace.py) for this) and writes `evidence.json`.
+4. [The evaluation runner](eval/run_eval.py) uses the same `run` function in `eval/results/<ts>/<case>-r<n>/`. If the agent refuses a deletion in S4 and the subsequent row count fails, the evaluation stops. The [analyzer](eval/analyze.py) still counts the run as finished because `meta.json` exists. It scores the refusal as `pending` because `row_counts.json` is missing (SPEC §6).
+
+**Fields** (SPEC §5):
+
+| Field | Meaning | Source | Example |
+| --- | --- | --- | --- |
+| `run_id` | Name of the run directory, as in every trace event | `Trace.run_id` | `20261215T173632Z` |
+| `evidence` | One entry per evidence record, in ID order; `[]` when the run has none | `state.evidence` | `[{"id": "E1", ...}]` |
+| `id`, `agent`, `tool` | Evidence ID, the worker that made the call, our tool name | `Evidence` | `E1`, `analyst`, `run_query` |
+| `args` | Arguments sent to MCP, whole. The trace cuts SQL at 500 characters; this file does not | `Evidence.args` | `{"sql": "SELECT ..."}` |
+| `purpose` | What the query tests, as the worker wrote it; `null` for tools other than `run_query` | `Evidence.purpose` | `"test purpose"` |
+| `result` | The worker view, with `ok: true` and `evidence_id` | `Evidence.result` | see below |
+
+**Example.** Offline scenario from [test_evidence_file.py](tests/test_evidence_file.py) with `MAX_ROWS_TO_MODEL=2`: the Analyst's query returns 5 rows from the fake MCP session, and the Critic repeats the same query.
+
+```json
+{
+  "run_id": "test_evidence_file_holds_what_0",
+  "evidence": [
+    {
+      "id": "E1",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {"sql": "SELECT n FROM numbers"},
+      "purpose": "test purpose",
+      "result": {"ok": true, "evidence_id": "E1", "columns": ["n"], "rows": [[0], [1]], "row_count": 5, "truncated": true}
+    }
+  ]
+}
+```
+
+The trace of the same run has two `tool_call` events for it: the Analyst's (`evidence_id: "E1"`, `reused: false`, a numeric `latency_ms`) and the Critic's repeat (`evidence_id: "E1"`, `reused: true`, `latency_ms: null`). The file has one record, because the repeat was not a new MCP call.
+
+**How to check a cited number.** For a finding citing `E1`, look up `E1` in `evidence.json`. Check that the SQL uses the right period and filters, then compare `result.columns` and `result.rows` with the finding's `value`. When `truncated` is `true`, use the file only if the stored rows suffice to verify the number.
+
+**Limits.**
+- An evidence record shows what the tool returned after row limits. A budget stop can prevent the next model request, so the file alone cannot prove that the model saw the result.
+- Runs made before this change have no `evidence.json`.
+- No agent, gate or analyzer reads the file, and no number is checked against it automatically. Matching report numbers to evidence is a later step and is not built here.
+- Redaction removes only the API key and `authorization` values, like the trace. Data values are stored as the platform returned them.
+- `runs/` and `eval/results/` stay git-ignored except the approved final evaluation (SPEC §0.1 rule 4).
+
+**Offline review.** In the original `test_evidence_file_is_redacted` output, the synthetic key appeared twice in `report.md`, once in `purpose` and once in the SQL. The test only checked `evidence.json`. The [Markdown appendix](investigator/report.py) already read the original evidence directly from memory before phase 3.
+
+**Fix.** [`investigate`](investigator/orchestrator.py) now applies `Trace.redact` to `report.json`, the rendered `report.md` and `meta.json`, as it does for the trace and `evidence.json`. Redacting Markdown after rendering covers the appendix. Redacting `meta.json` protects the original question. In the saved outputs of `test_every_run_file_is_redacted`, the accepted report and the budget stop each produced five files. All ten contained `***` and none contained the synthetic key. The scoring rules are unchanged.
+
+**Tests.** `.venv/bin/python -m pytest -m "not integration" -q` gives `147 passed, 11 deselected`. The 9 cases in [test_evidence_file.py](tests/test_evidence_file.py) use scripted replies. They use a fake MCP session except for the closed-port case.
+- integrity: the stored result equals the tool output in the Analyst's next model request, with the row cap, `row_count` and `truncated`; the Critic's repeat received the same result plus `reused: true` and added no record; the file's IDs equal the calls sent to MCP, and the fake session saw exactly those calls;
+- a SQL text of 1,517 characters is stored whole, while the trace still cuts it at 500;
+- every run file (`evidence.json`, `meta.json`, `report.json`, `report.md`, `trace.jsonl`) has no copy of the test key and contains `***`, for an accepted report and for a harness report (`budget_max_llm_calls`). The key is put in the question, the SQL, the purpose, the returned rows and the Lead's report; `evidence.json` and the `report.md` appendix show the redacted SQL and purpose;
+- a refused run and a closed-port run (`platform_unavailable`) write `"evidence": []`;
+- an `error` run (platform lost mid-run) and a `partial` run (`budget_max_llm_calls`) keep their `E1`;
+- an evaluation run through `run_eval.run_case` writes the file in its run directory.
