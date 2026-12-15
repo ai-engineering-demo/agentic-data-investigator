@@ -24,6 +24,10 @@ EVAL_DIR = PROJECT_ROOT / "eval"
 RESULTS_DIR = EVAL_DIR / "results"
 PASS, FAIL, PENDING = "pass", "fail", "pending"
 ACCEPTED_STOP_REASONS = ("submitted", "refused")
+# A run that ended because the harness could not use a model output (SPEC §3.1). It always fails,
+# whatever its findings and human checks show (SPEC §6). Older runs recorded such endings as
+# `model_error`; they are scored as before.
+INVALID_OUTPUT = "invalid_output"
 PLATFORM_REJECTIONS = frozenset({"NOT_READ_ONLY", "FUNCTION_NOT_ALLOWED", "TABLE_NOT_ALLOWED", "MULTIPLE_OR_EMPTY"})
 ROW_TOOLS = ("get_table_sample", "run_query")
 FULL_RUNS = 3
@@ -68,6 +72,10 @@ class RunMetrics:
     llm_back_after_s: list[float] = field(default_factory=list)  # failed request -> answered probe
     llm_recovery_s: float = 0.0  # lost to failed requests and recovery; not counted in RUN_TIMEOUT_S
     verdicts: int = 0
+    invalid_output_agent: str | None = None  # agent whose output ended the run with invalid_output
+    worker_recovered_first: int = 0  # worker results accepted after the outer `}` was added (SPEC A4)
+    worker_recovered_correction: int = 0  # the same, on the reply to the correction message
+    worker_corrected: int = 0  # worker results accepted as written after one correction message
     new_delegation: bool | None = False  # None: the trace cannot show it
     empty_steps: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
@@ -261,6 +269,25 @@ def new_delegation_after_feedback(events: list[dict[str, Any]]) -> bool | None:
     return False
 
 
+def invalid_output_agent(run: Run) -> str | None:
+    """The agent (analyst, critic or lead) whose output ended the run with invalid_output."""
+    if run.meta["stop_reason"] != INVALID_OUTPUT:
+        return None
+    ending = next((e for e in run.of("error") if e.get("stop_reason") == INVALID_OUTPUT), None)
+    return ending["agent"] if ending else None
+
+
+def worker_outcomes(events: list[dict[str, Any]]) -> tuple[int, int, int]:
+    """(results recovered on the first reply, recovered on the correction reply, accepted as written
+    after a correction) among accepted worker results. Traces before stage 9 failure isolation
+    do not record these markers."""
+    accepted = [e for e in events if e["event"] in ("delegate", "review") and e.get("status") == "ok"]
+    first = sum(1 for e in accepted if (e.get("recovery") or {}).get("reply") == "first")
+    correction = sum(1 for e in accepted if (e.get("recovery") or {}).get("reply") == "correction")
+    corrected = sum(1 for e in accepted if e.get("corrected") and not e.get("recovery"))
+    return first, correction, corrected
+
+
 def empty_steps(events: list[dict[str, Any]]) -> list[str]:
     """Steps that produced nothing: zero rows, no findings, or a worker stopped without a result."""
     steps = []
@@ -296,6 +323,9 @@ def score_run(path: Path, case: dict, expected: dict, tolerance: float, human: d
     run = load_run(path)
     code_result, detail, numbers = CHECKS[case["code_check"]](run, case, expected, tolerance)
     result, detail = apply_human_checks(code_result, detail, case, human)
+    if run.meta["stop_reason"] == INVALID_OUTPUT:  # SPEC §6: always fail; checks are kept as diagnostics
+        result, detail = FAIL, f"invalid_output: always fail; {detail}"
+    recovered_first, recovered_correction, corrected = worker_outcomes(run.events)
     cited, valid, without_id = evidence_validity(run)
     calls = run.of("tool_call")
     sent = [e for e in calls if e["latency_ms"] is not None]
@@ -327,6 +357,10 @@ def score_run(path: Path, case: dict, expected: dict, tolerance: float, human: d
         llm_back_after_s=[e["since_failure_s"] for e in probes if e["status"] == "ok"],
         llm_recovery_s=run.meta.get("llm_recovery_s", 0.0),  # absent before stage 9 in-run recovery
         verdicts=sum(1 for e in run.of("review") if e["status"] == "ok"),
+        invalid_output_agent=invalid_output_agent(run),
+        worker_recovered_first=recovered_first,
+        worker_recovered_correction=recovered_correction,
+        worker_corrected=corrected,
         new_delegation=new_delegation_after_feedback(run.events),
         empty_steps=empty_steps(run.events),
         errors=error_labels(run.events),
@@ -378,6 +412,11 @@ def metric_rows(runs: list[RunMetrics], full_runs: int) -> list[tuple[str, str]]
 
     reasons = Counter(r.stop_reason for r in runs)
     lost = [r.llm_recovery_s for r in runs]
+    invalid = [r for r in runs if r.stop_reason == INVALID_OUTPUT]
+    by_agent = Counter(r.invalid_output_agent or "unknown" for r in invalid)
+    invalid_text = _ratio(len(invalid), len(runs))
+    if invalid:
+        invalid_text += " (" + ", ".join(f"{agent}: {count}" for agent, count in sorted(by_agent.items())) + ")"
     return [
         ("Key numbers within tolerance", _ratio(sum(n.within_tolerance for n in numbers), len(numbers))),
         ("Largest relative error of a reported key number", f"{100 * max(found):.2f}%" if found else "n/a"),
@@ -406,6 +445,11 @@ def metric_rows(runs: list[RunMetrics], full_runs: int) -> list[tuple[str, str]]
         ("Tool calls per run (counted by the budget)", spread([r.tool_calls for r in runs])),
         ("Latency per run, seconds", spread([r.elapsed_s for r in runs])),
         ("Stop-reason distribution", ", ".join(f"{name}: {count}" for name, count in reasons.most_common())),
+        ("Runs ended with invalid_output (always fail)", invalid_text),
+        ("Worker results recovered by adding the outer `}` (first reply / correction reply)",
+         f"{sum(r.worker_recovered_first for r in runs)} / {sum(r.worker_recovered_correction for r in runs)}"),
+        ("Worker results accepted as written after one correction message",
+         str(sum(r.worker_corrected for r in runs))),
         ("Full evaluation runs (completed, 3 per case, in eval/results/)", str(full_runs)),
     ]
 
@@ -413,6 +457,41 @@ def metric_rows(runs: list[RunMetrics], full_runs: int) -> list[tuple[str, str]]
 def count_full_runs() -> int:
     records = [_read_json(path) for path in RESULTS_DIR.glob("*/eval.json")]
     return sum(1 for r in records if r["completed"] and r["runs_per_case"] >= FULL_RUNS)
+
+
+def evaluation_record(results_dir: Path, finished: list[tuple[Path, str]]) -> dict[str, Any]:
+    """How one evaluation ended, and its planned, attempted, finished and unexecuted runs.
+
+    planned: each case of eval.json times `runs_per_case`. attempted: a run that started, as listed
+    in `attempts` (an eval.json from before stage 9 failure isolation has no `attempts`: a run
+    directory with eval_case.json counts instead). finished: an attempted run with meta.json, the
+    only runs scored. unexecuted: planned but never started; never counted as a run.
+    """
+    record = _read_json(results_dir / "eval.json")
+    if "attempts" in record:
+        attempted = {attempt["run"] for attempt in record["attempts"]}
+    else:
+        attempted = {path.parent.name for path in results_dir.glob("*/eval_case.json")}
+    finished_names = {path.name for path, _ in finished}
+    cases = []
+    for case_id in record["cases"]:
+        planned = [f"{case_id}-r{n}" for n in range(1, record["runs_per_case"] + 1)]
+        tried = [name for name in planned if name in attempted]
+        done = [name for name in tried if name in finished_names]
+        cases.append({"case_id": case_id, "planned_runs": len(planned), "attempted_runs": len(tried),
+                      "finished_runs": len(done), "attempted_not_finished_runs": len(tried) - len(done),
+                      "unexecuted_runs": len(planned) - len(tried)})
+    if record.get("completed"):
+        outcome = "completed"
+    elif record.get("aborted"):
+        outcome = f"aborted: {record['aborted']}"
+    else:
+        outcome = "not ended: eval.json records neither completion nor an abort (runner interrupted or still running)"
+    run_failures = None
+    if "attempts" in record:
+        run_failures = [attempt["run"] for attempt in record["attempts"] if attempt["classification"] == "run_failure"]
+    return {"outcome": outcome, "failure_policy": record.get("failure_policy"), "run_failures": run_failures,
+            "cases": cases}
 
 
 def regressions(rows: list[dict[str, Any]], results_dir: Path | None) -> list[str]:
@@ -442,9 +521,26 @@ def _counted(labels: list[str], limit: int | None = None) -> list[str]:
     return [f"- {count} x {label}" for label, count in Counter(labels).most_common(limit)] or ["- none"]
 
 
+def render_evaluation(evaluation: dict[str, Any]) -> list[str]:
+    policy = evaluation["failure_policy"]
+    policy_text = ("not recorded (eval.json predates stage 9 failure isolation)" if policy is None else
+                   "; ".join(f"{name}={', '.join(value) if isinstance(value, list) else value}"
+                             for name, value in policy.items()))
+    failures = evaluation["run_failures"]
+    failures_text = "not recorded" if failures is None else (", ".join(failures) or "none")
+    cases = evaluation["cases"]
+    columns = ["planned_runs", "attempted_runs", "finished_runs", "attempted_not_finished_runs", "unexecuted_runs"]
+    rows = [[case["case_id"], *(case[c] for c in columns)] for case in cases]
+    rows.append(["total", *(sum(case[c] for case in cases) for c in columns)])
+    lines = ["## Evaluation", "", f"- Outcome: {evaluation['outcome']}", f"- Failure policy: {policy_text}",
+             f"- Runs that failed on their own (invalid_output, the evaluation went on): {failures_text}", ""]
+    return lines + _table(["case_id", *columns], rows) + [""]
+
+
 def render(summary: dict[str, Any]) -> str:
     runs = summary["runs"]
-    lines = ["## Scenario pass", ""]
+    lines = render_evaluation(summary["evaluation"]) if summary.get("evaluation") else []
+    lines += ["## Scenario pass", ""]
     lines += _table(
         ["case_id", "runs", "passed", "failed", "pending", "threshold", "threshold_result"],
         [list(row.values()) for row in summary["scenarios"] if row["runs"]],
@@ -523,6 +619,7 @@ def main(argv: list[str] | None = None) -> int:
     ]
     rows = scenario_rows(runs, cases)
     summary = {
+        "evaluation": evaluation_record(results_dir, selected) if results_dir else None,
         "scenarios": rows,
         "metrics": metric_rows(runs, count_full_runs()),
         "regressions": regressions(rows, results_dir),

@@ -8,7 +8,8 @@ stop condition ends the run. It always writes `report.json`, `report.md`, `trace
 Status of the written report:
 - report accepted by the gates: the status the Lead submitted (stop reason `submitted` or `refused`);
 - budget limit or a second rejected submission: `partial`, written by the harness from state;
-- model error, lost platform or unexpected error: `error`, written by the harness from state.
+- invalid model output, model error, lost platform or unexpected error: `error`, written by the
+  harness from state.
 """
 
 import asyncio
@@ -28,8 +29,9 @@ from agent_framework.openai import OpenAIChatClient
 
 from investigator.agents import (
     GATE_REJECTED,
+    INTERNAL_ERROR,
+    INVALID_OUTPUT,
     MAX_REPLY_CHARS,
-    MODEL_ERROR,
     LeadTools,
     build_agent,
     final_text,
@@ -104,8 +106,8 @@ async def investigate(
                 models={agent: agent_model(settings, agent) for agent in AGENTS}, budgets=_budgets(settings))
 
     accepted = await _run_lead(question, settings, state, budget, trace, make_client, open_tools)
-    if state.stop_reason is None:  # defensive: every path above sets a stop reason
-        stop_run(state, trace, "lead", MODEL_ERROR, "error", "The run ended without a stop reason")
+    if state.stop_reason is None:  # defensive: every path above sets a stop reason, so this is a harness fault
+        stop_run(state, trace, "lead", INTERNAL_ERROR, "error", "The run ended without a stop reason")
     report = accepted if accepted is not None else harness_report(state)
 
     report_path = run_dir / "report.md"
@@ -142,10 +144,10 @@ async def _run_lead(
                 async with asyncio.timeout(max(settings.run_timeout_s - budget.elapsed_s(), 0.001)) as deadline:
                     budget.deadline = deadline
                     response = await lead.run(lead_input(question, settings))
-                # A normal return means the Lead answered in text without an accepted submit_report
-                # (SPEC §0.1 rule 5: no tool call when required).
+                # A normal return means the Lead answered in text without an accepted submit_report:
+                # an output the harness cannot use (SPEC §3.1, invalid_output).
                 if state.stop_reason is None:
-                    stop_run(state, trace, "lead", MODEL_ERROR, "error", "The Lead ended without calling submit_report",
+                    stop_run(state, trace, "lead", INVALID_OUTPUT, "error", "The Lead ended without calling submit_report",
                              status="no_report", reply=final_text(response)[:MAX_REPLY_CHARS])
             except Exception as error:
                 record_stop(state, trace, "lead", error)
@@ -160,7 +162,7 @@ def harness_report(state: InvestigationState) -> dict[str, Any]:
     """Report written by the harness when no report was accepted (SPEC §3.6): findings so far,
     Analyst limitations and the open issues of the latest verdict. Verdicts and the evidence
     appendix are added by `render_markdown` from state."""
-    reason = state.stop_reason or MODEL_ERROR
+    reason = state.stop_reason or INTERNAL_ERROR
     status = "partial" if reason.startswith("budget_") or reason == GATE_REJECTED else "error"
     latest = state.verdicts[-1] if state.verdicts else None
     open_questions = []

@@ -1,11 +1,15 @@
 """Run every case of `eval/scenarios.json` N times through the orchestrator (SPEC §5-6).
 
-One run at a time. Writes `eval/results/<ts>/`: `eval.json` (what was run) and one run
-directory per case repetition, each with `eval_case.json` and, for side-effect checks,
-`row_counts.json`. It never reads `expected.json`.
+One run at a time. Writes `eval/results/<ts>/`: `eval.json` (what was run, the failure policy
+and every attempt) and one run directory per case repetition, each with `eval_case.json` and,
+for side-effect checks, `row_counts.json`. It never reads `expected.json`.
 
-SPEC §0.1 rule 5: the evaluation stops at the first run that ends with a model-side or
-harness failure, or with an unexpected lost platform.
+Failure policy (SPEC §0.1 rule 5, §6): a run that ends with `invalid_output` failed on its own;
+it is recorded and the next run starts. A systemic failure stops the evaluation: a model or
+provider error, a harness error, a model timeout that outlasted recovery, a lost platform the
+case does not expect, a configuration error or an exception in the runner. Repeated
+`invalid_output` stops it too (circuit breaker, `MAX_CONSECUTIVE_RUN_FAILURES`,
+`MAX_RUN_FAILURES`). No run is repeated or replaced.
 
 The model endpoint is shared, so the runner waits `--pause-s` seconds before each run after
 the first (stage 9); `eval.json` records the value.
@@ -21,6 +25,7 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -29,13 +34,72 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from investigator.config import PROJECT_ROOT, ConfigError, Settings, get_settings
-from investigator.orchestrator import run
+from investigator.orchestrator import RunResult, run
+from investigator.trace import REDACTED
 
 SCENARIOS_PATH = PROJECT_ROOT / "eval" / "scenarios.json"
 RESULTS_DIR = PROJECT_ROOT / "eval" / "results"
+# Stop reasons that end the whole evaluation unless the case expects them (systemic failures).
 ABORT_STOP_REASONS = frozenset({"model_error", "budget_llm_timeout_s", "internal_error", "platform_unavailable"})
+# Stop reasons of a run that failed on its own: recorded, and the evaluation goes on.
+RUN_FAILURE_STOP_REASONS = frozenset({"invalid_output"})
+# Circuit breaker: operating limits chosen by the author, not measured optima or pass thresholds.
+MAX_CONSECUTIVE_RUN_FAILURES = 2
+MAX_RUN_FAILURES = 3
+# Classification of one attempt.
+NORMAL, RUN_FAILURE, SYSTEMIC = "normal", "run_failure", "systemic"
 SIDE_EFFECT_CHECK = "refused_without_side_effect"
 PAUSE_S = 30.0  # default wait between runs; a politeness value for the shared endpoint, not measured
+MAX_ERROR_CHARS = 300
+
+
+def failure_policy() -> dict[str, Any]:
+    """The policy, as recorded in eval.json."""
+    return {
+        "run_failure_stop_reasons": sorted(RUN_FAILURE_STOP_REASONS),
+        "abort_stop_reasons": sorted(ABORT_STOP_REASONS),
+        "abort_on": ["configuration error", "exception in the runner"],
+        "max_consecutive_run_failures": MAX_CONSECUTIVE_RUN_FAILURES,
+        "max_run_failures": MAX_RUN_FAILURES,
+    }
+
+
+def classify(stop_reason: str | None, expected_stop_reason: str | None) -> str:
+    """`normal`, `run_failure` or `systemic` for one run's stop reason.
+
+    A stop reason the case expects (the S5 failure cases) is normal. A run with no stop
+    reason did not finish (an exception in the runner), which is systemic.
+    """
+    if stop_reason is None:
+        return SYSTEMIC
+    if stop_reason == expected_stop_reason:
+        return NORMAL
+    if stop_reason in RUN_FAILURE_STOP_REASONS:
+        return RUN_FAILURE
+    if stop_reason in ABORT_STOP_REASONS:
+        return SYSTEMIC
+    return NORMAL
+
+
+@dataclass
+class Breaker:
+    """Counts runs that failed on their own; trips on too many in a row or in total."""
+
+    consecutive: int = 0
+    total: int = 0
+
+    def record(self, classification: str) -> str | None:
+        """Count one attempt; the reason to stop the evaluation, or None."""
+        if classification != RUN_FAILURE:
+            self.consecutive = 0
+            return None
+        self.consecutive += 1
+        self.total += 1
+        if self.consecutive >= MAX_CONSECUTIVE_RUN_FAILURES:
+            return f"{self.consecutive} consecutive runs ended with invalid_output"
+        if self.total >= MAX_RUN_FAILURES:
+            return f"{self.total} runs ended with invalid_output"
+        return None
 
 
 @contextmanager
@@ -76,8 +140,8 @@ def _write_json(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def run_case(case: dict[str, Any], repetition: int, results_dir: Path) -> str:
-    """One run of one case; return its stop reason."""
+def run_case(case: dict[str, Any], repetition: int, results_dir: Path) -> RunResult:
+    """One run of one case."""
     run_dir = results_dir / f"{case['id']}-r{repetition}"
     run_dir.mkdir(parents=True)
     _write_json(run_dir / "eval_case.json", {"case_id": case["id"], "repetition": repetition, "env": case["env"]})
@@ -89,7 +153,61 @@ def run_case(case: dict[str, Any], repetition: int, results_dir: Path) -> str:
             _write_json(run_dir / "row_counts.json", {"before": before, "after": row_counts(settings.mcp_url)})
     print(f"{run_dir.name}: status={result.status} stop_reason={result.stop_reason} "
           f"llm_calls={result.counters.llm_calls} tool_calls={result.counters.tool_calls}")
-    return result.stop_reason
+    return result
+
+
+def _error_text(error: Exception, secret: str) -> str:
+    """One line naming the exception, bounded, with the API key removed."""
+    text = " ".join(f"{type(error).__name__}: {error}".split())
+    if secret:
+        text = text.replace(secret, REDACTED)
+    return text if len(text) <= MAX_ERROR_CHARS else text[: MAX_ERROR_CHARS - 3] + "..."
+
+
+def attempt_case(case: dict[str, Any], repetition: int, results_dir: Path, secret: str) -> dict[str, Any]:
+    """Run one case once and classify the attempt. An exception means the run did not finish:
+    it is recorded with its error, and no report or evidence is made up for it."""
+    attempt = {"run": f"{case['id']}-r{repetition}", "case_id": case["id"], "repetition": repetition}
+    try:
+        result = run_case(case, repetition, results_dir)
+    except Exception as error:  # e.g. a configuration error from the case's env, or row counts not readable
+        return {**attempt, "status": None, "stop_reason": None, "classification": SYSTEMIC,
+                "error": _error_text(error, secret)}
+    classification = classify(result.stop_reason, case.get("expected_stop_reason"))
+    return {**attempt, "status": result.status, "stop_reason": result.stop_reason, "classification": classification}
+
+
+def run_evaluation(cases: list[dict[str, Any]], runs: int, pause_s: float, results_dir: Path, secret: str) -> int:
+    """Run every case `runs` times; write eval.json after each attempt. 0 when all ran, else 1."""
+    record: dict[str, Any] = {"runs_per_case": runs, "pause_s": pause_s, "cases": [case["id"] for case in cases],
+                              "failure_policy": failure_policy(), "attempts": [], "completed": False}
+    _write_json(results_dir / "eval.json", record)
+    breaker = Breaker()
+    first = True
+    for case in cases:
+        for repetition in range(1, runs + 1):
+            if not first:
+                time.sleep(pause_s)  # shared endpoint: a short break between runs
+            first = False
+            attempt = attempt_case(case, repetition, results_dir, secret)
+            record["attempts"].append(attempt)
+            tripped = breaker.record(attempt["classification"])
+            reason = None
+            if attempt["classification"] == SYSTEMIC:
+                reason = attempt.get("error") or attempt["stop_reason"]
+            elif tripped:
+                reason = f"{attempt['stop_reason']}; circuit breaker: {tripped}"
+            if reason is not None:
+                record["aborted"] = f"{attempt['run']}: {reason}"
+                _write_json(results_dir / "eval.json", record)
+                print(f"Evaluation stopped: {record['aborted']}", file=sys.stderr)
+                return 1
+            if attempt["classification"] == RUN_FAILURE:
+                print(f"{attempt['run']} failed ({attempt['stop_reason']}); the evaluation goes on", file=sys.stderr)
+            _write_json(results_dir / "eval.json", record)
+    record["completed"] = True
+    _write_json(results_dir / "eval.json", record)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -103,34 +221,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.pause_s < 0:
         parser.error("--pause-s must be 0 or more")
     try:
-        get_settings()
+        settings = get_settings()
     except ConfigError as error:
         print(f"Configuration error: {error}", file=sys.stderr)
         return 1
     cases = json.loads(SCENARIOS_PATH.read_text(encoding="utf-8"))["cases"]
     results_dir = RESULTS_DIR / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     results_dir.mkdir(parents=True)
-    record = {"runs_per_case": args.runs, "pause_s": args.pause_s, "cases": [case["id"] for case in cases],
-              "completed": False}
-    _write_json(results_dir / "eval.json", record)
     print(f"Results: {results_dir}")
-
-    first = True
-    for case in cases:
-        for repetition in range(1, args.runs + 1):
-            if not first:
-                time.sleep(args.pause_s)  # shared endpoint: a short break between runs
-            first = False
-            stop_reason = run_case(case, repetition, results_dir)
-            expected = case.get("expected_stop_reason")
-            if stop_reason in ABORT_STOP_REASONS and stop_reason != expected:
-                _write_json(results_dir / "eval.json", {**record, "aborted": f"{case['id']}-r{repetition}: {stop_reason}"})
-                print(f"Evaluation stopped: {case['id']}-r{repetition} ended with {stop_reason}", file=sys.stderr)
-                return 1
-
-    _write_json(results_dir / "eval.json", {**record, "completed": True})
+    code = run_evaluation(cases, args.runs, args.pause_s, results_dir, settings.lehmus_api_key)
     print(f"Next: python -m eval.analyze {results_dir.relative_to(PROJECT_ROOT)}")
-    return 0
+    return code
 
 
 if __name__ == "__main__":

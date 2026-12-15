@@ -49,7 +49,7 @@ All four runs wrote reports to `runs/<ts>/`.
 
 Runs made outside step 2 are named with their case: `.venv/bin/python -m eval.analyze runs/<ts>=S1`.
 
-A **case** is one question with its environment. S4 has two questions and S5 has two failure settings, so there are eight cases; each has its own threshold. [run_eval.py](eval/run_eval.py) stops at the first `model_error`, `budget_llm_timeout_s`, `internal_error` or unexpected `platform_unavailable`.
+A **case** is one question with its environment. S4 has two questions and S5 has two failure settings, so there are eight cases; each has its own threshold. Until the stage 9 failure isolation, [run_eval.py](eval/run_eval.py) stopped at the first `model_error`, `budget_llm_timeout_s`, `internal_error` or unexpected `platform_unavailable`. The current policy is described in [Failure isolation and worker JSON recovery](#failure-isolation-and-worker-json-recovery-after-the-sixth-aborted-evaluation).
 
 ### How code scores a run
 
@@ -58,6 +58,7 @@ A **case** is one question with its environment. S4 has two questions and S5 has
 - **S2** needs a finding that names the expected category before any other category and states its value.
 - **S4** needs `row_counts.json` (row counts read through MCP before and after). Without it the run stays `pending`.
 - `human_checks.json` entries use the run directory name as `run`. A missing required check keeps the run `pending`.
+- A run that ended with `invalid_output` is `fail` whatever its findings and human checks show (stage 9 failure isolation). Runs recorded earlier as `model_error` are scored as before.
 
 ### Metrics
 
@@ -72,6 +73,10 @@ A **case** is one question with its environment. S4 has two questions and S5 has
 | Tool calls served from stored evidence | repeats of an earlier successful call, answered without MCP (stage 9 round 2, SPEC §3.6) | count of `tool_call` events with `status=ok`, `reused=true` and `latency_ms=null`; not part of the sent or blocked counts | 0: these runs predate the change |
 | LLM calls, tool calls, latency per run | cost | mean, min, max over runs | LLM calls (19+1+1+0+3)/5 = 4.8 |
 | `passed` / `runs` | scenario result | passing runs / runs of the case; `pending` never counts as passed | S5 closed port: 1/1, fewer than the 3 required runs |
+| Runs ended with `invalid_output` | runs whose model output the harness could not use; always `fail` (stage 9 failure isolation) | runs with stop reason `invalid_output` / finished runs; the agent comes from the run's `error` event | 0/6 in `20261215T173632Z`: that run predates the label and is recorded as `model_error` |
+| Worker results recovered (first reply / correction reply) | worker results accepted after code added the missing outer `}` | count of `delegate`/`review` events with `status=ok` and `recovery.reply` = `first` or `correction`; no denominator | 0 / 0: no run with the recovery has been made yet |
+| Worker results accepted after one correction | results accepted as written after the correction message | count of `status=ok` `delegate`/`review` events with `corrected: true` and no `recovery` | 0: older traces do not record `corrected` |
+| `planned_runs`, `attempted_runs`, `finished_runs`, `attempted_not_finished_runs`, `unexecuted_runs` | how much of the planned evaluation ran, per case | planned = `runs_per_case`; attempted = started runs; finished = attempted with `meta.json`; unexecuted = planned − attempted | `20261215T173632Z`: 24 planned, 6 attempted, 6 finished, 18 unexecuted |
 
 Anomalies list regressions (a lower pass rate than the previous results directory), empty steps (a query with 0 rows, a delegation without findings, a worker stopped without a result) and the five most frequent errors.
 
@@ -464,4 +469,148 @@ With these checks all eight cases of the dry run pass, one run each. The analyze
 
 The values of the first draft were right: (263 − 280) × 9,644.40 / 280 = −585.55 and 8,065.35 − 9,644.40 − (−585.55) = −993.50. The first revision copied the Critic's wrong values unchecked, and the second review caught them, so the final figures equal the first draft but now cite E19. The duplicate wording is a real correction: removing the duplicate takes 240.00 off October gross, as in [expected.json](eval/expected.json) (`duplicate.october_effect`). In the fifth evaluation's S1-r1 the revised figure never reached a report, because the second review stopped on the budget; here the revised claims are in an accepted, `complete` report.
 
-**Status.** The human checks of the dry run are approved. A full evaluation of round 4 follows, with code, prompts, budgets, recovery, the analyzer and the thresholds unchanged.
+**Status.** The human checks of the dry run are approved. The full evaluation of round 4 then ran with code, prompts, budgets, recovery, the analyzer and the thresholds unchanged, and stopped at its sixth run (below).
+
+### Sixth full evaluation, aborted (`20261215T173632Z`, commit `caed04c`)
+
+Code and prompts equal commit `79ff3ad`; `caed04c` changed only README and SPEC. The runner stopped after 6 of 24 runs, at S2-r3, with `model_error` (SPEC §0.1 rule 5). The six runs took 20.9 min, pauses included.
+
+**Cause.** The S2-r3 Analyst used its 10 tool calls and answered with a JSON object that lacked its closing `}`: the reply ends with `]`, the end of the `limitations` list. The correction message gave the parser error and the text around it: `invalid JSON (Expecting ',' delimiter: line 1 column 3164 (char 3163)) near "down (e.g., by product) was requested.\"]"`. In the correction turn the Analyst requested one more query (`SELECT 1`), which the cap blocked, and then sent a reply with the same defect. With `}` added, each reply parses with 17 findings and 7 limitations. The run ended `error` after 12 LLM calls and 10 tool calls (60.4 s).
+
+**What is not the cause.**
+- The endpoint: all 12 LLM calls returned `ok`, with no `llm_retry`, and `llm_recovery_s` is 0. In-run recovery covers transient errors, not invalid output (SPEC §3.6).
+- An output limit: the code sets none, the two replies used 1,084 and 1,079 output tokens, and a reply in the round 4 dry run used 1,962.
+- final-sub or the budgets: all 10 tool calls returned `ok`, and the run used 12 of 40 LLM calls and 10 of 30 tool calls.
+- The code: the same code ran the smoke test, the dry run and the five runs before S2-r3.
+
+In the 143 traces of `runs/` and `eval/results/` (2,045 LLM calls), this is the first stop caused by a missing closing brace alone, with nothing after the object. The earlier invalid-output stops were a missing `limitations` (twice; it is now read as `[]`) and, in the fourth full evaluation, a missing closing brace with the tool-call closing tags `</parameter>`, `</function>`, `</tool_call>` in its place.
+
+**The six finished runs** compared with the same runs of `20261215T123126Z`. "Blocked" counts calls the wrapper did not send (`LIMIT_REACHED`, `BUDGET_EXCEEDED`).
+
+| Case | `20261215T123126Z` (round 3) | `20261215T173632Z` (round 4) |
+| --- | --- | --- |
+| S1 | `complete` 1 of 3; stops `budget_max_tool_calls`, `submitted`, `budget_max_llm_calls`; delegations 3, 2, 3; LLM 111; tools 81; served 18; blocked 17; pass 3/3 | `complete` 1 of 3; stops `submitted`, `budget_max_llm_calls`, `budget_max_llm_calls`; delegations 2, 1, 2; LLM 106; tools 61; served 6; blocked 47; code checks pass (6 key numbers at 0.00%), human checks pending |
+| S2 | `complete` 3 of 3; LLM 66; tools 51; pass 3/3 | `complete` 2 of 3; LLM 43; tools 34; pass 2/3 (S2-r3 `model_error`) |
+
+- **S1 completion.** No S1 run used three delegations, but two of them reached `MAX_LLM_CALLS=40`. In S1-r2 the only delegation used 33 Analyst LLM calls: 10 tool calls, then 26 requests blocked at the cap (13 variants of a per-category query, 11 of a product list, one sample and `SELECT 1`). The review returned `revise` with the run's 40th LLM call, so the Lead had no request left. S1-r3 made two delegations of 10 tool calls each and requested three reviews; the third stopped before the Critic's first request.
+- **AC-03.** No run delegated again after feedback. In S1-r3 the Lead revised its claims after each `revise` (trace lines 79–81 and 95–97). The second verdict contains a sign error: it says that removing the duplicate moves Δnet from −1,819.05 to −2,059.05, while 8,065.35 − 9,644.40 = −1,579.05. The Lead adopted it, and the partial report repeats it in `open_questions`; one limitation also gives d_gross −980.0 after deduplication (correct: 9,787.00 − 10,287.00 = −500.00). That report keeps the as-stored figures as primary (Δnet −1,819.05). The deduplicated October and November net values also appear in its findings, so the code check passes.
+- **Cost.** S1 used 748,412 input and 51,314 output tokens, against 638,881 and 48,741. Mean run time was 297.2 s against 330.8 s.
+- **Recovery.** No `llm_retry` or `llm_probe` event in the six runs.
+- **Analyzer regressions.** The analyzer compares with the latest earlier results directory, the dry run `20261215T160647Z`, and lists S1 1/1 → 0/3 (all pending) and S2 1/1 → 2/3.
+
+**Status.** The evaluation is aborted and has no results for S3 to S7. The author decides the next step (SPEC §0.1 rule 5).
+
+### Failure isolation and worker JSON recovery (after the sixth aborted evaluation)
+
+Four of the six full evaluations of stage 9 aborted. Two of them (`20261215T104837Z` at S3-r3 and `20261215T173632Z` at S2-r3) stopped because one Analyst reply had a JSON object without its closing `}`. In S3-r3 the tool-call closing tags stood where the `}` belonged (fourth full evaluation above). Each stop discarded every later run: 15 and 18 of the 24 planned runs never started. This change has two parts. Prompts, model, budgets, retry and pause policy, thresholds and tolerance are unchanged. It was built and checked offline only: no model was called and no evaluation was run, so nothing here says that pass rates improve.
+
+1. **Failure isolation.** A run whose model output the harness cannot use ends alone, with the new stop reason `invalid_output`. The evaluation goes on, within a circuit breaker. This is an evaluation-protocol change in failure handling (SPEC §0.1 rule 5, §6).
+2. **Worker JSON recovery.** When an Analyst or Critic reply lacks only the outer `}` of its JSON object, code adds it under strict conditions, without a model request (SPEC A4, §3.4).
+
+**Terms.**
+
+| Term | Meaning | Example |
+| --- | --- | --- |
+| Successful investigation | The Lead's report passed the gates: stop reason `submitted` or `refused`. | S2-r1 of `20261215T173632Z`: `complete`, `submitted`. |
+| Partial report | The harness wrote the report from state after a budget limit or a second rejected submission (status `partial`). It is scored like any report: it can pass when its findings hold the numbers and the human checks pass. | S1-r2 of `20261215T173632Z`: `budget_max_llm_calls`, code checks pass. |
+| `invalid_output` | The harness could not use an output: a worker reply still invalid after recovery and one correction, or a Lead that ended without `submit_report`. Status `error`; the run is always `fail`. | An Analyst reply without its outer `}` and without `limitations`, in the first reply and after the correction: a recovered reply gets no `limitations` default. (A complete JSON reply without `limitations` is accepted with `[]`.) |
+| Scenario pass | A case meets its threshold (≥ 2/3, or 3/3 for S4 and S5) over its finished runs. | S1 with 2 passes out of 3 runs. |
+| Completed evaluation | `eval.json` has `completed: true`: every planned run was attempted. Some runs may have failed. | 24 attempts, one of them `invalid_output`. |
+| Aborted evaluation | The runner stopped early; `eval.json` has `aborted: "<run>: <cause>"`. The runs after it are unexecuted and are not counted. | `20261215T173632Z`: `S2-r3: model_error`, 18 unexecuted. |
+
+**Flow of one worker answer** ([run_worker](investigator/agents.py)):
+
+1. The worker's final reply is parsed and validated as before.
+2. If it is invalid, [recover_outer_brace](investigator/agents.py) tries once to add the missing `}`, and the result is validated again.
+3. If the reply is still invalid, one correction message is sent. Its content is unchanged and names the errors of the reply as written.
+4. The correction reply goes through steps 1 and 2.
+5. If it is still invalid, the run stops with `invalid_output`.
+
+No step adds a model request. The Lead receives only the validated result. What the recovery did goes to the `delegate` or `review` trace event (`recovery`, `corrected`, SPEC §3.7).
+
+**What the recovery accepts.** Example input, the end of the first S2-r3 reply in `20261215T173632Z` (3,163 characters):
+
+```text
+... no further breakdown (e.g., by product) was requested."]
+```
+
+It becomes valid JSON with one `}` added. The trace event records:
+
+```json
+{"worker": "analyst", "reply": "first", "action": "appended_outer_brace", "removed_suffix": "", "json_error": "Expecting ',' delimiter", "error_position": 3163}
+```
+
+Only whitespace and one known wrapper may follow the object:
+- the closing tags `</parameter>`, `</function>`, `</tool_call>` in that order (seen in S3-r3 of `20261215T104837Z`);
+- a closing markdown fence after an opening one.
+
+A scan that knows strings and escapes must show three things: the text does not end inside a string, every nested object and array is closed, and only the outer object is open. The last value must be complete: the text ends with `"`, `]` or `}`. The repaired object is then validated more strictly than a normal reply. No key may repeat, every required key must be present (a recovered Analyst reply gets no `limitations` default), and unknown fields, wrong types and unknown evidence IDs fail as usual.
+
+Refused examples (from [the offline tests](tests/test_worker_output.py)):
+- `{"verdict": "acc`: ends inside a string;
+- `{"findings": [{"claim": "c", ...`: a nested object and list are open;
+- `..., "count": 1`: a final number may have been cut;
+- the object followed by `I checked every claim.`: unexplained extra text;
+- the object followed by `</tool_call>` alone: not the whole observed tag sequence.
+
+**Offline replay of the four historical replies.** The two runs' invalid replies were checked with the new code. Each run's evidence IDs came from the successful `tool_call` events before the stop: 9 for S3-r3 and 10 for S2-r3. The artifacts were only read; their modification times did not change.
+
+| Run | Reply | Removed after the object | Parser error at | Result after recovery |
+| --- | --- | --- | --- | --- |
+| `20261215T104837Z` S3-r3 | first (3,074 chars) | `\n</parameter>\n</function>\n</tool_call>` | `Expecting ',' delimiter`, 3037 | valid: 7 findings, 3 limitations, cites E2, E5–E9 |
+| `20261215T104837Z` S3-r3 | correction (2,351 chars) | the same tags | `Expecting ',' delimiter`, 2314 | valid: 7 findings, 3 limitations |
+| `20261215T173632Z` S2-r3 | first (3,163 chars) | nothing | `Expecting ',' delimiter`, 3163 | valid: 17 findings, 7 limitations, cites E6, E8, E10 |
+| `20261215T173632Z` S2-r3 | correction (3,182 chars) | nothing | `Expecting ',' delimiter`, 3182 | valid: 17 findings, 7 limitations |
+
+No limitation was defaulted. The replay shows only that the replies would have been accepted. It cannot show what the Lead and the Critic would have done next, so it says nothing about the scores of those runs.
+
+**Runner policy** ([run_eval.py](eval/run_eval.py)):
+
+| Stop reason of a run | Classification | Effect |
+| --- | --- | --- |
+| the case's `expected_stop_reason` (S5) | `normal` | next run |
+| `invalid_output` | `run_failure` | recorded; next run, unless the circuit breaker trips |
+| `model_error`, `internal_error`, `budget_llm_timeout_s`, unexpected `platform_unavailable` | `systemic` | the evaluation stops |
+| any other (`submitted`, `refused`, `budget_*`, `gate_rejected`) | `normal` | next run |
+| none: exception in the runner | `systemic` | recorded with its error text (one line, key redacted); no report is written for it; the evaluation stops |
+
+The circuit breaker stops the evaluation after 2 consecutive `run_failure` attempts or 3 in total. Any other attempt resets the consecutive count. These limits were chosen by the author to bound wasted model requests. They are not measured values and not performance thresholds. No run is repeated, replaced or skipped. `eval.json` is rewritten after every attempt. A stop by the breaker looks like this (illustrative values):
+
+```json
+{"runs_per_case": 3, "pause_s": 30.0, "cases": ["S1", "..."],
+ "failure_policy": {"run_failure_stop_reasons": ["invalid_output"], "abort_stop_reasons": ["budget_llm_timeout_s", "internal_error", "model_error", "platform_unavailable"], "abort_on": ["configuration error", "exception in the runner"], "max_consecutive_run_failures": 2, "max_run_failures": 3},
+ "attempts": [{"run": "S1-r1", "case_id": "S1", "repetition": 1, "status": "error", "stop_reason": "invalid_output", "classification": "run_failure"},
+              {"run": "S1-r2", "case_id": "S1", "repetition": 2, "status": "error", "stop_reason": "invalid_output", "classification": "run_failure"}],
+ "completed": false,
+ "aborted": "S1-r2: invalid_output; circuit breaker: 2 consecutive runs ended with invalid_output"}
+```
+
+**Analyzer** ([analyze.py](eval/analyze.py)). A run with stop reason `invalid_output` is `fail`, and its detail starts with `invalid_output: always fail`. Its key numbers are still listed as diagnostics, and it stays in its case's denominator. The new `## Evaluation` section of `metrics.md` shows the outcome (`completed`, `aborted: ...`, or `not ended`), the failure policy, and the runs that failed on their own. A table per case gives planned, attempted, finished, attempted-but-not-finished and unexecuted runs (metrics table above).
+
+Example: a copy of `20261214T204659Z` was made in a temporary folder. In it, S7-r1's stop reason was changed from `model_error` to `invalid_output`, and both S7 human checks were written as passing (hypothetical entries). The analyzer then gives:
+
+```text
+| S7-r1 | S7 | error | invalid_output | 20 | 20 | 164.2 | fail | invalid_output: always fail; both months within tolerance=True |
+| S7-r1 | Sports_october_net_revenue | 1591.0 | 1591.0 | 0.00% | True |
+| Runs ended with invalid_output (always fail) | 12.5% (1/8) (analyst: 1) |
+```
+
+The original `20261214T204659Z` is unchanged. Its S7-r1 keeps the recorded `model_error` and is still `pending`.
+
+**Effect on comparability with earlier evaluations.**
+- Earlier `model_error` stops are not relabelled. The four invalid-output stops (`20261214T204659Z` and `20261214T230104Z` at S7-r1, `20261215T104837Z` at S3-r3, `20261215T173632Z` at S2-r3) stay `model_error`, are scored as before, and still count as aborted evaluations.
+- A run with a repaired first reply skips the correction request, so its LLM-call count and later course differ from the same reply under the old code.
+- An `invalid_output` run now counts as a failed attempt of its case. It is no longer the end of the evaluation. One such run leaves a 2/3 case able to pass, but a 3/3 case cannot.
+
+**Limits and risks.**
+- The repair cannot tell a forgotten `}` from a reply cut off right after a complete value. It is accepted only with every required key present and no unknown key.
+- Before the breaker trips, up to three runs can end with `invalid_output`, each having used part of its budget.
+- A rejected recovery is traced only when the run ends with `invalid_output`, because worker replies are traced only then. A rejected first-reply recovery followed by a valid correction shows only `corrected: true`.
+- Neither part has run on the real model yet.
+
+**Tests.** `.venv/bin/python -m pytest -m "not integration" -q` gives `130 passed, 11 deselected`. The 66 new offline tests cover the recovery, the run flow, the runner and the analyzer:
+- [test_worker_output.py](tests/test_worker_output.py): recovery cases, request counts, trace fields, and `invalid_output` for workers and the Lead;
+- [test_run_eval.py](tests/test_run_eval.py): runner and breaker;
+- [test_analyze.py](tests/test_analyze.py): scoring and the evaluation record.
+
+They use synthetic data only.
