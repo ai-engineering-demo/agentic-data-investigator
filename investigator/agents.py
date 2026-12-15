@@ -215,17 +215,23 @@ def parse_analyst_result(text: str, state: InvestigationState) -> tuple[AnalystR
     """Parse the Analyst's final JSON (SPEC §4.2); the result is None when there are errors.
 
     Besides the shape, every finding must cite at least one evidence ID that exists in state.
+    An omitted `limitations` key is read as [] and recorded in `defaulted_fields`; a
+    `limitations` value of the wrong type is still an error.
     """
     data, errors = _json_object(text)
     if data is None:
         return None, errors
+    defaulted = []
+    if "limitations" not in data:  # the model sometimes drops this key (stage 9 runs 20261214T204659Z, 20261214T230104Z)
+        data = {**data, "limitations": []}
+        defaulted.append("limitations")
     errors = [f"{name}: unknown field" for name in data if name not in ANALYST_FIELDS]
     errors += _field_errors(data, {"limitations": TEXT_LIST}, "")
     errors += _object_list_errors(data, "findings", ANALYST_FIELDS["findings"], state, need_evidence=True)
     if errors:
         return None, errors
     findings = [Finding(**finding) for finding in data["findings"]]
-    return AnalystResult(findings=findings, limitations=data["limitations"]), []
+    return AnalystResult(findings=findings, limitations=data["limitations"], defaulted_fields=defaulted), []
 
 
 def parse_verdict(text: str, state: InvestigationState) -> tuple[Verdict | None, list[str]]:
@@ -447,8 +453,9 @@ class LeadTools:
                               stop_reason=self._state.stop_reason, counters=self._counters())
             return self._stopping()
         self._state.analyst_results.append(result)
-        details = asdict(result)  # findings, limitations (SPEC §4.2)
-        self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="ok", **details,
+        details = {"findings": [asdict(f) for f in result.findings], "limitations": result.limitations}  # SPEC §4.2
+        defaulted = {"defaulted_fields": result.defaulted_fields} if result.defaulted_fields else {}
+        self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="ok", **details, **defaulted,
                           counters=self._counters())
         return {"ok": True, **details}
 

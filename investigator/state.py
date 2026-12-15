@@ -28,6 +28,7 @@ class Finding:
 class AnalystResult:
     findings: list[Finding] = field(default_factory=list)
     limitations: list[str] = field(default_factory=list)
+    defaulted_fields: list[str] = field(default_factory=list)  # keys the reply omitted; the harness used [] (SPEC §4.2)
 
 
 @dataclass

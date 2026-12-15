@@ -135,3 +135,56 @@ Each case needs the indicated number of passes out of three attempts. A pass req
 S1 identified higher discounts in all three reports. Only r1 and r2 explicitly named lower Sports volume as a secondary factor. That optional check does not affect the score. For S7, r1 linked the largest product loss to fewer units sold. The partial r2 listed effects without naming the main contributor. In r3 the Lead marked a causal claim as supported despite the [prompt rule](prompts/lead.md) on observational data.
 
 **Independent check of S7-r1.** In final-sub, `data/seed/products.csv` maps P08 to Dumbbell Pair in Sports. Filter `data/seed/sales.csv` to P08 and sum quantity by month. October has 14 pairs and November has 6, all at EUR 55. Net revenue equals quantity × price minus discounts and refunds. October gives 14 × 55 − 30.25 = 739.75 and November gives 6 × 55 − 27.50 = 302.50. P08's share of the Sports decline is its net loss divided by the [whole category's net loss](eval/expected.json). Using October minus November for both gives (739.75 − 302.50) / (1,591.00 − 955.75) = 68.8%. This matches the finding citing E16 in S7-r1.
+
+### S7 failure analysis and tuning plan (2026-12-15)
+
+S7 passed 1 of 3 runs, below the approved 2/3. S7-r2 stopped `partial` on the tool budget before any finding named the primary contributor. S7-r3 failed the human check `no_causal_overclaim`. Both causes come from the traces of `20261214T214203Z`.
+
+**Causal wording in hypotheses (S7-r3).** The Lead wrote the hypothesis "The decrease was caused by a fall in sales volume" and marked it `supported`. The [Lead prompt](prompts/lead.md) already says not to claim that a factor caused a change, and the findings and limitations of S7-r3 follow it. The hypothesis text does not. The claims the Lead sent to `request_review` (C1–C11) contain no hypotheses, so the Critic's causal-language check in [evidence-validation](skills/evidence-validation/SKILL.md) never saw this sentence. Among the 12 analytic reports (S1, S2, S3, S7), S7-r3 is the only one with a `supported` "caused by" hypothesis. S1-r3 has one, but it is `rejected`.
+
+**Tool budget.** The terms below describe the table.
+
+- **Counted tool call**: a data tool call the wrapper sends to MCP. It adds 1 to `tool_calls`, which stops the run at `MAX_TOOL_CALLS=30`. A call blocked by a worker cap (`LIMIT_REACHED`) is not sent and not counted.
+- **Step**: one delegation (`D`) or one review (`R`), numbered in run order. The number after it is the counted tool calls inside that step.
+- **Discovery call**: `list_tables`, `get_table_schema` or `get_table_sample`.
+- **Repeated call**: a successful counted call whose tool and arguments (excluding `purpose`) equal an earlier successful call in the same run. Under SPEC §3.6 it is still sent to MCP and counted, then returns the earlier evidence ID.
+
+| Run | Stop reason | LLM calls | Counted tool calls | Counted per step | Discovery calls in D1 | Repeated calls |
+| --- | --- | --- | --- | --- | --- | --- |
+| S1-r1 | submitted | 26 | 23 | D1 10, D2 10, R3 3 | 4 | 4 |
+| S1-r2 | budget_max_tool_calls | 30 | 30 | D1 10, D2 10, R3 7, R4 3 | 5 | 10 |
+| S1-r3 | submitted | 32 | 29 | D1 10, D2 10, R3 6, R4 3 | 4 | 5 |
+| S2-r1 | submitted | 18 | 16 | D1 10, R2 6 | 5 | 3 |
+| S2-r2 | submitted | 15 | 13 | D1 8, R2 5 | 3 | 2 |
+| S2-r3 | submitted | 18 | 17 | D1 10, R2 7 | 4 | 4 |
+| S3-r1 | submitted | 23 | 18 | D1 10, D2 5, R3 3 | 4 | 1 |
+| S3-r2 | submitted | 40 | 23 | D1 10, D2 10, R3 3 | 4 | 2 |
+| S3-r3 | submitted | 24 | 22 | D1 10, D2 9, R3 3 | 4 | 0 |
+| S7-r1 | budget_max_tool_calls | 24 | 30 | D1 10, D2 9, D3 9, R4 2 | 6 | 6 |
+| S7-r2 | budget_max_tool_calls | 36 | 30 | D1 10, D2 10, D3 10 | 5 | 2 |
+| S7-r3 | submitted | 21 | 19 | D1 10, D2 3, R3 6 | 5 | 2 |
+
+- **The first delegation fills the Analyst cap.** D1 used all 10 calls of `ANALYST_MAX_TOOL_CALLS` in 11 of 12 runs, 4 to 6 of them on discovery. In all three S7 runs the cap blocked the monthly Sports query, so the Lead had to delegate again.
+- **Repeated calls.** Share = repeated calls / counted tool calls over the 12 analytic runs = 41 / 270 = 15.2%. For example, S7-r1 counted 30 calls with 6 repeats. Without the repeats it would have counted 24, leaving room for the review that the budget stopped. This is computed from existing traces; a new run may behave differently.
+- **Three delegations fill the run budget.** 3 × 10 = 30 = `MAX_TOOL_CALLS`, so S7-r2 had no calls left for a review. The Lead's tool results do not show the remaining budget.
+- **Guessed year.** The Lead's first task named 2023 in S7-r1 and 2024 in S7-r3, although the question gives no year. In S7-r3 the Analyst spent E7 checking "whether 2024 exists".
+
+**Why `MAX_TOOL_CALLS` stays at 30.** When the tool budget stopped S7-r2, it had used 36 of `MAX_LLM_CALLS=40`, so a higher tool budget would likely move the stop to the LLM budget. Raising both would raise the cost of every run and weaken the bounded-autonomy evidence. The budgets were already raised once, in stage 6. Repeated calls spend budget without adding information, so removing that waste comes before allowing more calls.
+
+**Tuning plan.** Stage 9 allows at most three iterations, each with one change, checked by a dry run before any full run. `MAX_TOOL_CALLS=30`, `MAX_LLM_CALLS=40` and the SPEC §6 thresholds stay unchanged.
+
+| Round | Change | Type | Targets | Status |
+| --- | --- | --- | --- | --- |
+| 1 | The causal-wording rule in [lead.md](prompts/lead.md) also covers hypothesis text: write each hypothesis as a possible contributing factor, never as "caused by" | Prompt | S7-r3 | Applied; dry run `20261214T230104Z` stopped at S7-r1 (`model_error`); repeated as `20261214T232452Z` after the harness change below |
+| 2 | A repeated call returns the stored result without calling MCP and without counting toward `MAX_TOOL_CALLS` | Harness. Needs SPEC §3.5 and §3.6 changes, analyzer tool-call statistics (served calls have no final-sub log line, AC-02), and a README note on the changed budget accounting | S1-r2, S7-r1 | Decided after the round 1 dry run |
+| 3 | Show the remaining budget in delegation and review results, or tell the Lead not to assume a year | Harness or prompt | S7-r2 | Reserve |
+
+Round 1 does not send hypotheses to the Critic. That would be a second change and could make the Critic run more queries in an already tight budget.
+
+**Round 1 dry run (`20261214T230104Z`, 88 LLM calls).** S1 to S5 finished; S7-r1 stopped with `model_error` after 11 LLM calls, so the run gives no S7 hypotheses to judge. S1-r1 wrote two of its five hypotheses as "contributed to" and three as "drove" (one `supported`, two `rejected`).
+
+In both `20261214T204659Z` and `20261214T230104Z`, the S7-r1 trace records `first reply: limitations: missing; after correction: limitations: missing`. The earlier trace retains only the first 2,000 characters of each reply. The later one preserves both complete JSON objects, each containing seven findings and no `limitations` key. Before the harness change, 2 of 6 S7 evaluation attempts stopped this way (one attempt in each of three dry runs plus three in the full evaluation). [The runner](eval/run_eval.py) stops on a model error, so later repetitions do not run. Including the separate successful rerun `20261214T211246Z-S7-rerun` gives 2 stops in 7 S7 attempts.
+
+**Harness change: missing `limitations` (2026-12-15).** [`parse_analyst_result`](investigator/agents.py) now reads an omitted `limitations` key as `[]`. The `delegate` event with `status=ok` then carries `defaulted_fields: ["limitations"]`, so the trace shows each time the model dropped the key. A `limitations` value of the wrong type (for example the string `"none"`) is still invalid, and `findings` and evidence IDs are checked as before. Both failed S7-r1 replies of `20261214T230104Z` parse with seven findings, `limitations` `[]` and `defaulted_fields` `["limitations"]`. A filled-in `[]` means the Analyst reported no limitations, not that the investigation had none. This is a harness change, not one of the three prompt rounds.
+
+**S7 smoke test and repeated round 1 dry run.** After the harness change, S7 alone (`runs/20261214T232050Z-S7-smoke`, 35 LLM calls, not part of the evaluation) submitted with both Sports months at 0.00% error. The repeated dry run `20261214T232452Z` (114 LLM calls) finished all eight cases. S2, S3, S4 and S5 passed. S1-r1 (`partial`, `budget_max_tool_calls` during its review) and S7-r1 (`complete`) await human checks; all their key numbers are within 0.00%. No Analyst reply omitted `limitations` in either run, so the default path has not yet run on the real model. All seven S7-r1 hypotheses use contribution language, including “contributed disproportionately to”. The S1-r1 report has no hypotheses because the harness wrote it from state after the budget stop.
