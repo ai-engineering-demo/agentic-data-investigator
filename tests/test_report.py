@@ -68,6 +68,19 @@ def test_missing_field_and_invalid_json() -> None:
     assert errors[0].startswith("report: invalid JSON")
 
 
+def test_open_questions_default_preserves_gate_and_schema_checks() -> None:
+    report = make_report()
+    del report["open_questions"]
+    parsed, errors = parse_report(json.dumps(report))
+    assert not errors and parsed == {**report, "open_questions": []}
+    assert gate_errors(parsed, make_state(verdict=None))[0].startswith("gate 1")
+    for invalid in (None, "none", [1]):
+        assert parse_report(json.dumps({**report, "open_questions": invalid}))[0] is None
+    for name in report:
+        incomplete = {key: value for key, value in report.items() if key != name}
+        assert parse_report(json.dumps(incomplete))[0] is None
+
+
 def test_gate_1_needs_a_verdict() -> None:
     errors = gate_errors(make_report(), make_state(verdict=None))
     assert len(errors) == 1 and errors[0].startswith("gate 1")

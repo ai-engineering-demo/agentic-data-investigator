@@ -177,3 +177,39 @@ def test_answer_only_reply_still_gets_the_outer_brace_recovery(tmp_path: Path) -
     assert len(fake.requests["analyst"]) == 3  # no correction request
     [ok] = [e for e in of_type(events, "delegate") if e["status"] == "ok"]
     assert ok["recovery"]["reply"] == "first" and "corrected" not in ok
+
+
+def test_three_consecutive_reuses_return_the_evidence_then_remove_tools(tmp_path: Path) -> None:
+    scripts = one_cycle()
+    sql = "SELECT 1 AS n"
+    scripts["analyst"] = [
+        query(sql), query(sql), query(sql),
+        calls(call("run_query", sql=sql, purpose="different wording"), query("SELECT 2 AS n")),
+        analyst_answer("E1"),
+    ]
+    result, _, events, _ = run_case(tmp_path, scripts)
+    assert result.status == "complete" and result.counters.tool_calls == 1
+    records = of_type(events, "tool_call")
+    assert [(e["evidence_id"], e["reused"]) for e in records[:4]] == [("E1", False)] + [("E1", True)] * 3
+    assert records[4]["status"] == "ANSWER_ONLY"
+    [switch] = of_type(events, "answer_only")
+    assert switch["limit"] == "consecutive_reuses"
+    assert offered(events, "analyst") == [DATA_TOOLS] * 4 + [[]]
+    assert offered(events, "critic") == [DATA_TOOLS]
+
+
+def test_reuse_count_resets_on_changed_call_and_new_worker_run(tmp_path: Path) -> None:
+    first, second = "SELECT 1 AS n", "SELECT 2 AS n"
+    scripts = {
+        "lead": [delegate(), delegate("Check again"), review(), submit()],
+        "analyst": [query(first), query(first), query(first), query(second), query(first), query(first),
+                    analyst_answer("E1"), query(first), query(first), query(second), query(first),
+                    query(first), analyst_answer("E1")],
+        "critic": [query(first), query(first), query(first), verdict("accept", "E1")],
+    }
+    result, _, events, _ = run_case(tmp_path, scripts)
+    assert result.status == "complete" and result.counters.tool_calls == 2
+    [switch] = of_type(events, "answer_only")
+    assert (switch["agent"], switch["limit"]) == ("critic", "consecutive_reuses")
+    assert offered(events, "analyst") == [DATA_TOOLS] * len(scripts["analyst"])
+    assert offered(events, "critic") == [DATA_TOOLS] * 3 + [[]]

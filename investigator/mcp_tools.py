@@ -7,8 +7,8 @@ response, truncates rows to `MAX_ROWS_TO_MODEL` and assigns an evidence ID on su
 writes one trace event per call. `McpTools.tools_for(agent)` binds the calling agent
 to the four function tools the worker model sees.
 
-Answer-only mode (SPEC §3.6, stage 9 phase 2): when a worker reaches its per-worker cap, the
-wrapper removes every data tool from that worker run's live tool list
+Answer-only mode (SPEC §3.6): when a worker reaches its cap or repeatedly requests the
+same cached evidence, the wrapper removes every data tool from that worker run's live list
 (`FunctionInvocationContext.tools`). The next model request offers no tools, and the framework
 cannot execute a tool call from then on (docs/verified_facts.md A4.11). Calls already requested
 in the same model response are refused here with `ANSWER_ONLY`, without MCP or budget.
@@ -51,6 +51,7 @@ PLATFORM_ERROR = "PLATFORM_UNAVAILABLE"
 CANCELLED = "CANCELLED"  # trace status only: the call was interrupted and the run is stopping
 
 PER_WORKER_LIMITS = frozenset({"analyst_max_tool_calls", "critic_max_queries"})
+MAX_CONSECUTIVE_REUSES = 3
 MAX_ERROR_CHARS = 300
 
 # Our tool name -> final-sub MCP tool name. Only run_query is renamed; `purpose` stays local.
@@ -180,6 +181,9 @@ class McpTools:
         self._budget = budget
         self._trace = trace
         self._evidence_by_call: dict[str, str] = {}  # successful call key -> its evidence ID
+        self._last_tools: list[Any] | None = None
+        self._last_reused_id: str | None = None
+        self._consecutive_reuses = 0
 
     async def call(
         self,
@@ -202,9 +206,18 @@ class McpTools:
             response = _error(ANSWER_ONLY, "Tools are disabled for this task. Answer with the evidence you have.")
             return self._traced(agent, tool_name, logged_args, response, latency_ms=None)
         existing = self._evidence_by_call.get(_call_key(tool_name, args))
+        # Each delegation or review gets a fresh live list (docs/verified_facts.md A4.11).
+        if live_tools is not self._last_tools or existing != self._last_reused_id:
+            self._consecutive_reuses = 0
+        self._last_tools = live_tools
+        self._last_reused_id = existing
         if existing is not None:  # SPEC §3.6: no MCP call, no budget or cap count
+            self._consecutive_reuses += 1
             response = {**self._state.evidence[existing].result, "reused": True}
-            return self._traced(agent, tool_name, logged_args, response, latency_ms=None)
+            self._traced(agent, tool_name, logged_args, response, latency_ms=None)
+            if live_tools and self._consecutive_reuses >= MAX_CONSECUTIVE_REUSES:
+                self._answer_only(agent, tool_name, "consecutive_reuses", live_tools)
+            return response
         try:
             self._budget.check_tool_call(agent, tool_name)
         except BudgetExceeded as exceeded:

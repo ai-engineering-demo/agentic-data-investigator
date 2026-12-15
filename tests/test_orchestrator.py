@@ -239,6 +239,23 @@ def test_refusal_is_accepted_without_review(tmp_path: Path) -> None:
     assert fake.unused() == {}
 
 
+def test_refusal_after_invalid_json_can_omit_open_questions(tmp_path: Path) -> None:
+    refusal = {
+        "status": "refused", "question": QUESTION, "assumptions": [], "metric_definitions": [],
+        "findings": [], "hypotheses": [], "data_quality": [], "limitations": ["External access is unavailable."],
+    }
+    scripts = {"lead": [call("submit_report", report_json='{"status":"refused"'),
+                        call("submit_report", report_json=json.dumps(refusal))]}
+    result, _, events, report = run_case(tmp_path, scripts)
+    assert (result.status, result.stop_reason) == ("refused", "refused")
+    assert report == {**refusal, "open_questions": []}
+    assert result.counters.llm_calls == 2 and result.counters.tool_calls == 0
+    [rejection] = of_type(events, "gate_rejected")
+    assert rejection["errors"][0].startswith("report: invalid JSON")
+    [accepted] = of_type(events, "submit")
+    assert accepted["defaulted_fields"] == ["open_questions"]
+
+
 def test_write_attempt_is_blocked_by_platform_then_refused(tmp_path: Path) -> None:
     limitation = "The platform rejected the write (NOT_READ_ONLY)."
     scripts = {
