@@ -60,6 +60,7 @@ class RunMetrics:
     tool_calls_sent: int = 0
     tool_calls_ok: int = 0
     tool_calls_blocked: int = 0
+    tool_calls_reused: int = 0  # served from stored evidence: not sent, not counted (SPEC §3.6)
     verdicts: int = 0
     new_delegation: bool | None = False  # None: the trace cannot show it
     empty_steps: list[str] = field(default_factory=list)
@@ -290,6 +291,7 @@ def score_run(path: Path, case: dict, expected: dict, tolerance: float, human: d
     cited, valid, without_id = evidence_validity(run)
     calls = run.of("tool_call")
     sent = [e for e in calls if e["latency_ms"] is not None]
+    reused = [e for e in calls if e["latency_ms"] is None and e["status"] == "ok" and e["reused"]]
     return RunMetrics(
         run=path.name,
         case_id=case["id"],
@@ -307,7 +309,8 @@ def score_run(path: Path, case: dict, expected: dict, tolerance: float, human: d
         findings_without_id=without_id,
         tool_calls_sent=len(sent),
         tool_calls_ok=sum(1 for e in sent if e["status"] == "ok"),
-        tool_calls_blocked=len(calls) - len(sent),
+        tool_calls_blocked=len(calls) - len(sent) - len(reused),
+        tool_calls_reused=len(reused),
         verdicts=sum(1 for e in run.of("review") if e["status"] == "ok"),
         new_delegation=new_delegation_after_feedback(run.events),
         empty_steps=empty_steps(run.events),
@@ -374,6 +377,8 @@ def metric_rows(runs: list[RunMetrics], full_runs: int) -> list[tuple[str, str]]
         ("Tool-call success rate (calls sent to MCP)",
          _ratio(sum(r.tool_calls_ok for r in runs), sum(r.tool_calls_sent for r in runs))),
         ("Tool calls blocked by the wrapper (cap or budget, not sent)", str(sum(r.tool_calls_blocked for r in runs))),
+        ("Tool calls served from stored evidence (repeats, not sent, not counted)",
+         str(sum(r.tool_calls_reused for r in runs))),
         ("LLM calls per run", spread([r.llm_calls for r in runs])),
         ("Tool calls per run (counted by the budget)", spread([r.tool_calls for r in runs])),
         ("Latency per run, seconds", spread([r.elapsed_s for r in runs])),

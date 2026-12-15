@@ -107,8 +107,10 @@ def test_repeated_identical_query_reuses_evidence_id(tmp_path: Path) -> None:
     assert first["evidence_id"] == second["evidence_id"] == "E1"
     assert second["reused"] is True and second["rows"] == first["rows"]
     assert list(state.evidence) == ["E1"]
-    assert state.counters.tool_calls == 2  # both calls reached MCP and count toward the budget
-    assert [e["reused"] for e in _trace_events(tmp_path)] == [False, True]
+    assert state.counters.tool_calls == 1  # the repeat is served from stored evidence (SPEC §3.6)
+    events = _trace_events(tmp_path)
+    assert [e["reused"] for e in events] == [False, True]
+    assert events[0]["latency_ms"] is not None and events[1]["latency_ms"] is None  # the repeat was not sent
 
 
 def test_large_query_is_truncated_with_row_count_preserved(tmp_path: Path) -> None:
@@ -163,13 +165,16 @@ def test_analyst_tool_call_cap(tmp_path: Path) -> None:
     cap = 3
 
     async def scenario(tools: McpTools) -> list[dict[str, Any]]:
-        return [await tools.call("analyst", "list_tables", {}) for _ in range(cap + 1)]
+        # Distinct queries: an identical repeat would be served from stored evidence (SPEC §3.6).
+        return [await tools.call("analyst", "run_query", {"sql": f"SELECT {i} AS n"}, purpose="cap")
+                for i in range(cap + 1)]
 
     results, state = _run(tmp_path, scenario, analyst_max_tool_calls=cap)
     assert all(result["ok"] for result in results[:cap])
     over = results[cap]
     assert over["ok"] is False and over["error"]["code"] == LIMIT_REACHED
     assert "analyst_max_tool_calls" in over["error"]["message"]
+    assert _trace_events(tmp_path)[cap]["latency_ms"] is None  # blocked before MCP
     assert state.counters.tool_calls == cap
     assert state.stop_reason is None
 

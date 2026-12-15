@@ -1,9 +1,10 @@
 """MCP client session and the four worker data tools (SPEC §3.4-3.5).
 
 One Streamable HTTP session is opened per run (`open_mcp_tools`). `McpTools.call` is the
-single path for every data tool call: it checks budgets, calls final-sub over MCP,
-validates the response, truncates rows to `MAX_ROWS_TO_MODEL`, assigns an evidence ID on
-success and writes one trace event. `McpTools.tools_for(agent)` binds the calling agent
+single path for every data tool call: it serves a repeat of an earlier successful call
+from stored evidence, otherwise checks budgets, calls final-sub over MCP, validates the
+response, truncates rows to `MAX_ROWS_TO_MODEL` and assigns an evidence ID on success. It
+writes one trace event per call. `McpTools.tools_for(agent)` binds the calling agent
 to the four function tools the worker model sees.
 
 Tools never raise: the framework turns an ordinary tool exception into a tool error for
@@ -56,6 +57,11 @@ MCP_TOOL_NAMES = {
 
 class PlatformUnavailable(Exception):
     """The MCP session could not be opened; the run stops with `platform_unavailable`."""
+
+
+def _call_key(tool_name: str, args: dict[str, Any]) -> str:
+    """Identity of a data tool call: tool and arguments, without `purpose` (SPEC §3.6)."""
+    return json.dumps([tool_name, args], sort_keys=True)
 
 
 def _error(code: str, message: str) -> dict[str, Any]:
@@ -166,7 +172,7 @@ class McpTools:
         self._state = state
         self._budget = budget
         self._trace = trace
-        self._evidence_by_call: dict[str, str] = {}  # identical call -> existing evidence ID
+        self._evidence_by_call: dict[str, str] = {}  # successful call key -> its evidence ID
 
     async def call(
         self, agent: str, tool_name: str, args: dict[str, Any], purpose: str | None = None
@@ -175,6 +181,10 @@ class McpTools:
         logged_args = dict(args) if purpose is None else {**args, "purpose": purpose}
         if self._state.stop_reason is not None:
             response = _error(BUDGET_EXCEEDED, f"The run is stopping ({self._state.stop_reason}); no more tool calls.")
+            return self._traced(agent, tool_name, logged_args, response, latency_ms=None)
+        existing = self._evidence_by_call.get(_call_key(tool_name, args))
+        if existing is not None:  # SPEC §3.6: no MCP call, no budget or cap count
+            response = {**self._state.evidence[existing].result, "reused": True}
             return self._traced(agent, tool_name, logged_args, response, latency_ms=None)
         try:
             self._budget.check_tool_call(agent, tool_name)
@@ -214,17 +224,13 @@ class McpTools:
     def _with_evidence_id(
         self, agent: str, tool_name: str, args: dict[str, Any], purpose: str | None, view: dict[str, Any]
     ) -> dict[str, Any]:
-        """Store a new Evidence, or reuse the ID of an identical earlier call (SPEC §3.6)."""
-        key = json.dumps([tool_name, args], sort_keys=True)
-        existing = self._evidence_by_call.get(key)
-        if existing is not None:
-            return {**self._state.evidence[existing].result, "reused": True}
+        """Store a new Evidence for a successful call sent to MCP (SPEC §3.5 rule 4)."""
         evidence_id = f"E{len(self._state.evidence) + 1}"
         result = {"ok": True, "evidence_id": evidence_id, **{k: v for k, v in view.items() if k != "ok"}}
         self._state.evidence[evidence_id] = Evidence(
             id=evidence_id, agent=agent, tool=tool_name, args=dict(args), result=result, purpose=purpose
         )
-        self._evidence_by_call[key] = evidence_id
+        self._evidence_by_call[_call_key(tool_name, args)] = evidence_id
         return result
 
     def _refused(
