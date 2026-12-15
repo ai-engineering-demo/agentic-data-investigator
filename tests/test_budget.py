@@ -65,3 +65,18 @@ def test_run_timeout() -> None:
     budget.check_llm_call()
     now[0] = 10.0
     assert raised_limit(budget.check_llm_call) == "run_timeout_s"
+
+
+def test_time_lost_to_a_failed_model_request_is_not_run_time() -> None:
+    now = [0.0]
+    budget = make_budget(clock=lambda: now[0], RUN_TIMEOUT_S="10", LLM_RECOVERY_MAX_S="5", LLM_RETRIES="1")
+    now[0] = 3.0
+    budget.stop_clock(failed_request_s=2.0)  # the request that just failed took 2 of these 3 s
+    now[0] = 5.0
+    assert (budget.elapsed_s(), budget.lost_s()) == (1.0, 4.0)
+    budget.restart_clock()
+    now[0] = 6.0
+    assert (budget.elapsed_s(), budget.recovery_left_s()) == (2.0, 1.0)
+    assert budget.can_resend(0) and not budget.can_resend(1)
+    now[0] = 12.0  # wall time 12 s, run time 8 s
+    budget.check_llm_call()

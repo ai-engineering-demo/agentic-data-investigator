@@ -11,6 +11,7 @@ error) is recorded in `state.stop_reason`. The next model request of any agent t
 request (A4.7).
 """
 
+import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
@@ -26,6 +27,7 @@ from pydantic import Field
 
 from investigator.budget import Budget, BudgetExceeded
 from investigator.config import PROJECT_ROOT, Settings
+from investigator.llm import error_fields, is_transient, probe
 from investigator.mcp_tools import PlatformUnavailable
 from investigator.report import OBJECT_LISTS, TEXT, TEXT_LIST, _field_errors, _one_of, gate_errors, parse_report
 from investigator.skills import load_skills
@@ -44,6 +46,8 @@ GATE_REJECTED = "gate_rejected"  # second rejected submit_report
 INTERNAL_ERROR = "internal_error"  # unexpected exception in the harness
 
 MAX_GATE_FAILURES = 2  # SPEC §3.6
+PROBE_INTERVAL_S = 15.0  # wait before each probe while a failed model request is recovered (SPEC §3.6)
+PROBE_TIMEOUT_S = 30.0
 MAX_REPLY_CHARS = 2000
 RUN_STOPPING = "RUN_STOPPING"
 
@@ -74,14 +78,24 @@ def _requested_tools(response: ChatResponse) -> list[str]:
     ]
 
 
+def _ms(seconds: float) -> float:
+    return round(seconds * 1000, 1)
+
+
 class CountLlmCalls(ChatMiddleware):
     """Count every model request against the budget and trace it (docs/verified_facts.md A4.1).
 
-    Exceptions raised here are not caught by the tool loop and end `agent.run` (A4.7).
+    A request that fails with a transient error (`llm.is_transient`) is recovered (SPEC §3.6): the
+    run clock stops, the model is probed until it answers, and the same request is sent again by
+    calling `call_next()` once more (A4.9). A resend is not a new counted call. Exceptions raised
+    here are not caught by the tool loop and end `agent.run` (A4.7).
     """
 
-    def __init__(self, agent: str, state: InvestigationState, budget: Budget, trace: Trace) -> None:
+    def __init__(
+        self, agent: str, client: OpenAIChatClient, state: InvestigationState, budget: Budget, trace: Trace
+    ) -> None:
         self._agent = agent
+        self._client = client
         self._state = state
         self._budget = budget
         self._trace = trace
@@ -90,31 +104,82 @@ class CountLlmCalls(ChatMiddleware):
         if self._state.stop_reason is not None:
             raise RunStopped(self._state.stop_reason)
         self._budget.check_llm_call()
-        start = perf_counter()
-        status = "error"
-        error: str | None = None
-        usage = None
-        requested_tools: list[str] | None = None
+        resends = 0
+        while True:
+            start = perf_counter()
+            try:
+                await call_next()
+            except ChatClientException as error:
+                failed_s = perf_counter() - start
+                if not (is_transient(error) and self._budget.can_resend(resends)):
+                    self._write_call(context, type(error).__name__, failed_s, resends)
+                    raise
+                self._trace.write("llm_retry", agent=self._agent, status="error", **error_fields(error),
+                                  latency_ms=_ms(failed_s), attempt=resends + 1, counters=self._counters())
+                if not await self._recover(failed_s):
+                    self._write_call(context, type(error).__name__, failed_s, resends)
+                    raise
+                resends += 1
+                continue
+            except BaseException as error:
+                self._write_call(context, type(error).__name__, perf_counter() - start, resends)
+                raise
+            self._write_call(context, None, perf_counter() - start, resends)
+            return
+
+    async def _recover(self, failed_s: float) -> bool:
+        """Stop the run clock and probe the model every `PROBE_INTERVAL_S` until it answers.
+
+        False when the run's recovery time runs out first, or a probe fails with an error that
+        is not transient.
+        """
+        self._budget.stop_clock(failed_s)
+        failed_at = perf_counter()
         try:
-            await call_next()
-            if isinstance(context.result, ChatResponse):
-                requested_tools = _requested_tools(context.result)
-                usage = context.result.usage_details
-            status = "ok"
-        except BaseException as exc:
-            error = type(exc).__name__
-            raise
+            while self._budget.recovery_left_s() > 0:
+                await asyncio.sleep(min(PROBE_INTERVAL_S, self._budget.recovery_left_s()))
+                left_s = self._budget.recovery_left_s()
+                if left_s <= 0:
+                    break
+                start = perf_counter()
+                try:
+                    await probe(self._client, min(PROBE_TIMEOUT_S, left_s))
+                except Exception as error:  # no answer from the model
+                    self._write_probe(error, start, failed_at)
+                    if not is_transient(error):
+                        return False
+                    continue
+                self._write_probe(None, start, failed_at)
+                return True
+            return False
         finally:
-            self._trace.write(
-                "llm_call",
-                agent=self._agent,
-                status=status,
-                error=error,
-                requested_tools=requested_tools,
-                latency_ms=round((perf_counter() - start) * 1000, 1),
-                usage={k: v for k, v in dict(usage).items() if v is not None} if usage else None,
-                counters=asdict(self._budget.counters),
-            )
+            self._budget.restart_clock()
+
+    def _counters(self) -> dict[str, int]:
+        return asdict(self._budget.counters)
+
+    def _write_probe(self, error: Exception | None, start: float, failed_at: float) -> None:
+        now = perf_counter()
+        fields = error_fields(error) if error is not None else {"error": None, "status_code": None}
+        self._trace.write("llm_probe", agent=self._agent, status="ok" if error is None else "error", **fields,
+                          latency_ms=_ms(now - start), since_failure_s=round(now - failed_at, 1),
+                          counters=self._counters())
+
+    def _write_call(self, context: ChatContext, error: str | None, latency_s: float, resends: int) -> None:
+        """One `llm_call` event per counted call; `attempts` only when the request was sent again."""
+        result = context.result if error is None and isinstance(context.result, ChatResponse) else None
+        usage = result.usage_details if result is not None else None
+        self._trace.write(
+            "llm_call",
+            agent=self._agent,
+            status="ok" if error is None else "error",
+            error=error,
+            requested_tools=_requested_tools(result) if result is not None else None,
+            latency_ms=_ms(latency_s),
+            usage={k: v for k, v in dict(usage).items() if v is not None} if usage else None,
+            **({"attempts": resends + 1} if resends else {}),
+            counters=self._counters(),
+        )
 
 
 def _instructions(agent: str, trace: Trace) -> str:
@@ -137,7 +202,7 @@ def build_agent(
         name=agent,
         tools=tools,
         default_options={"store": False},  # Lehmus rejects previous_response_id (B2, B3)
-        middleware=[CountLlmCalls(agent, state, budget, trace)],
+        middleware=[CountLlmCalls(agent, client, state, budget, trace)],
     )
 
 
@@ -153,32 +218,32 @@ def extract_json_object(text: str) -> Any:
     """Parse a reply that should be one JSON object.
 
     The model sometimes adds a sentence or a markdown fence around the object (stage 5 run
-    20261213T225433Z), so if the whole text is not JSON, the first complete JSON object in it
-    is used. The object is still fully validated by the caller. Raises `JSONDecodeError`
-    when the text contains no JSON object.
+    20261213T225433Z), so if the whole text is not JSON, the object that starts at the first `{`
+    is used. Only that one: when it is broken, an object nested inside it is not the reply
+    (stage 9 run 20261215T104837Z, S3-r3). The object is still fully validated by the caller.
+    Raises `JSONDecodeError`, with the position of the defect, when no object parses there.
     """
     try:
         return json.loads(text)
     except json.JSONDecodeError as error:
         first_error = error
-    decoder = json.JSONDecoder()
     start = text.find("{")
-    while start != -1:
-        try:
-            data, _ = decoder.raw_decode(text, start)
-            if isinstance(data, dict):
-                return data
-        except json.JSONDecodeError:
-            pass
-        start = text.find("{", start + 1)
-    raise first_error
+    if start == -1:
+        raise first_error
+    data, _ = json.JSONDecoder().raw_decode(text, start)
+    return data
+
+
+def _near(text: str, position: int) -> str:
+    """The text around a JSON error position, quoted, so the model can see the defect."""
+    return json.dumps(text[max(position - 40, 0):position + 40], ensure_ascii=False)
 
 
 def _json_object(text: str) -> tuple[dict[str, Any] | None, list[str]]:
     try:
         data = extract_json_object(text)
     except json.JSONDecodeError as error:
-        return None, [f"invalid JSON ({error})"]
+        return None, [f"invalid JSON ({error}) near {_near(error.doc, error.pos)}"]
     if not isinstance(data, dict):
         return None, ["expected a JSON object"]
     return data, []

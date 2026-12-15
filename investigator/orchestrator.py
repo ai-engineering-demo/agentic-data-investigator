@@ -57,6 +57,8 @@ BUDGET_FIELDS = (
     "run_timeout_s",
     "llm_timeout_s",
     "max_rows_to_model",
+    "llm_retries",
+    "llm_recovery_max_s",
 )
 
 ClientFactory = Callable[[str], OpenAIChatClient]  # agent name -> chat client
@@ -110,10 +112,10 @@ async def investigate(
     (run_dir / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     report_path.write_text(render_markdown(report, state), encoding="utf-8")
     ended = datetime.now(UTC)
-    meta = _meta(settings, state, report["status"], started, ended)
+    meta = _meta(settings, state, report["status"], started, ended, budget.lost_s())
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     trace.write("run_end", agent="lead", status=report["status"], stop_reason=state.stop_reason,
-                elapsed_s=meta["elapsed_s"], counters=asdict(state.counters))
+                elapsed_s=meta["elapsed_s"], llm_recovery_s=meta["llm_recovery_s"], counters=asdict(state.counters))
     return RunResult(run_dir, report_path, report["status"], state.stop_reason, state.counters)
 
 
@@ -136,7 +138,9 @@ async def _run_lead(
             lead = build_agent("lead", make_client("lead"), lead_tools.tools(), state, budget, trace)
             try:
                 # Hard limit for the whole run: budget checks alone cannot interrupt a running call (A4.4).
-                async with asyncio.timeout(max(settings.run_timeout_s - budget.elapsed_s(), 0.001)):
+                # The budget lifts it while a failed model request is recovered (SPEC §3.6).
+                async with asyncio.timeout(max(settings.run_timeout_s - budget.elapsed_s(), 0.001)) as deadline:
+                    budget.deadline = deadline
                     response = await lead.run(lead_input(question, settings))
                 # A normal return means the Lead answered in text without an accepted submit_report
                 # (SPEC §0.1 rule 5: no tool call when required).
@@ -212,9 +216,13 @@ def _git_commit() -> str | None:
 
 
 def _meta(
-    settings: Settings, state: InvestigationState, status: str, started: datetime, ended: datetime
+    settings: Settings, state: InvestigationState, status: str, started: datetime, ended: datetime, lost_s: float
 ) -> dict[str, Any]:
-    """Run metadata (SPEC §5), built from selected settings fields only: never the API key."""
+    """Run metadata (SPEC §5), built from selected settings fields only: never the API key.
+
+    `elapsed_s` is wall time; `llm_recovery_s` is the part of it lost to failed model requests
+    and their recovery, which does not count toward `RUN_TIMEOUT_S` (SPEC §3.6).
+    """
     return {
         "question": state.question,
         "status": status,
@@ -223,6 +231,7 @@ def _meta(
         "started_utc": started.isoformat(),
         "ended_utc": ended.isoformat(),
         "elapsed_s": round((ended - started).total_seconds(), 1),
+        "llm_recovery_s": round(lost_s, 1),
         "models": {agent: agent_model(settings, agent) for agent in AGENTS},
         "base_url_host": urlsplit(settings.lehmus_base_url).hostname,
         "budgets": _budgets(settings),

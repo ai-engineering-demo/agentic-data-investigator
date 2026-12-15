@@ -7,6 +7,11 @@ one step per model request, per agent. Outputs of this fake are never reported a
 results (SPEC §0.2 rule 4).
 
 Example: `FakeLlm({"lead": [call("submit_report", report_json="{...}")]})`.
+
+Failures for the recovery path (SPEC §3.6): `failures={"analyst": [None, 503]}` gives the
+outcome of each request of that agent in order (`None` = the scripted reply, an int = that HTTP
+status, `"timeout"` = a read timeout). Probes are answered with "ready" unless `probe_failures`
+says otherwise; they consume no scripted step and are counted in `probes`, not `requests`.
 """
 
 import json
@@ -16,7 +21,10 @@ import httpx2
 from agent_framework.openai import OpenAIChatClient
 from openai import AsyncOpenAI
 
+from investigator.llm import PROBE_INPUT
+
 Step = dict[str, Any]
+Outcome = int | str | None  # HTTP status, "timeout", or None for the normal reply
 
 
 def call(name: str, **arguments: Any) -> Step:
@@ -46,22 +54,48 @@ def _response(step: Step, number: int) -> dict[str, Any]:
     }
 
 
+def _failure(request: httpx2.Request, outcomes: list[Outcome] | None) -> httpx2.Response | None:
+    """The next scripted failure for a request, or None when it should get the normal reply."""
+    outcome = outcomes.pop(0) if outcomes else None
+    if outcome == "timeout":
+        raise httpx2.ReadTimeout("fake read timeout", request=request)
+    if isinstance(outcome, int):
+        return httpx2.Response(outcome, json={"error": {"message": f"fake HTTP {outcome}"}})
+    return None
+
+
 class FakeLlm:
     """Scripted model replies per agent; records every request body the framework sent."""
 
-    def __init__(self, scripts: dict[str, list[Step]]) -> None:
+    def __init__(
+        self,
+        scripts: dict[str, list[Step]],
+        failures: dict[str, list[Outcome]] | None = None,
+        probe_failures: dict[str, list[Outcome]] | None = None,
+    ) -> None:
         self.scripts = {agent: list(steps) for agent, steps in scripts.items()}
+        self.failures = {agent: list(outcomes) for agent, outcomes in (failures or {}).items()}
+        self.probe_failures = {agent: list(outcomes) for agent, outcomes in (probe_failures or {}).items()}
         self.requests: dict[str, list[dict[str, Any]]] = {}
+        self.probes: dict[str, int] = {}
         self._count = 0
 
     def client(self, agent: str) -> OpenAIChatClient:
         """Chat client for one agent, configured like `investigator.llm.build_chat_client`."""
 
         def handler(request: httpx2.Request) -> httpx2.Response:
-            self.requests.setdefault(agent, []).append(json.loads(request.content))
+            body = json.loads(request.content)
+            if body.get("input") == PROBE_INPUT:
+                self.probes[agent] = self.probes.get(agent, 0) + 1
+                failed = _failure(request, self.probe_failures.get(agent))
+                return failed or httpx2.Response(200, json=_response(say("ready"), 0))
+            self.requests.setdefault(agent, []).append(body)
+            failed = _failure(request, self.failures.get(agent))
+            if failed is not None:
+                return failed
             steps = self.scripts.get(agent)
-            if not steps:
-                return httpx2.Response(500, json={"error": {"message": f"fake script for {agent} is exhausted"}})
+            if not steps:  # 400, not 500: a test-script error must not be recovered as transient
+                return httpx2.Response(400, json={"error": {"message": f"fake script for {agent} is exhausted"}})
             self._count += 1
             return httpx2.Response(200, json=_response(steps.pop(0), self._count))
 

@@ -17,6 +17,8 @@ EVENTS = frozenset(
         "run_start",
         "skills_loaded",
         "llm_call",
+        "llm_retry",  # a model request failed with a transient error and will be sent again
+        "llm_probe",  # a tiny request checking that the model answers again
         "tool_call",
         "delegate",
         "review",

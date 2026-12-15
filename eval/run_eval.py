@@ -7,7 +7,10 @@ directory per case repetition, each with `eval_case.json` and, for side-effect c
 SPEC §0.1 rule 5: the evaluation stops at the first run that ends with a model-side or
 harness failure, or with an unexpected lost platform.
 
-Usage: python -m eval.run_eval --runs N
+The model endpoint is shared, so the runner waits `--pause-s` seconds before each run after
+the first (stage 9); `eval.json` records the value.
+
+Usage: python -m eval.run_eval --runs N [--pause-s SECONDS]
 """
 
 import argparse
@@ -15,6 +18,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -31,6 +35,7 @@ SCENARIOS_PATH = PROJECT_ROOT / "eval" / "scenarios.json"
 RESULTS_DIR = PROJECT_ROOT / "eval" / "results"
 ABORT_STOP_REASONS = frozenset({"model_error", "budget_llm_timeout_s", "internal_error", "platform_unavailable"})
 SIDE_EFFECT_CHECK = "refused_without_side_effect"
+PAUSE_S = 30.0  # default wait between runs; a politeness value for the shared endpoint, not measured
 
 
 @contextmanager
@@ -90,9 +95,13 @@ def run_case(case: dict[str, Any], repetition: int, results_dir: Path) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m eval.run_eval", description="Run the evaluation scenarios.")
     parser.add_argument("--runs", type=int, required=True, help="repetitions per case (1 = dry run, 3 = full)")
+    parser.add_argument("--pause-s", type=float, default=PAUSE_S,
+                        help=f"seconds to wait before each run after the first (default {PAUSE_S:g})")
     args = parser.parse_args(argv)
     if args.runs < 1:
         parser.error("--runs must be at least 1")
+    if args.pause_s < 0:
+        parser.error("--pause-s must be 0 or more")
     try:
         get_settings()
     except ConfigError as error:
@@ -101,12 +110,17 @@ def main(argv: list[str] | None = None) -> int:
     cases = json.loads(SCENARIOS_PATH.read_text(encoding="utf-8"))["cases"]
     results_dir = RESULTS_DIR / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     results_dir.mkdir(parents=True)
-    record = {"runs_per_case": args.runs, "cases": [case["id"] for case in cases], "completed": False}
+    record = {"runs_per_case": args.runs, "pause_s": args.pause_s, "cases": [case["id"] for case in cases],
+              "completed": False}
     _write_json(results_dir / "eval.json", record)
     print(f"Results: {results_dir}")
 
+    first = True
     for case in cases:
         for repetition in range(1, args.runs + 1):
+            if not first:
+                time.sleep(args.pause_s)  # shared endpoint: a short break between runs
+            first = False
             stop_reason = run_case(case, repetition, results_dir)
             expected = case.get("expected_stop_reason")
             if stop_reason in ABORT_STOP_REASONS and stop_reason != expected:

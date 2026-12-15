@@ -14,13 +14,14 @@ import pytest
 from mcp.types import CallToolResult
 
 import investigator.__main__ as cli
+import investigator.agents as agents
 from investigator.budget import Budget
 from investigator.config import Settings, load_settings
 from investigator.mcp_tools import McpTools, open_mcp_tools
 from investigator.orchestrator import RunResult, ToolsOpener, run
 from investigator.state import InvestigationState
 from investigator.trace import Trace
-from tests.fake_llm import FakeLlm, Step, call, say
+from tests.fake_llm import FakeLlm, Outcome, Step, call, say
 from tests.test_config import make_env
 
 QUESTION = "Why did the test metric change?"
@@ -107,9 +108,14 @@ def review(evidence_id: str = "E1") -> Step:
 
 
 def run_case(
-    tmp_path: Path, scripts: dict[str, list[Step]], open_tools: ToolsOpener = fake_tools, **env: str
+    tmp_path: Path,
+    scripts: dict[str, list[Step]],
+    open_tools: ToolsOpener = fake_tools,
+    failures: dict[str, list[Outcome]] | None = None,
+    probe_failures: dict[str, list[Outcome]] | None = None,
+    **env: str,
 ) -> tuple[RunResult, FakeLlm, list[dict[str, Any]], dict[str, Any]]:
-    fake = FakeLlm(scripts)
+    fake = FakeLlm(scripts, failures, probe_failures)
     settings = load_settings(make_env(**env))
     result = run(QUESTION, settings, run_dir=tmp_path, make_client=fake.client, open_tools=open_tools)
     events = [json.loads(line) for line in (tmp_path / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -315,3 +321,73 @@ def test_cli_prints_status_and_exit_code_without_raising(
     lines = capsys.readouterr().out.splitlines()
     assert code == expected_code
     assert lines[1:] == expected_lines
+
+
+# ---------- recovery from transient model errors (SPEC §3.6) ----------
+
+def one_cycle() -> dict[str, list[Step]]:
+    """Delegate, review, submit: 6 counted model calls (Lead 3, Analyst 2, Critic 1)."""
+    return {
+        "lead": [delegate(), review(), submit()],
+        "analyst": [query("SELECT 1 AS n"), analyst_answer("E1")],
+        "critic": [verdict("accept", "E1")],
+    }
+
+
+def test_transient_model_error_is_sent_again_without_a_new_counted_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agents, "PROBE_INTERVAL_S", 0.01)
+    result, fake, events, _ = run_case(tmp_path, one_cycle(), failures={"analyst": [None, 503]})
+    assert (result.status, result.stop_reason) == ("complete", "submitted")
+    assert result.counters.llm_calls == 6
+    [retry] = of_type(events, "llm_retry")
+    assert (retry["agent"], retry["error"], retry["status_code"], retry["attempt"]) == (
+        "analyst", "InternalServerError", 503, 1)
+    assert [p["status"] for p in of_type(events, "llm_probe")] == ["ok"]
+    resent = [(e["agent"], e["status"], e["attempts"]) for e in of_type(events, "llm_call") if "attempts" in e]
+    assert resent == [("analyst", "ok", 2)]
+    assert len(fake.requests["analyst"]) == 3 and fake.probes == {"analyst": 1}
+    assert fake.requests["analyst"][1] == fake.requests["analyst"][2]  # the same request, sent again
+    assert fake.unused() == {}
+
+
+def test_recovery_time_does_not_count_toward_run_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(agents, "PROBE_INTERVAL_S", 0.6)
+    result, _, events, _ = run_case(tmp_path, one_cycle(), failures={"critic": [503, 503]}, RUN_TIMEOUT_S="1")
+    meta = json.loads((tmp_path / "meta.json").read_text(encoding="utf-8"))
+    assert (result.status, result.stop_reason) == ("complete", "submitted")
+    assert meta["elapsed_s"] > 1 and meta["llm_recovery_s"] >= 1.2  # wall time over RUN_TIMEOUT_S=1
+    assert [e["attempts"] for e in of_type(events, "llm_call") if "attempts" in e] == [3]
+
+
+def test_timeout_stops_the_run_when_the_model_does_not_answer_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agents, "PROBE_INTERVAL_S", 0.01)
+    result, _, events, _ = run_case(tmp_path, one_cycle(), failures={"lead": ["timeout"]},
+                                    probe_failures={"lead": ["timeout"] * 100}, LLM_RECOVERY_MAX_S="0.2")
+    assert (result.status, result.stop_reason) == ("partial", "budget_llm_timeout_s")
+    assert [e["error"] for e in of_type(events, "llm_retry")] == ["APITimeoutError"]
+    probes = of_type(events, "llm_probe")
+    assert probes and {(p["status"], p["error"]) for p in probes} == {("error", "APITimeoutError")}
+    assert result.counters.llm_calls == 1
+
+
+def test_non_transient_model_error_is_not_sent_again(tmp_path: Path) -> None:
+    result, fake, events, _ = run_case(tmp_path, one_cycle(), failures={"lead": [400]})
+    assert (result.status, result.stop_reason) == ("error", "model_error")
+    assert of_type(events, "llm_retry") == [] and fake.probes == {}
+    assert len(fake.requests["lead"]) == 1
+
+
+def test_broken_reply_gets_its_json_error_not_errors_of_a_nested_object(tmp_path: Path) -> None:
+    finding = {"claim": CLAIM, "value": 1, "unit": "rows", "evidence_ids": ["E1"]}
+    broken = json.dumps({"findings": [finding], "limitations": []})[:-1] + "\n</tool_call>"  # never closed
+    scripts = one_cycle()
+    scripts["analyst"] = [query("SELECT 1 AS n"), say(broken), analyst_answer("E1")]
+    result, fake, _, _ = run_case(tmp_path, scripts)
+    assert (result.status, result.stop_reason) == ("complete", "submitted")
+    correction = json.dumps(fake.requests["analyst"][2]["input"])
+    assert "invalid JSON" in correction and "</tool_call>" in correction
+    assert "unknown field" not in correction  # the nested finding object was not taken for the reply

@@ -45,3 +45,14 @@ def test_repr_and_str_mask_the_key() -> None:
     for text in (repr(settings), str(settings)):
         assert KEY not in text
         assert "lehmus_api_key='***'" in text
+
+
+def test_recovery_settings_are_optional_and_validated() -> None:
+    settings = load_settings(make_env())
+    assert (settings.llm_retries, settings.llm_recovery_max_s) == (2, 300.0)
+    settings = load_settings(make_env(LLM_RETRIES="0", LLM_RECOVERY_MAX_S="60"))
+    assert (settings.llm_retries, settings.llm_recovery_max_s) == (0, 60.0)
+    with pytest.raises(ConfigError, match="LLM_RETRIES"):
+        load_settings(make_env(LLM_RETRIES="-1"))
+    with pytest.raises(ConfigError, match="LLM_RECOVERY_MAX_S"):
+        load_settings(make_env(LLM_RECOVERY_MAX_S="0"))

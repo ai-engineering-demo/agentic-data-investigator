@@ -40,6 +40,8 @@ class Settings:
     max_rows_to_model: int
     llm_timeout_s: float
     seed_dir: str
+    llm_retries: int = 2  # resends of one model request after a transient error (SPEC §3.6)
+    llm_recovery_max_s: float = 300.0  # most time per run lost to failed model requests and recovery
 
     def __repr__(self) -> str:
         fields = {name: getattr(self, name) for name in self.__dataclass_fields__}
@@ -88,6 +90,23 @@ def _positive_float(env: Mapping[str, str | None], name: str) -> float:
     return value
 
 
+def _optional(env: Mapping[str, str | None], name: str) -> bool:
+    """True when an optional setting is unset or empty, so its default applies."""
+    raw = env.get(name)
+    return raw is None or not raw.strip()
+
+
+def _non_negative_int(env: Mapping[str, str | None], name: str) -> int:
+    raw = _require(env, name)
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ConfigError(f"Invalid value for {name}: expected an integer of 0 or more") from None
+    if value < 0:
+        raise ConfigError(f"Invalid value for {name}: expected an integer of 0 or more")
+    return value
+
+
 def _url(env: Mapping[str, str | None], name: str, schemes: tuple[str, ...]) -> str:
     value = _require(env, name)
     parts = urlsplit(value)
@@ -116,6 +135,9 @@ def load_settings(env: Mapping[str, str | None]) -> Settings:
         max_rows_to_model=_positive_int(env, "MAX_ROWS_TO_MODEL"),
         llm_timeout_s=_positive_float(env, "LLM_TIMEOUT_S"),
         seed_dir=_require(env, "SEED_DIR"),
+        llm_retries=Settings.llm_retries if _optional(env, "LLM_RETRIES") else _non_negative_int(env, "LLM_RETRIES"),
+        llm_recovery_max_s=(Settings.llm_recovery_max_s if _optional(env, "LLM_RECOVERY_MAX_S")
+                            else _positive_float(env, "LLM_RECOVERY_MAX_S")),
     )
 
 

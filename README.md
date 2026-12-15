@@ -234,3 +234,62 @@ S4 and S5 passed in both rounds. Round 1 sent 16 repeats to MCP; round 2 sent no
 **Endpoint switch attempt: Bedrock (`bedrock-mantle.eu-central-1.api.aws`, model `qwen.qwen3-32b`).** After the two aborted Lehmus attempts, `.env` was pointed at this OpenAI-compatible endpoint; code, prompts and budgets were unchanged. The settings loaded. `GET /models` returned 404, so the available model ids could not be listed. The S7 smoke test (`runs/20261215T103853Z-S7-bedrock-smoke`) stopped at its first LLM call after 0.33 s with `model_error`: `Error code: 400 - The model 'qwen.qwen3-32b' does not support the '/openai/v1/responses' API`. The investigator's client uses the Responses API (SPEC §2, `docs/verified_facts.md` A1.4), so this model cannot run without a code change, and no dry run or full run was started on it. Tuning rounds 1–3 were done on Qwen3.8-27B; results from a different model would not be directly comparable.
 
 **Endpoint restored and probe call.** `.env` was set back to Lehmus (`Qwen3.8-27B`). One Responses API request with a one-word prompt (`max_retries=0`, timeout 120 s, no retry) completed in 4.51 s, close to the 4.7 s median of the earlier recorded calls. The fourth full evaluation was started after it.
+
+**Fourth full evaluation, aborted (`20261215T104837Z`, commit `e47409d`).** Code and prompts equal commit `a1d94fa`; only README differs. The runner stopped after 9 of 24 runs, at S3-r3, with `model_error`. The 9 runs used 187 LLM calls and 149 counted tool calls. In S3-r3 the Analyst used all 10 of its tool calls. Its final reply, and its reply to the correction message, both ended with `]` followed by `</parameter></function></tool_call>` instead of the `}` that closes the JSON object. These tags come from the model's tool-call format; no tool call was made. With the three tags removed and `}` added, each reply is a valid result with 7 findings and 3 limitations. Because the whole reply does not parse, [`extract_json_object`](investigator/agents.py) returns the first inner object that does, the first finding. The recorded error therefore reads `claim: unknown field; …; findings: missing`, and the correction message did not name the actual defect. The run ended `error` with `model_error` after 10 LLM calls and 10 tool calls (60.6 s), and the runner stopped (SPEC §0.1 rule 5). All LLM calls of the run returned `ok`; its tool calls reached final-sub (9 `ok`, 1 `QUERY_ERROR`) before the cap blocked one more. Of the 96 traces in `runs/` and `eval/results/`, this is the only one that contains `</tool_call>`.
+
+The runs before the stop: S2-r1 to S2-r3, S3-r1 and S3-r2 pass. S1-r1 to S1-r3 pass the code checks and wait for human checks. S1-r1 stopped `partial` with `budget_run_timeout_s` during its first review: its 27 LLM calls took 599.6 s of model time, and three of them took 97.1, 71.7 and 64.9 s (before the second full evaluation no recorded call had taken more than 54.7 s). S1-r2 stopped `partial` with `budget_max_tool_calls` after three delegations of 10 counted calls each, with no review. S1-r3 submitted with October net 9,632.40 (0.12%) and November net 8,046.15 (0.24%). No run got a `revise` or `reject` verdict, so the AC-03 metric is 0 with nothing to count. 16 repeats were served from stored evidence and none were sent. This attempt is kept and counted as an aborted full evaluation.
+
+### In-run recovery from model errors (after the fourth aborted evaluation)
+
+Each aborted full evaluation had to start again from its first run. Two harness changes keep one failed model request from ending a run, and with it the whole evaluation.
+
+**1. Recovery from transient model errors** ([`CountLlmCalls`](investigator/agents.py), [`llm.py`](investigator/llm.py), [`budget.py`](investigator/budget.py), SPEC §3.6).
+- A *transient error* is a model request that timed out after `LLM_TIMEOUT_S`, lost its connection, or got HTTP 408, 429, 500, 502, 503 or 504. HTTP 501 is excluded: Lehmus uses it for an unsupported feature, which a resend cannot fix. Other 4xx errors and invalid worker JSON are excluded too.
+- A *probe* is a one-sentence Responses request to the same model, with a 30 s timeout. It only checks whether the model answers again.
+
+What happens to one failed request:
+1. The request fails, for example with `APITimeoutError` after 120 s. The trace gets an `llm_retry` event.
+2. The run clock stops. Neither the failed request nor the waiting counts toward `RUN_TIMEOUT_S`.
+3. Every 15 s a probe is sent and traced as an `llm_probe` event, until one is answered.
+4. The clock restarts and the same request is sent again. The call still has a single `llm_call` event, now with `attempts: 2`.
+
+Limits: at most `LLM_RETRIES` resends per request and at most `LLM_RECOVERY_MAX_S` seconds lost per run. Both are optional `.env` settings; the defaults are 2 and 300. Past a limit, the run stops as before, with `budget_llm_timeout_s` for a timeout or `model_error` otherwise.
+
+The two open questions were decided this way:
+- A resend is not a new call for `MAX_LLM_CALLS`, and probes are not counted.
+- Lost time does not count toward `RUN_TIMEOUT_S`.
+
+Both budgets measure the investigation's own work, so a failing endpoint should not use them up. Under the old rule, one 120 s timeout plus waiting would take a quarter of a run's 600 s, and the S1 runs of the fourth attempt already took 342 to 600 s. The cost is wall time: a run can last up to `RUN_TIMEOUT_S + LLM_RECOVERY_MAX_S + LLM_TIMEOUT_S`, which is 600 + 300 + 120 = 1,020 s with the current values.
+
+**2. JSON extraction** ([`extract_json_object`](investigator/agents.py)). The harness now parses only the object that starts at the first `{` of a worker reply. When that object is broken, the correction message gives the JSON error and quotes the text around it. For the second S3-r3 reply it now reads `invalid JSON (Expecting ',' delimiter: line 2 column 1 (char 2314)) near "ous duplicate values needed handling.\"]\n</parameter>\n</function>\n</tool_call>"`. The old message was `claim: unknown field; …; findings: missing`. A sentence or markdown fence around a valid object still parses.
+
+**3. Pause between evaluation runs** ([`run_eval.py`](eval/run_eval.py)). The Lehmus endpoint is shared, so the runner now waits `--pause-s` seconds before each run after the first. The default is 30 s, a courtesy value rather than a measured one, and `eval.json` records it as `pause_s`. A full evaluation of 24 runs therefore waits 23 × 30 s = 11.5 min in total. There is no pause between delegation rounds inside a run: those requests are already sent one after another, and a pause there would use run time.
+
+**New trace fields and metrics.** The examples come from an offline check: a fake model transport and a fake MCP session, no LLM calls. They show the format, not system results.
+
+| Field or metric | Meaning | How it is computed | Denominator | Example |
+| --- | --- | --- | --- | --- |
+| `llm_retry` event | A request failed with a transient error, and recovery starts | One event per such failure. `error` is the provider error class, `status_code` the HTTP status or `null`, `latency_ms` the failed request's duration, and `attempt` the failed request's number (1 = the first request) | none | `"error": "APITimeoutError", "status_code": null, "attempt": 1` |
+| `llm_probe` event | One probe | `status` is `ok` or `error`. `since_failure_s` is the time in seconds from the end of the failed request to the end of this probe | none | `"status": "ok", "since_failure_s": 0.7` |
+| `attempts` in `llm_call` | Requests sent for one counted call | 1 + resends; the field appears only when the request was sent again | none | `"attempts": 3` (two resends) |
+| `llm_recovery_s` in `run_end` and `meta.json` | Seconds the run lost to failed requests, waits and probes, outside `RUN_TIMEOUT_S` | Sum of failed-request durations and stopped-clock time | none | `1.4` with `elapsed_s` `1.5` (wall time) |
+| Model-request recoveries after a transient error (started / ended in a resend) | How often recovery started, and how often it led to a resend | started = number of `llm_retry` events; ended in a resend = sum over `llm_call` events of (`attempts` − 1) | none (counts over all runs analyzed) | `6 / 5`: the one recovery without a resend got only timed-out probes, so its run stopped with `budget_llm_timeout_s` |
+| Probes answered by the model | Share of probes that got an answer | `llm_probe` events with `status=ok` ÷ all `llm_probe` events | all probes | `55.6% (5/9)` |
+| Seconds from a failed model request to the answered probe | How long the model took to answer again | `since_failure_s` of each answered probe; mean, min, max | answered probes | `mean 0.3, min 0.1, max 0.7` |
+| Seconds lost to failed model requests and recovery | Wall time spent outside the run clock | Total and largest per run of `llm_recovery_s` | runs | `total 1.9, max per run 1.4` |
+
+For the time the model was unavailable on one request, add the `latency_ms` of the `llm_retry` event to the `since_failure_s` of the answered probe. No real run has used this path yet. The 15 s probe interval and the 300 s limit are therefore first settings, not measured values. The constants `PROBE_INTERVAL_S` and `PROBE_TIMEOUT_S` are in `investigator/agents.py`. The next evaluation's `metrics.md` reports the measured times.
+
+**Offline check (scratchpad script).** `pytest` also passes, 64 tests with no LLM calls. Seven of them are new: a 503 sent again without a new counted call, recovery time outside `RUN_TIMEOUT_S`, a timeout that still stops the run when probes fail, a 400 that is not sent again, the JSON error of a broken reply, lost time in [`Budget`](investigator/budget.py), and the two optional settings. The fake model in [`tests/fake_llm.py`](tests/fake_llm.py) now returns HTTP 400 instead of 500 when a test script runs out. A test error must not be treated as a transient failure.
+
+| Case | Outcome |
+| --- | --- |
+| One 503, one timeout or one 429 | `submitted`, with `attempts: 2` and the same 6 counted LLM calls as without the error |
+| Two 503s | `submitted`, `attempts: 3` |
+| Three 503s | `model_error` after two resends |
+| Probes failing until `LLM_RECOVERY_MAX_S=0.3` | `model_error` after HTTP 503 probes; `budget_llm_timeout_s` after timed-out probes |
+| HTTP 400, HTTP 501, or `LLM_RETRIES=0` | `model_error` with no resend |
+| `RUN_TIMEOUT_S=1` and two recoveries of 0.7 s | Wall time 1.46 s, `submitted`, `llm_recovery_s` 1.4 |
+| No error | Trace unchanged: no new events and no `attempts` field |
+
+The middleware's second `call_next()` sends an identical request body (`docs/verified_facts.md` A4.9, Probe 16). Lifting the run deadline is A4.10 (Probe 17).

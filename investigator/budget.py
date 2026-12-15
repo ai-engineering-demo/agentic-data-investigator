@@ -3,8 +3,13 @@
 Every `check_*` method raises `BudgetExceeded` when the limit is already used up,
 otherwise it counts the new unit of work. A refused unit is not counted.
 The limit name is the lower-case name of the setting, e.g. `max_llm_calls`.
+
+Run time excludes the time lost to failed model requests and their recovery (SPEC §3.6):
+the call-counting middleware stops the run clock while it waits for the model to answer
+again, up to `LLM_RECOVERY_MAX_S` per run.
 """
 
+import asyncio
 import time
 from collections.abc import Callable
 
@@ -29,11 +34,51 @@ class Budget:
         self.counters = counters
         self._clock = clock
         self._started = clock()
+        self._lost_s = 0.0  # time lost to failed model requests and finished recoveries
+        self._stopped_at: float | None = None  # clock value when the run clock was stopped
+        self.deadline: asyncio.Timeout | None = None  # the run's hard limit, set by the orchestrator
         self.analyst_tool_calls = 0  # current delegation only
         self.critic_queries = 0  # current review only
 
     def elapsed_s(self) -> float:
-        return self._clock() - self._started
+        """Run time so far: wall time minus the time lost to failed model requests."""
+        now = self._stopped_at if self._stopped_at is not None else self._clock()
+        return now - self._started - self._lost_s
+
+    def lost_s(self) -> float:
+        """Time lost so far to failed model requests and recovery; not run time."""
+        stopped = self._clock() - self._stopped_at if self._stopped_at is not None else 0.0
+        return self._lost_s + stopped
+
+    def can_resend(self, resends: int) -> bool:
+        """Whether a model request already sent again `resends` times may be recovered once more."""
+        return resends < self._settings.llm_retries and self.recovery_left_s() > 0
+
+    def recovery_left_s(self) -> float:
+        return self._settings.llm_recovery_max_s - self.lost_s()
+
+    def stop_clock(self, failed_request_s: float) -> None:
+        """Stop the run clock after a failed model request; its own duration is not run time either.
+
+        The run's hard deadline is lifted until `restart_clock`.
+        """
+        self._lost_s += failed_request_s
+        self._stopped_at = self._clock()
+        self._reschedule(None)
+
+    def restart_clock(self) -> None:
+        """Restart the run clock and re-arm the hard deadline for the run time that is left."""
+        if self._stopped_at is None:
+            return
+        self._lost_s += self._clock() - self._stopped_at
+        self._stopped_at = None
+        self._reschedule(max(self._settings.run_timeout_s - self.elapsed_s(), 0.001))
+
+    def _reschedule(self, remaining_s: float | None) -> None:
+        """Move the hard deadline to `remaining_s` from now, or lift it (None)."""
+        if self.deadline is None or self.deadline.expired():
+            return
+        self.deadline.reschedule(None if remaining_s is None else asyncio.get_running_loop().time() + remaining_s)
 
     def check_run_time(self) -> None:
         if self.elapsed_s() >= self._settings.run_timeout_s:
@@ -53,7 +98,7 @@ class Budget:
         self.critic_queries = 0
 
     def check_llm_call(self) -> None:
-        """Count one model request; a retry is a new request."""
+        """Count one model request. Sending it again after a transient error is not a new one (SPEC §3.6)."""
         self.check_run_time()
         if self.counters.llm_calls >= self._settings.max_llm_calls:
             raise BudgetExceeded("max_llm_calls")
