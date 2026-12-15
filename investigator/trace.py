@@ -20,6 +20,7 @@ EVENTS = frozenset(
         "llm_retry",  # a model request failed with a transient error and will be sent again
         "llm_probe",  # a tiny request checking that the model answers again
         "tool_call",
+        "answer_only",  # a worker reached its per-worker cap; its tools were removed for the rest of that run
         "delegate",
         "review",
         "submit",

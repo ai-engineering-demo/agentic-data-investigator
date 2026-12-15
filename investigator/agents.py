@@ -88,6 +88,11 @@ def _requested_tools(response: ChatResponse) -> list[str]:
     ]
 
 
+def _offered_tools(context: ChatContext) -> list[str]:
+    """Names of the tools offered in one model request; [] in answer-only mode or a correction turn."""
+    return [item.name for item in context.options.get("tools") or []]
+
+
 def _ms(seconds: float) -> float:
     return round(seconds * 1000, 1)
 
@@ -184,6 +189,7 @@ class CountLlmCalls(ChatMiddleware):
             agent=self._agent,
             status="ok" if error is None else "error",
             error=error,
+            offered_tools=_offered_tools(context),
             requested_tools=_requested_tools(result) if result is not None else None,
             latency_ms=_ms(latency_s),
             usage={k: v for k, v in dict(usage).items() if v is not None} if usage else None,
@@ -217,9 +223,16 @@ def build_agent(
 
 
 def final_text(response: AgentResponse) -> str:
-    """Text of the last assistant message that has text (A2.4)."""
+    """Text of the last assistant message that has text, within the run's last model response (A2.4).
+
+    The last response is the trailing run of assistant messages: an earlier response is followed
+    by the `tool` message with its call results. A last response that only requested a tool
+    (answer-only mode, SPEC §3.6) gives "", never the text written next to an earlier call.
+    """
     for message in reversed(response.messages):
-        if message.role == "assistant" and message.text.strip():
+        if message.role != "assistant":
+            break
+        if message.text.strip():
             return message.text
     return ""
 
@@ -490,21 +503,25 @@ async def run_worker[T](
     output_format: str,
     state: InvestigationState,
     replies: list[dict[str, Any]],
+    tools: list[FunctionTool],
 ) -> WorkerOutcome[T]:
     """Run a worker on one task (SPEC A4): validate its final reply, recovering a missing outer `}`
     once; if the reply is still invalid, send one correction message and do the same with the
     answer. No other model request is made.
 
+    The task runs with `tools`; the framework copies them into a new live list for this run, which
+    the data tools empty in answer-only mode (SPEC §3.6). The correction runs without tools, so no
+    tool call can be executed in it (docs/verified_facts.md A4.13).
     Each final reply is appended to `replies` so that an invalid reply can be inspected.
     """
-    response = await worker.run(task)
+    response = await worker.run(task, tools=tools)
     first = final_text(response)
     replies.append(_reply_record(response, first))
     result, errors, recovery = check_reply(first, parse, state, replies[-1])
     if result is not None:
         return WorkerOutcome(result, recovery=_recovery_record(worker, "first", recovery))
     retry = [Message("user", [task]), Message("assistant", [first]), Message("user", [_correction(errors, state, output_format)])]
-    response = await worker.run(retry)
+    response = await worker.run(retry)  # answer-only: no tools offered or executed
     second = final_text(response)
     replies.append(_reply_record(response, second))
     result, second_errors, recovery = check_reply(second, parse, state, replies[-1])
@@ -663,6 +680,7 @@ class LeadTools:
         trace: Trace,
         analyst: Agent,
         critic: Agent,
+        worker_tools: dict[str, list[FunctionTool]],
     ) -> None:
         self._settings = settings
         self._state = state
@@ -670,6 +688,7 @@ class LeadTools:
         self._trace = trace
         self._analyst = analyst
         self._critic = critic
+        self._worker_tools = worker_tools  # data tools per worker, given to each worker run
         self.report: dict[str, Any] | None = None  # the accepted report
 
     def _stopping(self) -> dict[str, Any]:
@@ -685,7 +704,8 @@ class LeadTools:
         stops the run (None)."""
         replies: list[dict[str, Any]] = []
         try:
-            outcome = await run_worker(worker, task, parse, output_format, self._state, replies)
+            outcome = await run_worker(worker, task, parse, output_format, self._state, replies,
+                                       self._worker_tools[agent])
         except Exception as error:
             record_stop(self._state, self._trace, agent, error)
             return None

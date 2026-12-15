@@ -614,3 +614,94 @@ The original `20261214T204659Z` is unchanged. Its S7-r1 keeps the recorded `mode
 - [test_analyze.py](tests/test_analyze.py): scoring and the evaluation record.
 
 They use synthetic data only.
+
+### Answer-only mode for workers at their cap (stage 9, phase 2)
+
+A worker (the Analyst or the Critic) that reached its per-worker cap used to keep its four data tools until it answered. The wrapper refused every further call with `LIMIT_REACHED` without calling MCP, but each refusal went back to the model and cost one more model request. Now the call that reaches the cap also removes the worker's tools for the rest of that worker run, so the next request can only be answered with text. Prompts, skills, model, budgets, evaluation protocol and thresholds are unchanged. It was built and checked offline, then probed on Lehmus with 6 real requests on synthetic data (`docs/verified_facts.md` B.5). No smoke test, dry run or evaluation was run.
+
+**Terms.**
+
+| Term | Meaning | Example |
+| --- | --- | --- |
+| Per-worker cap | `ANALYST_MAX_TOOL_CALLS` counts the Analyst's data tool calls in one delegation; `CRITIC_MAX_QUERIES` counts the Critic's `run_query` calls in one review. Reaching it does not stop the run. | With `.env.example`, the 11th Analyst call of a delegation, or the 4th Critic `run_query` of a review, gets `LIMIT_REACHED`. |
+| Worker run | One `worker.run(...)` call: the first answer of a delegation or a review, or its correction turn (SPEC A4). | A delegation with a correction has two worker runs. |
+| Live tool list | The list of tools the framework builds for one worker run and gives every tool as `ctx.tools` (`docs/verified_facts.md` A2.8, A4.11). Emptying it removes the tools from the later requests of that run only. | The first request of a run offers `list_tables`, `get_table_schema`, `get_table_sample`, `run_query`. |
+| Answer-only mode | The rest of a worker run after its cap, and every correction turn: no tool is offered and none is executed. | The Analyst's request after `LIMIT_REACHED` has `tools: []`. |
+
+**Why: what workers did after the cap.** A read-only scan of the 143 traces in `runs/` and `eval/results/` counted, per delegation or review, what happened after its first `LIMIT_REACHED`:
+
+| Worker | Units | Reached the cap | Model requests after the first `LIMIT_REACHED` | Refused tool calls after it | Other tool calls after it |
+| --- | --- | --- | --- | --- | --- |
+| Analyst | 155 delegations | 88 | 256 (1 request in 37 delegations, at most 26 in one) | 180 `LIMIT_REACHED` (171 `run_query`, 7 `get_table_sample`, 2 `list_tables`) | 2 repeats served from stored evidence |
+| Critic | 88 reviews | 53 | 106 (1 request in 24 reviews, at most 6 in one) | 41 `LIMIT_REACHED`, all `run_query` | 4 counted `get_table_sample` calls, 14 repeats served from stored evidence |
+
+Every capped unit made at least one request after its cap. If each had made exactly one, the Analyst would have made 256 − 88 = 168 fewer requests and the Critic 106 − 53 = 53 fewer. This is an upper bound from history, not a prediction: a worker that still requests a tool in answer-only mode gets a correction request, and the model may act differently without tools.
+
+**How it works** (one worker run, [mcp_tools.py](investigator/mcp_tools.py), [run_worker](investigator/agents.py)):
+
+1. `run_worker` starts the worker with `worker.run(task, tools=...)`. The workers are built without tools ([orchestrator.py](investigator/orchestrator.py)); the four data tools are passed per run, so the framework builds a new live list each time.
+2. Each data tool receives its invocation context and passes `ctx.tools` to the wrapper. The framework fills this parameter itself; the tool schemas the model sees are byte-for-byte the same as before.
+3. The call that the per-worker cap refuses returns `LIMIT_REACHED` as before. In the same step the wrapper empties the live list and writes an `answer_only` trace event.
+4. Calls that the model requested after it in the same response still reach the wrapper, one by one. The wrapper refuses them with `ANSWER_ONLY` without MCP; they are not counted and do not use stored evidence.
+5. The next model request has `tools: []` and no `tool_choice`. A text reply is validated as before (SPEC A4, including the outer-`}` recovery). If the model requests a tool anyway, the framework does not run it and the run ends with that response; its text is empty, so it is invalid. The reply is read from that last response only ([final_text](investigator/agents.py)). Text the model wrote next to an earlier tool call, even a valid JSON answer, is not the reply.
+6. An invalid reply gets one correction turn, which now always runs without tools (`worker.run(retry)`). A second invalid reply ends the run with `invalid_output` (failure isolation above). So after the cap a worker makes at most one more request plus one correction request; no retry is added.
+
+The next delegation or review starts with all four tools again. The Lead, the budgets, the stored-evidence cache, recovery from transient model errors and the failure isolation above are unchanged.
+
+**Why not `tool_choice="none"` alone.** While tools are offered, the framework executes any function call the model returns, whatever `tool_choice` says (probe 22, `docs/verified_facts.md` A4.12). Removing the tools works at two levels: the request offers none, and the framework's tool loop has nothing to execute, so it ends (A4.11, A4.13). The framework's own fallback, a last request with `tool_choice="none"` (A4.5), applies only to its own loop limits such as `max_iterations`, not to our caps.
+
+**Trace example.** Offline scenario from [test_answer_only.py](tests/test_answer_only.py) with `CRITIC_MAX_QUERIES=1`: the Critic's first response requests five tools. The Critic's events, with timestamps, usage and some fields left out:
+
+```json
+{"agent": "critic", "event": "llm_call", "status": "ok", "offered_tools": ["list_tables", "get_table_schema", "get_table_sample", "run_query"], "requested_tools": ["list_tables", "run_query", "run_query", "get_table_sample", "run_query"]}
+{"agent": "critic", "event": "tool_call", "tool": "list_tables", "status": "ok", "evidence_id": "E2"}
+{"agent": "critic", "event": "tool_call", "tool": "run_query", "status": "ok", "evidence_id": "E3"}
+{"agent": "critic", "event": "tool_call", "tool": "run_query", "status": "LIMIT_REACHED", "evidence_id": null, "latency_ms": null}
+{"agent": "critic", "event": "answer_only", "tool": "run_query", "limit": "critic_max_queries", "removed_tools": ["list_tables", "get_table_schema", "get_table_sample", "run_query"], "counters": {"rounds": 1, "llm_calls": 5, "tool_calls": 3}}
+{"agent": "critic", "event": "tool_call", "tool": "get_table_sample", "status": "ANSWER_ONLY", "evidence_id": null, "latency_ms": null, "reused": false}
+{"agent": "critic", "event": "tool_call", "tool": "run_query", "status": "ANSWER_ONLY", "evidence_id": null, "latency_ms": null, "reused": false}
+{"agent": "critic", "event": "llm_call", "status": "ok", "offered_tools": [], "requested_tools": []}
+```
+
+The last `run_query` repeats the Analyst's query E1; in answer-only mode it is refused, not served from stored evidence. To check answer-only mode in a trace (SPEC §3.7):
+- after an `answer_only` event, every `llm_call` of that worker until its `delegate` or `review` ends has `offered_tools: []`;
+- no `tool_call` of that worker after it has `status=ok`;
+- a tool requested but not executed shows only in `requested_tools` of an `llm_call` with `offered_tools: []`.
+
+**Effect on the metrics.** The analyzer is unchanged.
+- `Tool calls blocked by the wrapper (cap or budget, not sent)` → calls the wrapper answered without MCP and without stored evidence → `tool_call` events with `latency_ms=null`, minus the served repeats → a count, no denominator → in the example run: 6 `tool_call` events − 3 sent − 0 served = 3 blocked (1 `LIMIT_REACHED`, 2 `ANSWER_ONLY`). `ANSWER_ONLY` calls are counted here and appear as `tool_call ANSWER_ONLY` among a run's error labels.
+- A tool requested in answer-only mode and not executed has no `tool_call` event, so it is in no tool-call count. Blocked counts of earlier evaluations included every refused call after the cap, so they are not directly comparable.
+- LLM-call counts of capped runs should fall; by how much is unknown until a real run.
+
+**Trade-off for the Critic.** Its cap counts `run_query` only, but answer-only mode removes the discovery tools too. Keeping them would leave the tool loop open: the model could go on calling them, each call costing a model request and, unless served from stored evidence, one of the run's `MAX_TOOL_CALLS`. In the scan above, the capped reviews made only 4 counted `get_table_sample` calls and 14 served repeats after their first `LIMIT_REACHED`, against 41 refused `run_query` calls. The cost: after its cap the Critic can no longer read a schema or a sample to check a claim and must judge with the evidence it has.
+
+**What is verified, offline and on Lehmus.** The Lehmus rows come from a probe of 6 real requests with synthetic data (`docs/verified_facts.md` B.5); the model rows are single samples, not rates.
+
+| Behaviour | Status |
+| --- | --- |
+| After the cap the next request has `tools: []` and no `tool_choice`; a correction request has neither key | verified offline (probes 18, 21; tests) |
+| A tool call returned in answer-only mode or in a correction is not executed and causes no MCP call | verified offline (probes 18, 21; tests) |
+| Later calls of the same response are refused with `ANSWER_ONLY` without MCP | verified offline (tests) |
+| Each delegation and review starts with all four tools | verified offline (probe 20; tests) |
+| Lehmus accepts a request with `tools: []` whose input holds earlier `function_call` and `function_call_output` items | verified on Lehmus: HTTP 200 for `tools: []` after tool use, and for a correction without `tools` after an empty reply (B11). A later rejection with HTTP 501, or a 4xx other than 408 and 429, would not be recovered (SPEC §3.6): the run would end with `model_error` and the runner would stop the evaluation |
+| `Qwen3.8-27B` answers with JSON when no tools are offered after it used tools | one Analyst answer in answer-only mode and one Critic correction: valid JSON (B12). The Critic's answer in answer-only mode after its own tool calls: **not verified** (B13) |
+| `Qwen3.8-27B` writes no tool-call markup as text when no tools are offered | none in those two samples (B12). If it occurs, such text fails validation and gets one correction (the recovery accepts only the closing tags after the object) |
+
+**Limits and risks.**
+- The live list belongs to the framework's progressive-tool feature, whose `add_tools`/`remove_tools` are marked experimental in 1.27.0. The wrapper empties the list directly. An upgrade can change this; the offline tests check it.
+- The `LIMIT_REACHED` message is unchanged ("no more calls of this kind. Answer with the evidence you have."). For the Critic, no tool of any kind is available after it.
+- A correction turn never has tools now, even without a cap: a worker that answered in prose before it finished its queries cannot query in its correction.
+- After the cap a worker gets no more repeats served from stored evidence (2 Analyst and 14 Critic such calls in the scan).
+- No pass rate, LLM-call count or run time has been measured with this change.
+
+**Tests.** `.venv/bin/python -m pytest -m "not integration" -q` gives `138 passed, 11 deselected`. [test_answer_only.py](tests/test_answer_only.py) adds 8 offline tests that run the real orchestrator and framework tool loop against scripted model replies:
+- the cap removes the tools, and the next request has `tools: []`;
+- a model that ignores answer-only mode and requests a tool gets a correction without tools;
+- when the last response only requests a tool, a valid answer written next to a call in an earlier response is not taken as the reply;
+- tool requests in both answer-only mode and the correction end with `invalid_output`;
+- several calls in one response: the calls after the cap are refused with `ANSWER_ONLY`, without MCP;
+- each delegation and review starts with the tools again;
+- a correction without a cap also offers no tools;
+- an answer-only reply still gets the outer-`}` recovery.
+
+The failure-isolation tests above pass unchanged. [fake_llm.py](tests/fake_llm.py) gained `calls(...)` for one response with several tool calls.

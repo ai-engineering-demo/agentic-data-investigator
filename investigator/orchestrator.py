@@ -134,9 +134,12 @@ async def _run_lead(
     lead_tools: LeadTools | None = None
     try:
         async with open_tools(settings, state, budget, trace) as tools:
-            analyst = build_agent("analyst", make_client("analyst"), tools.tools_for("analyst"), state, budget, trace)
-            critic = build_agent("critic", make_client("critic"), tools.tools_for("critic"), state, budget, trace)
-            lead_tools = LeadTools(settings, state, budget, trace, analyst, critic)
+            # Worker data tools are given per run, not to the agent, so a correction turn can run
+            # without them (SPEC §3.6, answer-only mode).
+            analyst = build_agent("analyst", make_client("analyst"), [], state, budget, trace)
+            critic = build_agent("critic", make_client("critic"), [], state, budget, trace)
+            worker_tools = {agent: tools.tools_for(agent) for agent in ("analyst", "critic")}
+            lead_tools = LeadTools(settings, state, budget, trace, analyst, critic, worker_tools)
             lead = build_agent("lead", make_client("lead"), lead_tools.tools(), state, budget, trace)
             try:
                 # Hard limit for the whole run: budget checks alone cannot interrupt a running call (A4.4).

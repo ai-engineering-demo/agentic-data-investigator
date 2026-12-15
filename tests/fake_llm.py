@@ -6,7 +6,8 @@ tool loop, middleware and response parsing run unchanged; only the model replies
 one step per model request, per agent. Outputs of this fake are never reported as system
 results (SPEC §0.2 rule 4).
 
-Example: `FakeLlm({"lead": [call("submit_report", report_json="{...}")]})`.
+Example: `FakeLlm({"lead": [call("submit_report", report_json="{...}")]})`. One response that
+requests several tools: `calls(call("run_query", ...), call("list_tables"))`.
 
 Failures for the recovery path (SPEC §3.6): `failures={"analyst": [None, 503]}` gives the
 outcome of each request of that agent in order (`None` = the scripted reply, an int = that HTTP
@@ -32,12 +33,17 @@ def call(name: str, **arguments: Any) -> Step:
     return {"type": "function_call", "name": name, "arguments": json.dumps(arguments)}
 
 
+def calls(*steps: Step) -> Step:
+    """The model requests several tools in one response, in this order."""
+    return {"type": "batch", "items": list(steps)}
+
+
 def say(content: str | dict[str, Any]) -> Step:
     """The model answers with text; a dict is sent as its JSON text."""
     return {"type": "message", "text": content if isinstance(content, str) else json.dumps(content)}
 
 
-def _output_item(step: Step, number: int) -> dict[str, Any]:
+def _output_item(step: Step, number: int | str) -> dict[str, Any]:
     if step["type"] == "function_call":
         return {"type": "function_call", "id": f"fc_{number}", "call_id": f"call_{number}", "name": step["name"],
                 "arguments": step["arguments"], "status": "completed"}
@@ -48,7 +54,9 @@ def _output_item(step: Step, number: int) -> dict[str, Any]:
 def _response(step: Step, number: int) -> dict[str, Any]:
     return {
         "id": f"resp_{number}", "object": "response", "created_at": 0, "model": "fake", "status": "completed",
-        "output": [_output_item(step, number)], "parallel_tool_calls": False, "tool_choice": "auto", "tools": [],
+        "output": ([_output_item(item, f"{number}_{index}") for index, item in enumerate(step["items"])]
+                   if step["type"] == "batch" else [_output_item(step, number)]),
+        "parallel_tool_calls": False, "tool_choice": "auto", "tools": [],
         "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15,
                   "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}},
     }
