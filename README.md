@@ -1079,7 +1079,7 @@ The LLM limit, not the tool limit, ended both partial investigations.
 
 **Human checks** (`eval/results/20261216T133303Z/human_checks.json`, author's decisions): S1 primary contributor and no causal overclaim pass; the scoring rule accepts a `partial` report. S1 secondary contributor (recorded only) fails: lower Sports volume is not named. S7 both checks pass. The analyzer then gives 8/8 passed. For the final report, task success (rubric pass) and completion (`complete` status) will be reported separately: S1 answered the question but did not finish the review loop.
 
-### Full evaluation at 57ac643 · 20261216T140611Z
+### Full evaluation at 4b14b11 · 20261216T140611Z
 
 `.venv/bin/python -u -m eval.run_eval --runs 3 --pause-s 10`, then `.venv/bin/python -m eval.analyze eval/results/20261216T140611Z` after the author's human checks (`human_checks.json`).
 
@@ -1099,3 +1099,14 @@ The LLM limit, not the tool limit, ended both partial investigations.
 | S7-r3 | partial | 25 | revise | Volume −571.73 (about 88% of gross), mix −78.27. The Critic returned `revise` although its own recomputation confirmed the values. |
 
 **Limitations recorded for the report.** Two volume/mix methods still appear (per-product prices give mix 0; the skill's earlier average price gives a mix term). Critic verdicts can be unfounded: S7-r3 here, and a wrong `reject` in run `20261216T124024Z-S1-S7-x3-reserve-year` S1-r3. Since gate 4 also applies to `revise`, an unfounded `revise` can turn a correct answer into a `partial` report. Budgets stay at 40 LLM and 30 tool calls, and the Lead cannot ask the user for more calls (single-shot CLI, `docs/assignment.md` §3.4).
+
+### Full evaluation at 9ed67bd · 20261216T203412Z
+
+The [Lead prompt](prompts/lead.md#L26) now uses “Factor X” in place of the lower-volume example. The rebuilt platform at `61c2513` describes `sale_id` as “Identifier of the order line”. The previous run used “Unique identifier of the order line”. Both inputs changed, so the score difference cannot be attributed to either change alone. The duplicate, price and category guidance remains in the [revenue skill](skills/revenue-investigation/SKILL.md).
+
+**Review method.** At the author's request, an AI reviewer drafted the 15 qualitative decisions in `human_checks.json` for six S1/S7 reports. The author then reviewed them, as [SPEC §6](SPEC.md#L417) requires. The scores below are confirmed by the author. To recompute the scores from saved reports without contacting the model, run `.venv/bin/python -m eval.analyze eval/results/20261216T203412Z`.
+
+- **Task success** counts runs meeting the rubric. S1 passed 2/3, S7 passed 3/3 and the six other cases each passed 3/3. Across all finished runs, (2 + 3 + 6 × 3) / 24 = 23/24 (95.83%). All eight cases met their thresholds. The only failure was S1-r3. Both Analyst replies lacked the final JSON brace and ended in `</invoke>` (trace line 86). The fallback figures do not override `invalid_output`.
+- **Completion** counts investigations ending in `complete` among S1 and S7 runs. The new evaluation had (2 + 3) / 6 = 5/6 compared with 4/6 previously. Only S1-r1 named lower Sports volume as a secondary contributor. This check is informational.
+- **Reflection.** In the previous S1-r3 trace, lines 73–75 show a new delegation after `revise`. In the new S7-r1 trace, lines 49–71 show the Lead correcting P09 from −110 to −111 EUR, requesting review again and receiving `accept`. No new delegation followed that verdict.
+- **Scoring limits.** S7-r3 names lower volume correctly. Its report (lines 17–23) assigns the entire −650 EUR gross change to volume. Its stated method gives (36 − 55) × 1655 / 55 = −571.73 EUR for volume and −78.27 EUR for mix. The [monthly scoring rule](eval/analyze.py#L125) chooses the closest absolute value across findings without checking month labels. It does not score this split. The last recorded sale on November 29 alone cannot establish missing data on November 30.

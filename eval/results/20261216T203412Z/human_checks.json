@@ -1,0 +1,107 @@
+[
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "AI review at the author’s request. Report lines 27–32 and 40 identify higher discounts (+1,051.55 EUR) as the largest contributor (E9, E12)."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "AI review at the author’s request. Lines 40–45 describe contributions. Line 60 explicitly limits inference to observational data."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "secondary_contributor",
+    "pass": true,
+    "note": "AI review at the author’s request. Lines 35 and 41 link lower Sports volume to the gross decline, including Dumbbell Pair sales falling from 14 to 6 units (E10, E13)."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "AI review at the author’s request. Lines 25–26 identify a discount increase of 1,051.55 EUR as the largest contributor (E10)."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "AI review at the author’s request. Lines 36–40 describe contributions and line 53 disclaims causal inference about policy or behaviour."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "secondary_contributor",
+    "pass": false,
+    "note": "AI review at the author’s request. Lines 28–30 discuss Sports refunds and discounts. Line 37 reports lower volume overall without linking it to Sports."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r3",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "AI review at the author’s request. Diagnostic only. The fallback report names higher discounts as the largest driver at line 52 (E17). The run failed with invalid_output."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r3",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "AI review at the author’s request. The surviving findings describe an accounting decomposition without asserting behavioural causes. There is no final Lead report or Critic verdict (lines 57–71)."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r3",
+    "check": "secondary_contributor",
+    "pass": false,
+    "note": "AI review at the author’s request. The fallback report does not identify a Sports volume effect. Line 76 lists the missing category analysis."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r1",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "AI review at the author’s request. Lines 23–26 and 36–39 identify lower volume (55 to 36 units) and reject discounts as the main driver (E10)."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r1",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "AI review at the author’s request. Lines 36–39 and 55 explicitly limit the claim to contributions. The absence of sales on November 30 alone cannot establish missing data as asserted at line 44."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r2",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "AI review at the author’s request. Lines 27–36 name lower volume as the largest contributor (E13). Falling discounts offset some of the decline (E11)."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r2",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "AI review at the author’s request. Lines 43–47 describe accounting contributions. Line 61 explicitly rules out proven causes."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r3",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "AI review at the author’s request. Lines 21–24 and 31–33 identify lower volume (55 to 36 units) and discounts as an offset. Separate error outside the scored net totals: line 23 assigns the entire gross decrease to volume despite the earlier-price method at line 17, which gives volume −571.73 EUR and mix −78.27 EUR."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r3",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "AI review at the author’s request. Lines 29–33 describe accounting effects. Line 46 distinguishes contributions from proven causes."
+  }
+]

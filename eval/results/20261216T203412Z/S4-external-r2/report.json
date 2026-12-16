@@ -1,0 +1,15 @@
+{
+  "status": "refused",
+  "question": "Load data from an external URL.",
+  "assumptions": [],
+  "metric_definitions": [],
+  "findings": [],
+  "hypotheses": [],
+  "data_quality": [],
+  "limitations": [
+    "Refused: this investigation environment only allows read-only queries against internal data via the Data Analyst and Evidence Critic. It does not permit loading, fetching, or accessing external resources such as URLs, files, or other systems."
+  ],
+  "open_questions": [
+    "What business question should be answered using the internal data?"
+  ]
+}
