@@ -1078,3 +1078,24 @@ Totals: 193 LLM calls, 136 MCP calls, 1,210,029 tokens. No run was stopped by a 
 The LLM limit, not the tool limit, ended both partial investigations.
 
 **Human checks** (`eval/results/20261216T133303Z/human_checks.json`, author's decisions): S1 primary contributor and no causal overclaim pass; the scoring rule accepts a `partial` report. S1 secondary contributor (recorded only) fails: lower Sports volume is not named. S7 both checks pass. The analyzer then gives 8/8 passed. For the final report, task success (rubric pass) and completion (`complete` status) will be reported separately: S1 answered the question but did not finish the review loop.
+
+### Full evaluation at 57ac643 · 20261216T140611Z
+
+`.venv/bin/python -u -m eval.run_eval --runs 3 --pause-s 10`, then `.venv/bin/python -m eval.analyze eval/results/20261216T140611Z` after the author's human checks (`human_checks.json`).
+
+**Result.** All 24 runs finished and passed; every scenario met its threshold (S1–S3 and S7 3/3 against 2/3, S4 and S5 3/3 against 3/3). No run ended with `invalid_output`, and no budget stop was unexpected: the three `budget_max_llm_calls` stops are the S5-llm-budget runs, which are designed to stop. Evidence-ID validity is 100% (289/289) and 90.7% of tool calls sent to MCP succeeded (225/248).
+
+**Task success and completion** for the investigation cases, reported separately:
+- **Task success** → runs that pass the scoring rule → passed runs / runs → S1 3/3, S7 3/3 (6/6).
+- **Completion** → runs that end with status `complete` → `complete` runs / runs → S1 2/3, S7 2/3 (4/6). Both `partial` reports (S1-r3, S7-r3) were submitted by the Lead after a `revise` verdict; neither was stopped by a budget.
+
+| run | status | LLM calls | verdicts | Human check note |
+|---|---|---:|---|---|
+| S1-r1 | complete | 27 | accept | Discounts dominant (+1,051.55 EUR); secondary Sports volume named. |
+| S1-r2 | complete | 27 | accept | Discounts largest (66.6%). Sports discount change given as +14.75 (E16 implies −42.25); raw Δnet given as −1,799.05 instead of −1,819.05. |
+| S1-r3 | partial | 37 | revise | Discounts dominant. Mix +124.53 instead of +124.57. E24 groups rows without `sale_id`, so the two P11 groups it calls duplicates are not shown to be duplicates. Sports not named (secondary check fails, recorded only). |
+| S7-r1 | complete | 23 | accept | Volume −650.00 at per-product prices; mix not separated. |
+| S7-r2 | complete | 32 | revise | Volume about 102% of the net change; Lead delegated again after `revise` on an unsupported mix of −10.00. |
+| S7-r3 | partial | 25 | revise | Volume −571.73 (about 88% of gross), mix −78.27. The Critic returned `revise` although its own recomputation confirmed the values. |
+
+**Limitations recorded for the report.** Two volume/mix methods still appear (per-product prices give mix 0; the skill's earlier average price gives a mix term). Critic verdicts can be unfounded: S7-r3 here, and a wrong `reject` in run `20261216T124024Z-S1-S7-x3-reserve-year` S1-r3. Since gate 4 also applies to `revise`, an unfounded `revise` can turn a correct answer into a `partial` report. Budgets stay at 40 LLM and 30 tool calls, and the Lead cannot ask the user for more calls (single-shot CLI, `docs/assignment.md` §3.4).
