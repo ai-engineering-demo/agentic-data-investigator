@@ -50,7 +50,7 @@ BUDGET_EXCEEDED = "BUDGET_EXCEEDED"
 PLATFORM_ERROR = "PLATFORM_UNAVAILABLE"
 CANCELLED = "CANCELLED"  # trace status only: the call was interrupted and the run is stopping
 
-PER_WORKER_LIMITS = frozenset({"analyst_max_tool_calls", "critic_max_queries"})
+PER_WORKER_LIMITS = frozenset({"analyst_max_tool_calls", "critic_max_queries", "critic_reserve"})
 MAX_CONSECUTIVE_REUSES = 3
 MAX_ERROR_CHARS = 300
 
@@ -273,11 +273,11 @@ class McpTools:
     ) -> dict[str, Any]:
         """Structured error for a limit; a run budget also records the stop reason."""
         if limit_name in PER_WORKER_LIMITS:
-            limit = getattr(self._settings, limit_name)
-            response = _error(
-                LIMIT_REACHED,
-                f"{limit_name}={limit} reached; no more calls of this kind. Answer with the evidence you have.",
-            )
+            if limit_name == "critic_reserve":
+                reason = "The remaining data calls are reserved for the first Critic review."
+            else:
+                reason = f"{limit_name}={getattr(self._settings, limit_name)} reached; no more calls of this kind."
+            response = _error(LIMIT_REACHED, f"{reason} Answer with the evidence you have.")
             return self._traced(agent, tool_name, logged_args, response, latency_ms)
         stop_reason = f"budget_{limit_name}"
         self._stop(stop_reason)

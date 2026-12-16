@@ -25,3 +25,5 @@ outputs/run_*/
 # Generated outputs (SPEC 0.1 rule 4): only the approved final evaluation run is committed
 runs/
 eval/results/
+
+*handoff.md

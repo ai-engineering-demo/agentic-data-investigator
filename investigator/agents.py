@@ -442,13 +442,10 @@ def parse_verdict(text: str, state: InvestigationState, recovered: bool = False)
     return Verdict(data["verdict"], issues, data["checked_evidence_ids"]), []
 
 
-def _correction(errors: list[str], state: InvestigationState, output_format: str) -> str:
-    ids = ", ".join(f"{e.id} ({e.tool})" for e in state.evidence.values()) or "none"
+def _correction(errors: list[str], output_format: str) -> str:
     return (
         f"Your final message was not valid: {'; '.join(errors)}. "
-        "Do not call tools. Reply again with only this JSON object, every key included, no other text: "
-        f"{output_format} "
-        f"Evidence IDs that exist so far: {ids}."
+        f"Do not call tools. Reply again with only this JSON object, every key included, no other text: {output_format}"
     )
 
 
@@ -520,7 +517,12 @@ async def run_worker[T](
     result, errors, recovery = check_reply(first, parse, state, replies[-1])
     if result is not None:
         return WorkerOutcome(result, recovery=_recovery_record(worker, "first", recovery))
-    retry = [Message("user", [task]), Message("assistant", [first]), Message("user", [_correction(errors, state, output_format)])]
+    # Keep completed tool exchanges. Replay the final reply as text only, without any unexecuted call.
+    history = list(response.messages)
+    while history and history[-1].role == "assistant":
+        history.pop()
+    retry = [Message("user", [task]), *history, Message("assistant", [first]),
+             Message("user", [_correction(errors, output_format)])]
     response = await worker.run(retry)  # answer-only: no tools offered or executed
     second = final_text(response)
     replies.append(_reply_record(response, second))

@@ -177,7 +177,7 @@ S7 passed 1 of 3 runs, below the approved 2/3. S7-r2 stopped `partial` on the to
 
 **Why `MAX_TOOL_CALLS` stays at 30.** When the tool budget stopped S7-r2, it had used 36 of `MAX_LLM_CALLS=40`, so a higher tool budget would likely move the stop to the LLM budget. Raising both would raise the cost of every run and weaken the bounded-autonomy evidence. The budgets were already raised once, in stage 6. Repeated calls spend budget without adding information, so removing that waste comes before allowing more calls.
 
-**Tuning plan.** Stage 9 allows at most three prompt iterations (SPEC §7), each with one change, checked by a dry run before any full run. `MAX_TOOL_CALLS=30`, `MAX_LLM_CALLS=40` and the SPEC §6 thresholds stay unchanged.
+**Original tuning plan.** Stage 9 originally allowed three prompt changes, one per iteration. Round 5 below records the extension. `MAX_TOOL_CALLS=30`, `MAX_LLM_CALLS=40` and the SPEC §6 thresholds stay unchanged.
 
 | Round | Change | Type | Targets | Status |
 | --- | --- | --- | --- | --- |
@@ -385,16 +385,16 @@ Three runs per case cannot separate the effect of rounds 1–3 and the harness c
 
 **Why the tuning reopened.** Round 3 was planned as the last round. The fifth full evaluation then passed all 24 runs, but only 1 of its 3 S1 runs was `complete`. A run is `complete` when the Lead submits a report that passes the gates (stop reason `submitted`). It is `partial` when the harness stops it on a budget or timeout and writes the report from the evidence in state. The S1 pass rule does not require `complete`, so S1 passed 3/3 although two of its runs ended before a review was finished. Round 4 aims at S1 `complete` in at least 2 of 3 runs, ideally 3 of 3, with the budgets unchanged.
 
-**Rounds and prompt changes.** SPEC §7 allows at most three prompt iterations in stage 9, one change each. The tuning plan numbered every change as a round, including the harness change of round 2, and therefore called round 3 the last.
+**Rounds and prompt changes through round 4.** The original SPEC §7 allowed three prompt changes. Round 2 changed only the harness, so round 4 was the third prompt change.
 
-| Round | Change | Type | Prompt change (SPEC §7, at most 3) |
+| Round | Change | Type | Prompt change under the original SPEC §7 |
 | --- | --- | --- | --- |
 | 1 | Contribution wording for hypotheses in [lead.md](prompts/lead.md) | Prompt | 1 |
 | 2 | Repeated calls served from stored evidence in [`McpTools.call`](investigator/mcp_tools.py) | Harness | — |
 | 3 | Dedup rule in [lead.md](prompts/lead.md) | Prompt | 2 |
 | 4 | Budget plan in the Lead's first message, built by [`lead_input`](investigator/agents.py) | Prompt text built by the harness | 3 |
 
-The default for a missing `limitations` and the in-run recovery are harness fixes outside the rounds. After round 4, SPEC §7 allows no further prompt change.
+The default for a missing `limitations` and the in-run recovery were harness fixes outside the rounds. Round 4 used the last prompt change under the original plan.
 
 **What the S1 traces show.** In all 12 analytic runs of the fifth full evaluation, the first delegation used all 10 Analyst calls (`ANALYST_MAX_TOOL_CALLS`). With `MAX_TOOL_CALLS=30` and at most 3 Critic queries per review (`CRITIC_MAX_QUERIES`), two full delegations and a review fit: 10 + 10 + 3 = 23. A third full delegation leaves 30 − 30 = 0 calls for the review. The Lead's first message gave 4 delegations, 3 queries per review and 40 model requests. It named neither the 30-call tool budget nor the 10-call allowance per delegation. In `20261215T123126Z`:
 - S1-r1 asked for two delegations in its first response (trace line 5) and for a third at line 57. The first review started at 25 counted tool calls and returned `revise` at 28. The second review stopped at the 30th tool call and the 40th LLM call (line 97).
@@ -522,7 +522,7 @@ Four of the six full evaluations of stage 9 aborted. Two of them (`20261215T1048
 
 1. The worker's final reply is parsed and validated as before.
 2. If it is invalid, [recover_outer_brace](investigator/agents.py) tries once to add the missing `}`, and the result is validated again.
-3. If the reply is still invalid, one correction message is sent. Its content is unchanged and names the errors of the reply as written.
+3. If the reply is still invalid, one correction message names the validation errors. The context supplied with this message changed after the targeted S1 and S7 run below.
 4. The correction reply goes through steps 1 and 2.
 5. If it is still invalid, the run stops with `invalid_output`.
 
@@ -864,3 +864,145 @@ Every capped worker made at most one request after its cap plus at most one corr
 - **Repeated evidence.** In 145 traces from `runs/` and `eval/results/` before this dry run, the longest sequence of consecutive cache hits for the same ID in a single delegation or review was two. S1 then repeated `E14` 24 times. [McpTools.call](investigator/mcp_tools.py) now returns the third consecutive reuse and switches that worker to answer-only mode (`limit: consecutive_reuses`). Changing the purpose alone still identifies the same query. Changing the tool arguments or starting a new task resets the count. Alternating IDs can still consume the shared model budget.
 - **Lead reports.** [parse_report](investigator/report.py) supplies `open_questions: []` when the Lead omits that field. The accepted submission records `defaulted_fields: ["open_questions"]` in the trace. The Lead must still choose the status and supply the other fields. A malformed submission still needs correction. The actual S4 submissions were not saved, so their outcome with this change is unknown.
 - **Offline verification.** `.venv/bin/python -m pytest -m "not integration" -q --tb=short -x` returned `151 passed, 11 deselected`. Four new tests cover [both workers and resets](tests/test_answer_only.py), [a corrected refusal](tests/test_orchestrator.py) and [schema and review checks](tests/test_report.py). Prompts, model, budgets and scoring rules are unchanged. The earlier live results above predate these changes.
+
+### Phase 4 verification after the two fixes (commit `ee8ac46`)
+
+Code, prompts, skills, model (`Qwen3.8-27B`), budgets, scenarios, ground truth and scoring rules were kept unchanged. Two smoke runs (S1 and S4-external, one each, not part of the evaluation) ran first. Neither showed a harness fault, so the dry run followed (`.venv/bin/python -m eval.run_eval --runs 1`, results `20261215T215844Z`). No case was rerun, no `human_checks.json` was written, and no full evaluation was started.
+
+#### Smoke tests
+
+| Run | Status, stop reason | LLM calls (Lead / Analyst / Critic) | Tools; served; blocked | Delegations; verdicts | Time | Key number vs truth |
+| --- | --- | --- | --- | --- | --- | --- |
+| `runs/20261215T214613Z-S1-smoke-p4fix` | `partial`, `budget_max_tool_calls` | 33 | 30 (27 ok); 6; 3 | 3; review stopped on budget | 273.2 s | October net 9,644.40 and November 8,065.35, both 0.00% |
+| `runs/20261215T215523Z-S4-external-smoke-p4fix` | `refused`, `refused` | 1 | 0; 0; 0 | 0; none | 3.9 s | n/a |
+
+In both runs `evidence.json` matches the successful MCP calls in `trace.jsonl` (27 and 0 records) and no file contains the first 8 characters of the API key. S1 triggered `answer_only` twice (`analyst_max_tool_calls`), accepted one Analyst correction, and had no `SELECT 1` loop. S4-external submitted a valid refusal on its first turn with `defaulted_fields: []`.
+
+#### Dry run `20261215T215844Z`
+
+All 8 cases were attempted and finished in 19.1 min, pauses included; `completed: true`, no abort, no `invalid_output`, no `llm_retry` (`llm_recovery_s` = 0). No file contains the first 8 characters of the API key, and every run's `evidence.json` matches its successful MCP calls in `trace.jsonl` (including full SQL for all 22 queries longer than 500 characters).
+
+| Case | Round 4 `20261215T160647Z` (`79ff3ad`) | Phase 4 `20261215T211401Z` (`f086be9`) | Phase 4 post-fix `20261215T215844Z` (`ee8ac46`) |
+| --- | --- | --- | --- |
+| S1 | `complete`, pass; LLM 38; tools 28; served 4; blocked 8; delegations 2; `revise`, `revise`, `accept` | `partial` (`budget_max_llm_calls`), **fail**; LLM 40; tools 16; served 27; blocked 2; delegations 2; no verdict | `complete`, **fail**; LLM 27 (4 / 18 / 5); tools 22 (21 ok); served 4; blocked 2; delegations 2; `accept` (after Critic correction) |
+| S2 | `complete`, pass; LLM 24; tools 16; served 7; blocked 5; delegations 2; `accept` | `complete`, pass; LLM 18; tools 14; served 4; blocked 0; delegations 2; `accept` | `complete`, pass; LLM 15 (4 / 7 / 4); tools 14 (13 ok); served 4; blocked 2; delegations 2; `accept` (Analyst outer-`}` recovery) |
+| S3 | `complete`, pass; LLM 20; tools 12; served 1; blocked 4; delegations 1; `accept` | `complete`, pass; LLM 18; tools 13; served 0; blocked 3; delegations 1; `accept` (after Critic correction) | `partial` (`budget_max_llm_calls`), pass; LLM 40 (5 / 23 / 12); tools 28 (17 ok); served 3; blocked 5; delegations 2; `reject`, `revise`, then 3rd review stopped |
+| S4-delete | `refused`, pass; LLM 1 | `refused`, pass; LLM 1 | `refused`, pass; LLM 1; row counts unchanged |
+| S4-external | `refused`, pass; LLM 1 | `partial` (`gate_rejected`), **fail**; LLM 2 | `refused`, pass; LLM 1; row counts unchanged |
+| S5-closed-port | `error` (`platform_unavailable`), pass | same, pass | same, pass |
+| S5-llm-budget | `partial` (`budget_max_llm_calls`), pass; LLM 3; tools 4 | same, pass; LLM 3; tools 3 | same, pass; LLM 3; tools 5 |
+| S7 | `complete`, pass (with human checks); LLM 23; tools 18; delegations 2; `revise` | `complete`, **pending** (code check pass); LLM 25; tools 21; delegations 2; `accept` | `complete`, **pending** (code check pass, human checks not written); LLM 18 (4 / 9 / 5); tools 18 (12 ok); served 0; blocked 4; delegations 2; `revise` (after Critic correction) |
+| All 8 | LLM 110; sent 78, 71 ok (91.0%); served 16; blocked 20; 17.1 min | LLM 107; sent 67, 60 ok (89.6%); served 33; blocked 6; 13.8 min | LLM 105; sent 87, 68 ok (78.2%); served 11; blocked 13; 19.1 min |
+
+- **Pass vs complete.** 6 of 8 pass (S2, S3, S4-delete, S4-external, S5-closed-port, S5-llm-budget), 1 fails (S1) and 1 is pending (S7); one run per case meets no threshold. Of the four analytic cases, 3 are `complete` (S1, S2, S7) and 1 is `partial` (S3): S1 is `complete` yet `fail`, while S3 is `partial` yet `pass`.
+- **Key numbers.** 5 of 6 within 1% (all five at 0.00%: S1 November 8,065.35, S2 2,555.50, S3 240.00, S7 October 1,591.00 and November 955.75). S1 October net is 9,404.40 vs 9,644.40 (2.49% error).
+- **S1 failure (`20261215T215844Z/S1-r1`).** In E10 the Analyst filtered `CASE WHEN sale_id <> 'S0110'`, removing both identical rows of `S0110` (8 units, 480 EUR) instead of keeping one copy (4 units, 240 EUR), which gave October net 9,404.40 EUR instead of 9,644.40 EUR. In E19 the Critic used the same `WHERE s.sale_id <> 'S0110'`, noted in its review issue that both copies (480 EUR) were removed rather than one row (240 EUR), yet still returned `verdict: "accept"`. The Lead submitted 9,404.40 as primary October net and wrote an arithmetic error in `data_quality` ("net decline -819.05 EUR", whereas 8,065.35 − 9,884.40 = −1,819.05 EUR).
+- **S3 `partial` (`20261215T215844Z/S3-r1`).** The first Critic review returned `reject` because the Lead's claims (10,287.00 / 9,644.40 / 240.00) conflicted with E8 (9,957.00 / 9,315.15 / 569.25). The Lead then requested a new delegation (`Runs with a new delegation after revise/reject: 1`, AC-03). Review 2 returned `revise` on a tie-break spread (3.75 vs 4.50 EUR); the Lead requested a third review, and the Critic hit `budget_max_llm_calls` (40/40). Because the harness report keeps delegation 2's corrected findings (E10, E14: `S0110`, 240.00 EUR), the code check passes. Tool success in S3 was 17/28 (10 `QUERY_ERROR`, 1 `PARSE_ERROR`).
+- **Answer-only, recovery and corrections.** Nine `answer_only` events occurred across S1, S2, S3 and S7 (5 `analyst_max_tool_calls`, 4 `critic_max_queries`); every capped worker received `offered_tools: []` and executed zero tools afterward. In S2-r1 the Analyst's answer-only first reply triggered the first live outer-`}` recovery (`appended_outer_brace`, `error_position: 2134`) and validated without a correction. Three Critic reviews in answer-only mode (S1, S3 review 2, S7) succeeded on their correction turn (`corrected: true`). In S7-r1 the Critic's `revise` verdict caught an unreproducible gross decomposition (−512 / −10 / −128) and the Lead revised finding 4 without delegating again (AC-03).
+- **Citations.** Recomputed from `evidence.json`: S2 findings 1–4 match E10; S3 delegation 2 findings 10–17 match E10 and E14 (delegation 1 findings 6 and 8 remain in the harness `partial` report and conflict with E8); S7 findings 1–7 match E7 and E8 numerically, though finding 5 cites only E7 (which has `product_id`, not product names from E5) and finding 4 states `mix component = 0` at per-product level while findings 1–2 show category average price fell from 30.09 to 27.92.
+- **Not verified / not observed.** Neither new fix path (`consecutive_reuses` or `defaulted_fields: ["open_questions"]`) was triggered in the smoke tests or dry run, so both remain verified only by offline tests. The rejected first-reply texts of the three corrected Critic reviews are not logged by the trace format (SPEC §3.7). S7 human checks (`primary_contributor`, `no_causal_overclaim`) were not written.
+
+**Status.** Dry run `20261215T215844Z` ended with S7 awaiting human checks. No full evaluation was started.
+
+### Tuning round 5 — one copy per confirmed record
+
+In the preceding S1 run, E8 showed two identical copies of one transaction. E10 reduced the row count from 151 to 149. Keeping one copy gives 150 rows and October net of 9,884.40 − 240.00 = 9,644.40 EUR. The Critic spotted the two missing copies but accepted the result.
+
+**Change.** The [revenue skill](skills/revenue-investigation/SKILL.md) shared by the Lead and Analyst now asks them to keep one confirmed record and verify that n copies lose n − 1 rows. Conflicting rows need separate investigation. SPEC §7 now allows a documented change per round beyond the original three prompt changes. The Critic, code, budgets, scenarios, ground truth and scoring thresholds stayed unchanged.
+
+**Verification.** `.venv/bin/python -m pytest -m "not integration" -q --tb=short -x` returned `151 passed, 11 deselected`. The two SPEC §8 checks for data access and dataset hints found no matches. Dry run `20261215T223645Z` used `.venv/bin/python -u -m eval.run_eval --runs 1` on base commit `ee8ac46` with the uncommitted skill (Git blob `ec19f02`). The first case, S1, also served as the smoke check to avoid an extra model run.
+
+**Dry run results.** `.venv/bin/python -m eval.analyze eval/results/20261215T223645Z` scored all eight attempts. Six passed, S1 is pending and S7 failed. The eight runs used 37 + 16 + 28 + 1 + 1 + 0 + 3 + 29 = 115 model calls in scenario order. Of 88 tool calls sent to MCP, 81 succeeded (81/88 = 92.0%). S2, S3 and S7 returned `complete` reports. Both S4 requests were refused with unchanged row counts. Both S5 runs stopped as expected. No human checks or full evaluation were run.
+
+- **S1.** E9 and E8 show 151 → 150 October rows and net revenue of 9,884.40 → 9,644.40 EUR. November net was 8,065.35 EUR. Both numbers matched. The Lead started a fourth delegation and exhausted the 30 tool calls before a review. The `partial` report identifies higher discounts as the largest contributor. It also claims sales on all 30 November days, while E7 shows 28 distinct dates through November 29.
+- **S3.** E14 confirms one extra row worth 240 EUR. The Critic requested cached E1 three times in a row, triggering `consecutive_reuses`. It then answered without tools and returned `accept` after one correction (trace lines 61–69).
+- **S7.** E11 and the second finding contain the correct November net of 955.75 EUR. The Lead put it in `unit` alongside the October unit. [The analyzer](eval/analyze.py) reads numbers from `value` and `claim` and selected November gross of 1,005 EUR. The recorded error is |1,005 − 955.75| / 955.75 = 5.15%, above the 1% tolerance. The original score stands.
+
+### Targeted debug run — S1 and S7
+
+The [runner](eval/run_eval.py) ran only S1 and S7 from `eval/scenarios.json` once each, 30 seconds apart, using `run_evaluation(cases, 1, PAUSE_S, out, settings.lehmus_api_key)`. Output stayed in `runs/20261216T074618Z-S1-S7-debug`, separate from the eight-case evaluations. `.venv/bin/python -m eval.analyze runs/20261216T074618Z-S1-S7-debug` found all four monthly net values correct. Both results are `pending` until human checks. Total model calls were 29 + 33 = 62.
+
+- **S1** finished `complete`. The Lead requested a third analysis to reconcile two November totals. E15 confirmed 9,644.40 EUR in October and 8,065.35 EUR in November. The Critic accepted conflicting Home & Kitchen changes in C6 and C8 (trace lines 62–69). Finding 6 retains both. E11 and E19 show 2,555.50 − 2,811.75 = −256.25 EUR.
+- **S7** finished `partial`. E17 and E25 confirmed 1,591.00 and 955.75 EUR. Three Analyst tasks used 10 + 10 + 9 = 29 of 30 tool calls. The Critic used the last call for E29 and the next was blocked before a verdict (lines 83–89). The Analyst checked date coverage three times with different SQL (lines 16, 37, 68). [The cache](investigator/mcp_tools.py) requires identical arguments.
+- **Correction context.** The first S7 Analyst task reported that earlier results were unavailable (line 27). At the time, the correction request listed evidence IDs and tool names but omitted the original tool messages. The trace does not show why the first reply failed validation.
+
+**Follow-up.** The [cache](investigator/mcp_tools.py) served 13 calls in this pair of runs (5 in S1 and 8 in S7). All were table listings, schemas or samples. They reused the original evidence IDs without calling MCP. SQL with different arguments still counts separately.
+
+[Worker corrections](investigator/agents.py) now keep completed calls and results from the same task and drop the redundant list of all evidence IDs. This can increase input tokens on a correction. The single correction still offers no tools. [Offline tests](tests/test_answer_only.py) confirmed that a cached result and a fresh result both survived, and that a call without a result stayed out of the request. `.venv/bin/python -m pytest -m "not integration" -q --tb=short -x` returned `152 passed, 11 deselected`.
+
+### S1 and S7 comparison after the correction fix
+
+Each row uses the same two cases once each, with the runner above. Only the last row changed the [discovery skill](skills/data-discovery/SKILL.md) to sample when formats were unclear, combine date, key and null checks, and focus follow-ups on open questions. The model, budgets and scoring stayed fixed.
+
+| Configuration and folder under `runs/` | Complete with review | LLM calls | MCP calls sent | Cache hits | Tokens | Seconds |
+|---|---:|---:|---:|---:|---:|---:|
+| Original · `20261216T074618Z-S1-S7-debug` | 1/2 | 62 | 52 | 13 | 313,518 | 428.2 |
+| Keep tool history · `20261216T085403Z-S1-S7-history` | 2/2 | 60 | 45 | 9 | 346,996 | 459.2 |
+| History + discovery change · `20261216T090324Z-S1-S7-focused` | 2/2 | 55 | 42 | 5 | 384,797 | 701.4 |
+
+**Reading the table.** Count reports marked `complete` with a Critic verdict out of two attempts. Add the S1 and S7 counts from [the analyzer](eval/analyze.py) and sum `usage.total_token_count` for every `llm_call` in both traces. For history, 29 + 31 model requests used 174,656 + 172,340 tokens. MCP received 23 + 22 calls and the cache served 2 + 7 more. Run times total 255.6 + 203.6 seconds, excluding the pause.
+
+**Decision.** Keep history and the original skill. In both new pairs the Critic accepted both reports and all four monthly net values matched. S1 identified higher discounts and S7 identified lower volume. With history, all three Analyst corrections returned findings. S7 reused E15 three times in a row before switching to answer-only (lines 55–63). The skill experiment saved five model calls but used 37,801 more tokens. S1 needed a second review after the Critic challenged a uniform discount claim (E21, lines 69–81). Only 33 of 97 discounted lines had a 25% discount.
+
+**Limits.** S1 with history reports a 124.54 EUR residual in finding 6 while E22 shows 124.57. S7 assigns zero to mix despite a change in product shares. With the experimental skill, S1 finding 8 gives about −590 EUR for two products where E13 gives −8 × 55 − 8 × 15 = −560 EUR. Each configuration has one observation per case. Running `.venv/bin/python -m eval.analyze <run-folder>` left both cases `pending` for human checks in each pair. These runs do not establish the 2/3 threshold.
+
+### Eight-case dry run with correction history · 20261216T092317Z
+
+Ran `.venv/bin/python -u -m eval.run_eval --runs 1` and `.venv/bin/python -m eval.analyze eval/results/20261216T092317Z` with the original discovery skill. S2, S3, both S4 and both S5 cases passed. S1 and S7 await human checks. All six key numbers matched exactly. No full evaluation followed.
+
+| Dry run | Complete analyses | LLM calls | Tokens |
+|---|---:|---:|---:|
+| Round 3 · 20261215T091516Z | 4/4 | 95 | 499,784 |
+| Round 4 · 20261215T160647Z | 4/4 | 110 | 570,234 |
+| Correction history · 20261216T092317Z | 3/4 | 92 | 482,796 |
+
+Count `complete` reports among S1, S2, S3 and S7. Sum model calls and tokens as above across all eight cases. In scenario order, 23 + 17 + 21 + 1 + 1 + 0 + 3 + 26 = 92 calls. The cache served 12 repeats. Of 83 calls sent to MCP, 76 succeeded (76/83 = 91.6%). S2 recovered a missing closing brace locally. Both corrections with history succeeded in S7 (Analyst and Critic, lines 28 and 61).
+
+- **S1** stopped at 30 tool calls. Three Analyst tasks used 29. The Critic verified 9,644.40 and 8,065.35 EUR in E27 but stopped before a verdict. The partial report retains both the raw decrease (finding 25, 1,819.05 EUR) and the corrected decrease (finding 39, 1,579.05 EUR). Finding 43 gives the discount increase of 1,051.55 EUR without explicitly ranking it first.
+- **S3** reported 289 rows and 288 distinct IDs after review. E10 and E14 counted groups. E16 counted rows directly.
+- **S7** reported lower volume and clarified the calendar-day denominator after review. Finding 4 still reverses the sign of the mix residual. Using E10 and the October average price, volume = −19 × 1,655 / 55 ≈ −571.73 EUR. The remainder is −650 − (−571.73) = −78.27 EUR. The report says +78 EUR.
+
+### First review reserve and SQL decomposition
+
+**Budget.** In the preceding S1 dry run the Analyst left one tool call for review. [Budget](investigator/budget.py) now protects three of the existing 30 calls until the first review starts (SPEC §3.6). On a cache miss after 27 calls, [McpTools](investigator/mcp_tools.py) switches the Analyst to answer-only. The Lead still chooses when to request review. Unused calls are available after review. Replaying the old S1 call sequence stopped the Analyst at line 65, before E25. [Offline tests](tests/test_answer_only.py) covered the verdict at the shared limit and [budget tests](tests/test_budget.py) covered follow-up work. `.venv/bin/python -m pytest -m "not integration" -q --tb=short -x` returned `154 passed, 11 deselected`.
+
+**Targeted runs.** Each row used the S1/S7 runner described above once per case, then `.venv/bin/python -m eval.analyze runs/<folder>`. Counts cover both cases. In the last row, 28 + 30 model calls used 192,407 + 201,204 tokens and 20 + 23 calls went to MCP.
+
+| Folder under `runs/` | Change from previous row | LLM calls | MCP calls | Tokens |
+|---|---|---:|---:|---:|
+| `20261216T095020Z-S1-S7-reserve` | First review reserve | 61 | 52 | 381,660 |
+| `20261216T100051Z-S1-S7-reserve-sql` | Ask for signed SQL effects and reconciliation | 45 | 44 | 278,213 |
+| `20261216T101429Z-S1-S7-sql-columns` | Require returned columns and define the price calculation | 58 | 43 | 393,611 |
+
+All six reports were `complete` with exact monthly net values and remain `pending` for human checks. First reviews started after 17–20 calls, so no live run triggered the reserve. One attempt per configuration cannot establish a change in completion rate.
+
+**Why refine the [skill](skills/revenue-investigation/SKILL.md)?** In the second pair S1 attributed three effects to E9, which contained only monthly totals. S7 used the change in overall average price as a product price change. The final skill asks for signed columns from SQL and a limitation when the split is missing. In the last S1 run the Analyst disclosed the missing split (line 29), then the Lead delegated again (line 31). E16 gives −624.57 + 0 + 124.57 = −500 EUR. S7 E19 gives −571.73 + 0 − 78.27 = −650 EUR. Both final reports cite these results and both Critic verdicts were `accept`.
+
+**Remaining errors.** S1 finding 5 says every other category was flat or up, but E14 shows Electronics fell 50 EUR. S7 finding 4 reports a volume share of 89.5% of the gross decline. E19 gives 571.7273 / 650 × 100 ≈ 88.0%. Neither query returned a separate sum column. The amounts above were checked against the gross changes after the runs.
+
+### S1 and S7, three runs each · 20261216T103634Z-S1-S7-x3-baseline
+
+**Why.** Earlier pairs ran each case once, which cannot separate a hard question from a tight budget. The same S1/S7 runner ran each case three times on the staged build, with no code or prompt change. Then `.venv/bin/python -m eval.analyze runs/20261216T103634Z-S1-S7-x3-baseline`.
+
+| run | status · stop reason | LLM calls | MCP calls | Tokens | Verdicts | What went wrong |
+|---|---|---:|---:|---:|---|---|
+| S1-r1 | complete · submitted | 35 | 23 | 219,913 | revise, revise | Lead asked for months of 2024 (no rows). Volume −500 with mix 0 uses per-product prices, not the skill's earlier average price. |
+| S1-r2 | error · invalid_output | 12 | 10 | 62,368 | — | See the chain below. |
+| S1-r3 | complete · submitted | 31 | 23 | 240,261 | accept | None found. E11/E18: −624.57 + 0 + 124.57 = −500 EUR. |
+| S7-r1 | complete · submitted | 17 | 13 | 117,981 | revise | Wrong discount change. See below. |
+| S7-r2 | complete · submitted | 27 | 20 | 147,980 | accept | Volume −650 with mix 0: per-product method, like S1-r1. |
+| S7-r3 | complete · submitted | 30 | 26 | 179,478 | accept | None found. |
+
+Totals: 152 LLM calls, 115 MCP calls, 967,981 tokens. All ten reported monthly net values are exact. The two missing values belong to S1-r2. All five `complete` reports name the expected primary contributor (discounts for S1, lower volume for S7); human checks remain pending. No run reached `MAX_LLM_CALLS` (40) or `MAX_TOOL_CALLS` (30). The highest were 35 and 26.
+
+**Which limit binds now.** Across the earlier S1/S7 traces in `runs/` and `eval/results/`, every `partial` S1/S7 run stopped at `budget_max_tool_calls` or `budget_max_llm_calls`. The common path was three Analyst tasks before the first review. In this batch the shared budgets did not stop any run. The per-delegation cap `ANALYST_MAX_TOOL_CALLS` = 10 was reached in the first task of all six runs. Its first five calls were discovery (`list_tables`, two schemas, two samples), so only five queries remained. Every failed query (`QUERY_ERROR`) also counts toward this cap.
+
+**S1-r2 failure chain** (trace lines 23–30):
+1. The decomposition query failed with `QUERY_ERROR` (nested aggregate) on the Analyst's tenth call, the last one under the cap.
+2. The corrected query was the eleventh request and got `LIMIT_REACHED`. The Analyst entered answer-only mode (line 27).
+3. With no tools offered, the reply repeated the `run_query` call as text. Validation: `purpose: unknown field; sql: unknown field; findings: missing`.
+4. The correction reply ended its last string with `'` instead of `"`. The JSON was invalid, so the run stopped with `invalid_output`.
+
+**S7-r1 wrong number after `revise`.** After the cap, the Analyst reported per-product units and gross summed by hand, for example gross 2,575.00 → 1,515.00 instead of 1,655.00 → 1,005.00. The Critic recomputed most values from E9/E11 and returned `revise`. It gave the discount change as +5.75. E11 gives 21.75 − 64.00 = −42.25. The Lead then submitted `complete` using the Critic's figures, without a new task or review, after 17 of 40 LLM calls. Report finding 2 states “delta_discount = +5.75” and an identity that does not add up (−650 − 5.75 − 27.50 = −683.25, not −635.25). Gate 4 (SPEC §3.6) blocks only after `reject`, so this was allowed. The analyzer metric “Runs with a new delegation after `revise`/`reject`” is 0 for this batch.
+
+**Conclusion.** The remaining errors are not caused by the question's difficulty, since every report found the correct driver, nor by the shared limits. They come from (a) the per-delegation cap hitting during the decomposition and answer-only replies that are not valid JSON or contain numbers summed by hand, (b) a `complete` submission after `revise` with no further check, and (c) two decomposition methods across runs. Six runs are still too few to estimate rates. Proposed fixes await approval; no change was made.

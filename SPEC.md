@@ -209,7 +209,7 @@ Why this pattern: Supervisor/Hierarchical gives one accountable decision maker (
 - **Worker output handling (A4, changed in stage 9, failure isolation)** in [`run_worker`](investigator/agents.py), for the final JSON of the Analyst and the Critic only. The Lead's `submit_report`, tool arguments and MCP responses never pass through this repair. The steps are:
   1. Parse and validate the reply as now (§4.2, §4.3).
   2. If it fails, try [`recover_outer_brace`](investigator/agents.py) once, then validate again.
-  3. If the reply is still invalid, send one correction message. Its content is unchanged and names the errors of the reply as written.
+  3. If the reply is still invalid, send one correction request with the task, completed tool exchanges from this worker run, the final reply as text, validation errors and the required format. Omit unexecuted calls and the investigation-wide ID list. The correction offers no tools (§3.6).
   4. Parse and validate the correction reply.
   5. If it fails, try the recovery once on it.
   6. If it is still invalid, stop the run with `invalid_output` (§3.1).
@@ -261,6 +261,7 @@ For schema, `row_count` is the table size (`COUNT(*)`). For sample and query, `r
 ### 3.6 Guards
 
 - **Per-worker caps:** `ANALYST_MAX_TOOL_CALLS` (data tool calls per delegation) and `CRITIC_MAX_QUERIES` (`run_query` calls per review) do not stop the run: over the cap the tool returns a structured error (`LIMIT_REACHED`) without calling MCP, and the worker answers with the evidence it has.
+- **First review reserve (stage 9).** Before the first review, [Budget](investigator/budget.py) sets aside `min(CRITIC_MAX_QUERIES, MAX_TOOL_CALLS − 1)` data calls. This leaves at least one call for discovery. With 30 total and 3 reserved, the Analyst can send 27 calls across all delegations. A further uncached request returns `LIMIT_REACHED` and switches that task to answer-only. The first review releases the reserve. Discovery calls by the Critic also use the shared budget. Unused calls remain available for follow-up tasks. When the Critic has used all three queries and the shared limit, its next query hits the review cap first so it can still return a verdict. The Lead chooses when to request review.
 - **Answer-only mode (changed in stage 9, phase 2).** Before this change a worker at its cap kept its tools: in the 143 traces of `runs/` and `eval/results/`, 88 of 155 delegations and 53 of 88 reviews reached the cap. After the first `LIMIT_REACHED` they made 256 Analyst and 106 Critic model requests, and the cap refused 180 Analyst and 41 Critic tool calls among them (README). Now:
   1. The call that returns `LIMIT_REACHED` also removes every data tool from that worker run's live tool list (`FunctionInvocationContext.tools`, in place). The next model request offers no tools (`tools: []`, no `tool_choice`), and from then on the framework executes no tool call in that run: a call the model requests anyway is not run, and the run ends with that response (`docs/verified_facts.md` A4.11).
   2. Calls already requested in the same model response still reach the wrapper, which refuses them with `ANSWER_ONLY` without MCP, without counting them and without the stored-evidence cache.
@@ -309,7 +310,7 @@ Lead tool events: `delegate` and `review` are written twice per call, when the t
 
 Answer-only mode (§3.6, stage 9 phase 2):
 - every `llm_call` carries `offered_tools`, the names of the tools offered in that request (`[]` in answer-only mode and in a correction turn);
-- `answer_only` records `agent`, `tool`, `limit` (`analyst_max_tool_calls`, `critic_max_queries` or `consecutive_reuses`), `removed_tools` and `counters`. For `consecutive_reuses`, the preceding `tool_call` is a successful cache hit.
+- `answer_only` records `agent`, `tool`, `limit` (`analyst_max_tool_calls`, `critic_reserve`, `critic_max_queries` or `consecutive_reuses`), `removed_tools` and `counters`. For `consecutive_reuses`, the preceding `tool_call` is a successful cache hit.
 - a call refused in answer-only mode is a `tool_call` with `status=ANSWER_ONLY`, `latency_ms=null` and `reused=false`;
 - a call requested in answer-only mode and not executed has no `tool_call` event; it shows as `requested_tools` of an `llm_call` with `offered_tools: []`.
 
@@ -362,7 +363,7 @@ Prompt files live in `prompts/`. Changes only in the tuning stage, each recorded
 [parse_report](investigator/report.py) fills in `open_questions: []` only when that key is absent from a parsed JSON object. The accepted `submit` event records `defaulted_fields: ["open_questions"]` in that case and `defaulted_fields: []` otherwise. Malformed JSON, other missing fields, unknown fields and wrong types (including `open_questions: null`) still fail validation. `value` is a finite number or `null` for a finding without a number. Gates 2 and 3 apply to every status, gates 1 and 4 to `complete` (§3.6). Only the harness sets `error`. The rendered `report.md` includes the stop reason, counters and an evidence appendix with IDs, tools, sanitized arguments including SQL and available row counts.
 
 ### 4.5 Skills
-Each `SKILL.md`: front matter (`name`, `description`) + ≤ 400 words of guidance: `data-discovery` (list → schema → sample before querying; check grain and keys), `revenue-investigation` (define gross/net, compare equal periods, decompose Δnet into volume/price, discount, refund, mix; avoid double counting), `evidence-validation` (recompute key numbers independently, check duplicates on business keys, period filters, join fan-out, causal language). Skills must not contain dataset-specific answers (G8).
+Each `SKILL.md` has front matter (`name`, `description`) and at most 400 words of guidance. `data-discovery` covers table discovery, schema, samples, grain and keys. `revenue-investigation` defines gross and net revenue, compares periods and decomposes Δnet. For n identical copies of one confirmed record, the Lead and Analyst keep one in primary figures and verify that n − 1 were removed. The Analyst returns signed components and their sum as SQL columns, rounding only at the end. Price uses each product’s price change weighted by its later units. Mix is Δgross − volume − price. When product prices are not comparable, report Δgross − volume as combined price and mix. Report only effects from successful results, cite them and disclose any missing split. `evidence-validation` covers independent recalculation, duplicate keys, period filters, join fan-out and causal language. Skills must contain no dataset-specific answers (G8).
 
 ## 5. Outputs and reproducibility
 
@@ -453,7 +454,7 @@ Bias note: Analyst and Critic use the same model, so their errors can correlate.
 | 6 | Full loop: Lead + Critic as tools, gates, orchestrator, CLI; offline orchestrator tests with fake LLM; one real S1 run | `pytest`, one S1 run | yes |
 | 7 | Error paths: S4, S5 behaviour + tests | `pytest`, S4/S5 runs | yes |
 | 8 | Ground truth + eval runner + analyzer (no LLM) | `expected.json`, analyzer on stage 6–7 runs | yes |
-| 9 | Evaluate and tune (dry run 1× per scenario → approval → full 3×; ≤ 3 prompt iterations, one change each) | metrics + human check | yes |
+| 9 | Evaluate and tune. Make one change per round and record the reason in README. Run each case once, then obtain approval before the full evaluation of three runs per case. | metrics + human check | yes |
 | 10 | README + report.md draft + final check | §8 checklist | yes |
 
 ## 8. Acceptance criteria

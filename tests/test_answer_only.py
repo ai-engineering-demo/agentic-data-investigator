@@ -4,6 +4,7 @@ The real orchestrator and Agent Framework tool loop run against scripted model r
 (tests/fake_llm.py) and a fake MCP session; no model or network is used.
 """
 
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -76,6 +77,18 @@ def test_cap_removes_the_tools_for_the_rest_of_the_worker_run(tmp_path: Path) ->
     assert result.counters.tool_calls == 1 and result.counters.llm_calls == 7
 
 
+def test_reserve_allows_a_verdict_at_the_shared_limit(tmp_path: Path) -> None:
+    scripts = one_cycle()
+    scripts["analyst"] = [query("SELECT 1"), query("SELECT 1"), query("SELECT 2"), analyst_answer("E1")]
+    scripts["critic"] = [calls(query("SELECT 2"), query("SELECT 3"), query("SELECT 4"), query("SELECT 5")),
+                         verdict("accept", "E1")]
+    result, _, events, _ = run_case(tmp_path, scripts, MAX_TOOL_CALLS="4")
+    assert result.status == "complete" and result.counters.tool_calls == 4
+    assert [e["limit"] for e in of_type(events, "answer_only")] == ["critic_reserve", "critic_max_queries"]
+    assert [e["evidence_id"] for e in of_type(events, "tool_call")] == ["E1", "E1", None, "E2", "E3", "E4", None]
+    assert offered(events, "analyst")[-1] == offered(events, "critic")[-1] == []
+
+
 def test_tool_call_requested_in_answer_only_mode_is_not_executed(tmp_path: Path) -> None:
     scripts = one_cycle()
     scripts["analyst"] = [query("SELECT 1 AS n"), query("SELECT 2 AS n"), query("SELECT 3 AS n"),
@@ -102,8 +115,15 @@ def test_text_written_next_to_an_earlier_call_is_not_the_final_answer(tmp_path: 
     calls_made = [(e["offered_tools"], e["requested_tools"]) for e in of_type(events, "llm_call")
                   if e["agent"] == "analyst"]
     assert calls_made[1:] == [(DATA_TOOLS, ["run_query"]), ([], ["run_query"]), ([], [])]
-    [first_reply] = [item for item in fake.requests["analyst"][3]["input"] if item.get("role") == "assistant"]
-    assert first_reply["content"][0]["text"] == ""  # not the earlier answer
+    retry = fake.requests["analyst"][3]["input"]
+    replies = [item for item in retry if item.get("role") == "assistant"]
+    assert replies[-1]["content"][0]["text"] == ""  # not the earlier answer
+    requested = [item["call_id"] for item in retry if item.get("type") == "function_call"]
+    outputs = [item for item in retry if item.get("type") == "function_call_output"]
+    assert len(requested) == 2  # the unexecuted third query has no result to replay
+    assert requested == [item["call_id"] for item in outputs]
+    assert json.loads(outputs[0]["output"])["rows"] == [[1]]
+    assert json.loads(outputs[1]["output"])["error"]["code"] == "LIMIT_REACHED"
     [ok] = [e for e in of_type(events, "delegate") if e["status"] == "ok"]
     assert ok["corrected"] is True
 
@@ -167,6 +187,22 @@ def test_correction_offers_no_tools_even_without_a_cap(tmp_path: Path) -> None:
     assert (result.status, result.stop_reason) == ("complete", "submitted")
     assert offered(events, "analyst") == [DATA_TOOLS, DATA_TOOLS, []]
     assert "tools" not in fake.requests["analyst"][2] and of_type(events, "answer_only") == []
+
+
+def test_critic_correction_keeps_only_its_own_tool_exchanges(tmp_path: Path) -> None:
+    scripts = one_cycle()
+    scripts["critic"] = [calls(query("SELECT 1 AS n"), query("SELECT 2 AS n")),
+                         say("Please fix the format."), verdict("accept", "E1")]
+    result, fake, _, _ = run_case(tmp_path, scripts)
+    assert result.status == "complete" and result.counters.tool_calls == 2
+    _, before, retry = fake.requests["critic"]
+    assert "tools" not in retry and "tool_choice" not in retry
+    original = [item for item in before["input"] if item.get("type") == "function_call_output"]
+    replayed = [item for item in retry["input"] if item.get("type") == "function_call_output"]
+    assert replayed == original
+    cached, fresh = [json.loads(item["output"]) for item in replayed]
+    assert cached["evidence_id"] == "E1" and cached["reused"] is True
+    assert fresh["evidence_id"] == "E2" and fresh["rows"] == [[1]]
 
 
 def test_answer_only_reply_still_gets_the_outer_brace_recovery(tmp_path: Path) -> None:

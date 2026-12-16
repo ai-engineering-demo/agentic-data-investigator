@@ -39,6 +39,22 @@ def test_max_tool_calls() -> None:
     assert raised_limit(lambda: budget.check_tool_call("critic", "run_query")) == "max_tool_calls"
 
 
+def test_first_review_reserve_survives_delegations_and_releases_unused_calls() -> None:
+    budget = make_budget(MAX_TOOL_CALLS="30")
+    for count in (10, 10, 7):
+        budget.check_round()
+        for _ in range(count):
+            budget.check_tool_call("analyst", "run_query")
+    assert raised_limit(lambda: budget.check_tool_call("analyst", "list_tables")) == "critic_reserve"
+    assert budget.counters.tool_calls == 27 and budget.analyst_tool_calls == 7
+    budget.start_review()
+    budget.check_tool_call("critic", "run_query")
+    budget.check_round()
+    budget.check_tool_call("analyst", "run_query")
+    budget.check_tool_call("analyst", "run_query")
+    assert raised_limit(lambda: budget.check_tool_call("analyst", "run_query")) == "max_tool_calls"
+
+
 def test_analyst_cap_is_per_delegation() -> None:
     budget = make_budget(ANALYST_MAX_TOOL_CALLS="1")
     budget.check_round()

@@ -2,7 +2,7 @@
 
 Every `check_*` method raises `BudgetExceeded` when the limit is already used up,
 otherwise it counts the new unit of work. A refused unit is not counted.
-The limit name is the lower-case name of the setting, e.g. `max_llm_calls`.
+Limit names match settings except for the derived `critic_reserve`.
 
 Run time excludes the time lost to failed model requests and their recovery (SPEC §3.6):
 the call-counting middleware stops the run clock while it waits for the model to answer
@@ -39,6 +39,8 @@ class Budget:
         self.deadline: asyncio.Timeout | None = None  # the run's hard limit, set by the orchestrator
         self.analyst_tool_calls = 0  # current delegation only
         self.critic_queries = 0  # current review only
+        # Leave at least one discovery call even in a tiny run.
+        self._critic_reserve = min(settings.critic_max_queries, settings.max_tool_calls - 1)
 
     def elapsed_s(self) -> float:
         """Run time so far: wall time minus the time lost to failed model requests."""
@@ -93,8 +95,9 @@ class Budget:
         self.analyst_tool_calls = 0
 
     def start_review(self) -> None:
-        """Reset the per-review Critic query counter."""
+        """Release the first review's reserve and reset the per-review query counter."""
         self.check_run_time()
+        self._critic_reserve = 0
         self.critic_queries = 0
 
     def check_llm_call(self) -> None:
@@ -107,18 +110,21 @@ class Budget:
     def check_tool_call(self, agent: str, tool: str) -> None:
         """Count one data tool call by `agent` ("analyst" or "critic").
 
-        `max_tool_calls` stops the run. The two per-worker limits do not: the tool
-        wrapper turns them into a structured error for the worker.
+        Worker limits return control to the Lead. Only a run limit stops the run.
         """
         self.check_run_time()
+        critic_query = agent == "critic" and tool == "run_query"
+        # A fourth query after using the last reserved call must still allow a verdict.
+        if critic_query and self.critic_queries >= self._settings.critic_max_queries:
+            raise BudgetExceeded("critic_max_queries")
         if self.counters.tool_calls >= self._settings.max_tool_calls:
             raise BudgetExceeded("max_tool_calls")
         if agent == "analyst":
+            if self._settings.max_tool_calls - self.counters.tool_calls <= self._critic_reserve:
+                raise BudgetExceeded("critic_reserve")
             if self.analyst_tool_calls >= self._settings.analyst_max_tool_calls:
                 raise BudgetExceeded("analyst_max_tool_calls")
             self.analyst_tool_calls += 1
-        elif agent == "critic" and tool == "run_query":
-            if self.critic_queries >= self._settings.critic_max_queries:
-                raise BudgetExceeded("critic_max_queries")
+        elif critic_query:
             self.critic_queries += 1
         self.counters.tool_calls += 1
