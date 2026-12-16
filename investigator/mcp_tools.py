@@ -46,6 +46,14 @@ MCP_TOOL_ERROR = "MCP_TOOL_ERROR"
 INVALID_MCP_RESPONSE = "INVALID_MCP_RESPONSE"
 LIMIT_REACHED = "LIMIT_REACHED"
 ANSWER_ONLY = "ANSWER_ONLY"  # a call after the worker's tools were removed (answer-only mode)
+# Sent with LIMIT_REACHED and ANSWER_ONLY: the next reply has no tools (SPEC §3.6). Stage 9 runs show
+# replies that repeated a tool call as text or added up rows by hand at this point.
+ANSWER_NOW = (
+    "Your tools are now removed. Reply with only your final JSON object in the required format. "
+    "Do not request a tool. Do not add up rows or derive new totals by hand; report only numbers "
+    "returned by successful tool results, and name every result you could not compute in your "
+    "limitations or issues."
+)
 BUDGET_EXCEEDED = "BUDGET_EXCEEDED"
 PLATFORM_ERROR = "PLATFORM_UNAVAILABLE"
 CANCELLED = "CANCELLED"  # trace status only: the call was interrupted and the run is stopping
@@ -203,7 +211,7 @@ class McpTools:
             response = _error(BUDGET_EXCEEDED, f"The run is stopping ({self._state.stop_reason}); no more tool calls.")
             return self._traced(agent, tool_name, logged_args, response, latency_ms=None)
         if live_tools is not None and not live_tools:  # answer-only: a later call of the same model response
-            response = _error(ANSWER_ONLY, "Tools are disabled for this task. Answer with the evidence you have.")
+            response = _error(ANSWER_ONLY, f"Tools are disabled for this task. {ANSWER_NOW}")
             return self._traced(agent, tool_name, logged_args, response, latency_ms=None)
         existing = self._evidence_by_call.get(_call_key(tool_name, args))
         # Each delegation or review gets a fresh live list (docs/verified_facts.md A4.11).
@@ -277,7 +285,7 @@ class McpTools:
                 reason = "The remaining data calls are reserved for the first Critic review."
             else:
                 reason = f"{limit_name}={getattr(self._settings, limit_name)} reached; no more calls of this kind."
-            response = _error(LIMIT_REACHED, f"{reason} Answer with the evidence you have.")
+            response = _error(LIMIT_REACHED, f"{reason} {ANSWER_NOW}")
             return self._traced(agent, tool_name, logged_args, response, latency_ms)
         stop_reason = f"budget_{limit_name}"
         self._stop(stop_reason)

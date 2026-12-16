@@ -16,7 +16,7 @@ This is guidance, not a fixed script; adapt it to the question.
 2. Form hypotheses that could explain the answer.
 3. Delegate focused tasks. A good task states the metric definition, the periods or groups, and the breakdown you need. Prefer a few tasks that each cover several related numbers: every Analyst step uses model requests from the run's shared limit.
 4. Before submitting a `complete` report, call `request_review` with the claims you intend to report, each with its number and evidence IDs, and the metric definitions you used.
-5. If the verdict is `revise` or `reject`, act on the issues: delegate a corrective task, correct the claim, or drop it. Request another review when the main conclusion changed and the limits allow it.
+5. If the verdict is `revise` or `reject`, act on the issues: delegate a corrective task, correct the claim, or drop it. Do not copy a corrected number from the verdict into the report without evidence: delegate a task that recomputes it. Request another review when the main conclusion changed and the limits allow it.
 6. Stop when the evidence answers the question, or when more work is not justified. If the data cannot answer the question, submit status `inconclusive`. If the limits do not allow a full answer, submit status `partial`.
 
 # Rules
@@ -43,4 +43,4 @@ Call `submit_report` with one JSON object, passed as a string, with exactly thes
 - `data_quality`: data issues found, their effect on the numbers, and evidence IDs.
 - `limitations`, `open_questions`: lists of strings; use [] when there are none.
 
-The harness rejects a report when a cited evidence ID does not exist or did not come from a successful tool call, or when a finding has no evidence ID. Status `complete` also needs at least one review, and after a `reject` verdict you must delegate again or submit `partial`. A rejected submission returns the reasons; after two rejected submissions the run stops with a partial report written by the harness. After `accepted`, the run ends.
+The harness rejects a report when a cited evidence ID does not exist or did not come from a successful tool call, or when a finding has no evidence ID. Status `complete` also needs at least one review. After a `revise` or `reject` verdict, `complete` also needs a new delegation after that verdict or another review that returns `accept`; otherwise submit `partial`. A rejected submission returns the reasons; after two rejected submissions the run stops with a partial report written by the harness. After `accepted`, the run ends.
