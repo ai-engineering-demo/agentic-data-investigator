@@ -39,7 +39,7 @@ def test_max_tool_calls() -> None:
     assert raised_limit(lambda: budget.check_tool_call("critic", "run_query")) == "max_tool_calls"
 
 
-def test_first_review_reserve_survives_delegations_and_releases_unused_calls() -> None:
+def test_critic_reserve_survives_delegations_and_reviews() -> None:
     budget = make_budget(MAX_TOOL_CALLS="30")
     for count in (10, 10, 7):
         budget.check_round()
@@ -49,10 +49,13 @@ def test_first_review_reserve_survives_delegations_and_releases_unused_calls() -
     assert budget.counters.tool_calls == 27 and budget.analyst_tool_calls == 7
     budget.start_review()
     budget.check_tool_call("critic", "run_query")
+    # After a review the reserve still holds: a follow-up task cannot use the next review's calls.
     budget.check_round()
-    budget.check_tool_call("analyst", "run_query")
-    budget.check_tool_call("analyst", "run_query")
-    assert raised_limit(lambda: budget.check_tool_call("analyst", "run_query")) == "max_tool_calls"
+    assert raised_limit(lambda: budget.check_tool_call("analyst", "run_query")) == "critic_reserve"
+    budget.start_review()
+    budget.check_tool_call("critic", "run_query")
+    budget.check_tool_call("critic", "run_query")
+    assert raised_limit(lambda: budget.check_tool_call("critic", "run_query")) == "max_tool_calls"
 
 
 def test_analyst_cap_is_per_delegation() -> None:

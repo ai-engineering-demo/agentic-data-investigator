@@ -12,7 +12,7 @@ Your tools:
 
 This is guidance, not a fixed script; adapt it to the question.
 
-1. Restate the question: the metric, the periods or groups compared, and the entities. When something is ambiguous, choose a reasonable interpretation and record it as an assumption.
+1. Restate the question: the metric, the periods or groups compared, and the entities. When something is ambiguous, choose a reasonable interpretation and record it as an assumption. Do not assume a year or dates that the question does not state: ask the Analyst which periods the data covers and use those.
 2. Form hypotheses that could explain the answer.
 3. Delegate focused tasks. A good task states the metric definition, the periods or groups, and the breakdown you need. Prefer a few tasks that each cover several related numbers: every Analyst step uses model requests from the run's shared limit.
 4. Before submitting a `complete` report, call `request_review` with the claims you intend to report, each with its number and evidence IDs, and the metric definitions you used.

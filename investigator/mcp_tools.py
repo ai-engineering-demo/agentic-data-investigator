@@ -282,7 +282,7 @@ class McpTools:
         """Structured error for a limit; a run budget also records the stop reason."""
         if limit_name in PER_WORKER_LIMITS:
             if limit_name == "critic_reserve":
-                reason = "The remaining data calls are reserved for the first Critic review."
+                reason = "The remaining data calls are reserved for the Critic review."
             else:
                 reason = f"{limit_name}={getattr(self._settings, limit_name)} reached; no more calls of this kind."
             response = _error(LIMIT_REACHED, f"{reason} {ANSWER_NOW}")

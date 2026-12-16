@@ -39,7 +39,8 @@ class Budget:
         self.deadline: asyncio.Timeout | None = None  # the run's hard limit, set by the orchestrator
         self.analyst_tool_calls = 0  # current delegation only
         self.critic_queries = 0  # current review only
-        # Leave at least one discovery call even in a tiny run.
+        # Kept for every review, not only the first: gate 4 can require a review after `revise`
+        # (SPEC §3.6). Leave at least one discovery call even in a tiny run.
         self._critic_reserve = min(settings.critic_max_queries, settings.max_tool_calls - 1)
 
     def elapsed_s(self) -> float:
@@ -95,9 +96,8 @@ class Budget:
         self.analyst_tool_calls = 0
 
     def start_review(self) -> None:
-        """Release the first review's reserve and reset the per-review query counter."""
+        """Reset the per-review query counter. The Critic reserve stays for later reviews."""
         self.check_run_time()
-        self._critic_reserve = 0
         self.critic_queries = 0
 
     def check_llm_call(self) -> None:

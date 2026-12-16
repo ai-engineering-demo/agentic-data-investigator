@@ -1006,3 +1006,25 @@ Totals: 152 LLM calls, 115 MCP calls, 967,981 tokens. All ten reported monthly n
 **S7-r1 wrong number after `revise`.** After the cap, the Analyst reported per-product units and gross summed by hand, for example gross 2,575.00 → 1,515.00 instead of 1,655.00 → 1,005.00. The Critic recomputed most values from E9/E11 and returned `revise`. It gave the discount change as +5.75. E11 gives 21.75 − 64.00 = −42.25. The Lead then submitted `complete` using the Critic's figures, without a new task or review, after 17 of 40 LLM calls. Report finding 2 states “delta_discount = +5.75” and an identity that does not add up (−650 − 5.75 − 27.50 = −683.25, not −635.25). Gate 4 (SPEC §3.6) blocks only after `reject`, so this was allowed. The analyzer metric “Runs with a new delegation after `revise`/`reject`” is 0 for this batch.
 
 **Conclusion.** The remaining errors are not caused by the question's difficulty, since every report found the correct driver, nor by the shared limits. They come from (a) the per-delegation cap hitting during the decomposition and answer-only replies that are not valid JSON or contain numbers summed by hand, (b) a `complete` submission after `revise` with no further check, and (c) two decomposition methods across runs. Six runs are still too few to estimate rates. Proposed fixes await approval; no change was made.
+
+### Answer-now message and gate 4 after revise · 20261216T111510Z-S1-S7-x3-answer-gate
+
+**Change** (commit `bc6c660`, SPEC §3.6): `LIMIT_REACHED` and `ANSWER_ONLY` now tell the worker that its tools are removed and that it must reply with only its JSON, without adding up rows by hand. Gate 4 now blocks a `complete` report after `revise` as well as after `reject`, unless the Lead delegated again or a later review replaced the verdict. Offline: `154 passed, 11 deselected`. The same S1/S7 runner then ran each case three times.
+
+| run | status · stop reason | LLM calls | MCP calls | Tokens | Verdicts | Note |
+|---|---|---:|---:|---:|---|---|
+| S1-r1 | complete · submitted | 32 | 25 | 222,519 | revise, accept | Correct numbers. Volume −500 with mix 0 (per-product method). |
+| S1-r2 | partial · budget_max_llm_calls | 40 | 30 | 242,542 | — | The first task asked for 2024. Three tasks used 34 LLM calls before the first review, which stopped at call 40. |
+| S1-r3 | complete · submitted | 28 | 23 | 198,286 | accept | Volume −624.57 + price 0 + mix 124.57 = −500. |
+| S7-r1 | partial · budget_max_tool_calls | 38 | 30 | 241,341 | revise | Gate 4 path: `revise` → new task → second review. That task used calls 24–30, so the second review was stopped. |
+| S7-r2 | complete · submitted | 18 | 13 | 95,158 | accept | Volume −650 with mix 0. |
+| S7-r3 | complete · submitted | 22 | 16 | 115,662 | accept | Volume −650 with mix 0. |
+
+Totals: 178 LLM calls, 137 MCP calls, 1,115,508 tokens. All 12 monthly net values are exact (the two `partial` reports include them). No `invalid_output` and no rejected submission occurred. The analyzer metric “Runs with a new delegation after `revise`/`reject`” is 1 (S7-r1), against 0 in the previous batch.
+
+**Comparison with the previous batch** (`20261216T103634Z-S1-S7-x3-baseline`): `complete` 5 → 4, `partial` 0 → 2, `error` 1 → 0. The two failures seen before (answer-only replies that are not JSON and a `complete` report after `revise` with a wrong number) did not recur. Six runs per batch are too few to call either difference a rate change.
+
+**New failure points.**
+- **The reserve covers the first review only.** In S7-r1 the first review released the reserve at 23 calls. The corrective task then used every remaining call, and the second review hit `MAX_TOOL_CALLS`. Gate 4 now requires this path, so the reserve should also hold before a later review.
+- **Year assumption.** At least one Lead task mentioned 2024 in 5 of 6 runs of the previous batch and 3 of 6 runs of this one (count of `delegate` start events whose task contains “2024”). The data cover 2026. In S1-r2 the extra task contributed to reaching `MAX_LLM_CALLS`.
+- **Two decomposition methods** remain: four of the six reports give mix = 0 by valuing volume at per-product prices. S1-r3 follows the skill's earlier average price.
