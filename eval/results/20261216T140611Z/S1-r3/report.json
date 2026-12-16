@@ -1,0 +1,225 @@
+{
+  "status": "partial",
+  "question": "Why did net revenue decrease in November compared with October?",
+  "assumptions": [
+    "Year 2026 is used because the data covers 2026-10-01 to 2026-11-29 and both October and November of 2026 are the only fully-ish present months.",
+    "Periods compared are calendar months: October = 2026-10-01 to 2026-11-01, November = 2026-11-01 to 2026-12-01 (inclusive start, exclusive end).",
+    "Deduplication of identical duplicate order-line rows keeps exactly one copy; the S0110 row (October) was removed as primary dedup.",
+    "These are contributing factors in observational data, not proven causes."
+  ],
+  "metric_definitions": [
+    {
+      "name": "Gross revenue",
+      "definition": "Sum over order lines of quantity * unit_price (discount/refund not yet applied)."
+    },
+    {
+      "name": "Net revenue",
+      "definition": "Gross revenue - total discounts - total refunds; discount_amount and refund_amount are per order line."
+    },
+    {
+      "name": "Delta net",
+      "definition": "November net revenue minus October net revenue."
+    },
+    {
+      "name": "Volume effect",
+      "definition": "Change in units valued at the earlier (October) price baseline."
+    },
+    {
+      "name": "Price effect",
+      "definition": "Sum over products of (Nov unit price - Oct unit price) * Nov units."
+    },
+    {
+      "name": "Mix effect",
+      "definition": "Delta gross - Volume - Price (residual)."
+    }
+  ],
+  "findings": [
+    {
+      "claim": "October 2026 (deduplicated) net revenue",
+      "value": 9644.4,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E9",
+        "E14"
+      ]
+    },
+    {
+      "claim": "November 2026 net revenue",
+      "value": 8065.35,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E9",
+        "E14"
+      ]
+    },
+    {
+      "claim": "Change in net revenue (Nov - Oct)",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E16"
+      ]
+    },
+    {
+      "claim": "Change in discounts (Nov - Oct), the largest contributor to the net decline",
+      "value": 1051.55,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E16"
+      ]
+    },
+    {
+      "claim": "Change in refunds (Nov - Oct)",
+      "value": 27.5,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E16"
+      ]
+    },
+    {
+      "claim": "Change in gross revenue (Nov - Oct), an offsetting contribution",
+      "value": -500.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E16"
+      ]
+    },
+    {
+      "claim": "Discount change as a share of the net-revenue decline (~66.6% magnitude; the dominant driver)",
+      "value": -66.6,
+      "unit": "%",
+      "evidence_ids": [
+        "E16"
+      ]
+    },
+    {
+      "claim": "Volume effect on gross (Nov units 263 vs Oct units 280, valued at October price)",
+      "value": -624.57,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E16"
+      ]
+    },
+    {
+      "claim": "Price effect on gross (no product unit price changed, so zero contribution)",
+      "value": 0.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E17",
+        "E18"
+      ]
+    },
+    {
+      "claim": "Mix effect (residual) on gross",
+      "value": 124.53,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E16",
+        "E18"
+      ]
+    },
+    {
+      "claim": "October net revenue per day (~311.11); November ~268.85 EUR/day",
+      "value": 311.11,
+      "unit": "EUR/day",
+      "evidence_ids": [
+        "E9"
+      ]
+    },
+    {
+      "claim": "Number of order lines: 150 in October, 138 in November; units 280 vs 263",
+      "value": 138,
+      "unit": "order lines",
+      "evidence_ids": [
+        "E9",
+        "E14"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "A large increase in discounts contributed to (and is the main driver of) the November net-revenue decline.",
+      "result": "supported",
+      "evidence_ids": [
+        "E16"
+      ]
+    },
+    {
+      "text": "A drop in units/order lines (volume) contributed to the decline via lower gross revenue.",
+      "result": "supported",
+      "evidence_ids": [
+        "E16",
+        "E17"
+      ]
+    },
+    {
+      "text": "Higher refunds contributed to the decline.",
+      "result": "supported",
+      "evidence_ids": [
+        "E16"
+      ]
+    },
+    {
+      "text": "A change in product unit prices contributed to the decline.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E17",
+        "E18"
+      ]
+    },
+    {
+      "text": "Fewer selling days in November (28 of 30 present) contributed to the lower November totals.",
+      "result": "unresolved",
+      "evidence_ids": [
+        "E6",
+        "E10"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "One identical duplicate order-line record (sale_id S0110, P02, 2026-10-23, qty 4, price 60.00) existed in October; removing one copy reduced October order lines 151->150 and October gross by 240.00 EUR.",
+      "effect": "October totals are reported deduplicated; November is unaffected.",
+      "evidence_ids": [
+        "E7",
+        "E8",
+        "E13"
+      ]
+    },
+    {
+      "issue": "The Analyst re-check (E24) found two additional identical duplicate row-groups (P11 on 2026-10-27 in October, P11 on 2026-11-08 in November) that were not removed in the primary October-only dedup.",
+      "effect": "Potentially minor residual overstatement of one line each in October and November; the dominant drivers (discounts, refunds) are unaffected in direction and remain the explanation.",
+      "evidence_ids": [
+        "E24"
+      ]
+    },
+    {
+      "issue": "November data is partial: only 28 of 30 days present (max sale_date 2026-11-29) vs all 31 October days.",
+      "effect": "Part of the lower November total may reflect fewer selling days rather than behaviour; per-day values are given alongside.",
+      "evidence_ids": [
+        "E6",
+        "E10",
+        "E22"
+      ]
+    },
+    {
+      "issue": "The per-product Volume/Price/Mix re-derivation was not completed by a successful query (tool limit reached); the reported Volume -624.57 and Mix +124.53 come from E16/E18 using the period-average price baseline, which leaves a residual mix term.",
+      "effect": "The gross-decline split is directionally reliable (gross fell 500.00, entirely from lower units at constant prices), but the exact Volume vs Mix split of that -500.00 should be treated as approximate; the discount/refund drivers are unaffected.",
+      "evidence_ids": [
+        "E16",
+        "E18",
+        "E22"
+      ]
+    }
+  ],
+  "limitations": [
+    "November 2026 is only partially covered (28 of 30 days), so the month-over-month comparison is over available days; the true full-month November net revenue could be somewhat higher.",
+    "The product-level Volume/Price/Mix re-derivation did not complete within budget, so the gross split residual (mix) is reported from the period-average method and flagged as approximate.",
+    "Observational data: findings identify contributing factors (discounts, volume, refunds, coverage), not causal mechanisms."
+  ],
+  "open_questions": [
+    "Was the November discount surge (e.g. a promotional campaign) an intentional business decision or a data-entry anomaly?",
+    "Are the P11 duplicate rows genuine duplicate records that should also be deduplicated, and what is their exact effect on October and November totals?",
+    "Is 2026-11-30 missing because the month was incomplete or because there were no sales that day?"
+  ]
+}
