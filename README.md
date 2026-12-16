@@ -1028,3 +1028,30 @@ Totals: 178 LLM calls, 137 MCP calls, 1,115,508 tokens. All 12 monthly net value
 - **The reserve covers the first review only.** In S7-r1 the first review released the reserve at 23 calls. The corrective task then used every remaining call, and the second review hit `MAX_TOOL_CALLS`. Gate 4 now requires this path, so the reserve should also hold before a later review.
 - **Year assumption.** At least one Lead task mentioned 2024 in 5 of 6 runs of the previous batch and 3 of 6 runs of this one (count of `delegate` start events whose task contains “2024”). The data cover 2026. In S1-r2 the extra task contributed to reaching `MAX_LLM_CALLS`.
 - **Two decomposition methods** remain: four of the six reports give mix = 0 by valuing volume at per-product prices. S1-r3 follows the skill's earlier average price.
+
+### Critic reserve for every review and no assumed year · 20261216T124024Z-S1-S7-x3-reserve-year
+
+**Change** (commit `57ac643`, SPEC §3.6, §4.1): the Critic reserve now holds before every review, and the Lead prompt asks it not to assume a year or dates. Offline: `154 passed, 11 deselected` after the budget test was updated to the new rule. The same S1/S7 runner then ran each case three times.
+
+| run | status · stop reason | LLM calls | MCP calls | Tokens | Verdicts | Note |
+|---|---|---:|---:|---:|---|---|
+| S1-r1 | complete · submitted | 31 | 24 | 194,850 | revise | Gate 4 rejected one submission. The Lead delegated a confirmation and resubmitted. Numbers correct. |
+| S1-r2 | complete · submitted | 30 | 23 | 181,872 | accept | Numbers correct. Finding 4 gives volume −500 “at October's average price of €36.74”; −17 × 36.74 = −624.58. |
+| S1-r3 | partial · submitted | 37 | 27 | 301,700 | reject | Wrong `reject`. See below. |
+| S7-r1 | complete · submitted | 24 | 15 | 123,752 | accept | Numbers correct. Volume −650, mix 0. |
+| S7-r2 | complete · submitted | 31 | 20 | 170,034 | revise, accept | Gate 4 rejected one submission. Numbers correct. |
+| S7-r3 | partial · submitted | 40 | 27 | 237,821 | accept, revise | After `accept` the Lead asked for more work. The second review returned `revise` on the mix method and the share formula. The corrective task reached the reserve and the LLM limit followed. |
+
+Totals: 193 LLM calls, 136 MCP calls, 1,210,029 tokens. No run was stopped by a budget limit, and no Lead task mentioned 2024 (0 of 6 runs, against 5 of 6 and 3 of 6 in the two previous batches). Both `partial` reports were submitted by the Lead. The analyzer marks all 12 monthly net values as exact. “Runs with a new delegation after `revise`/`reject`” is 4.
+
+**S1-r3: wrong `reject` changed correct numbers.** E10 deduplicates with `ROW_NUMBER() OVER (PARTITION BY sale_id …)` and `WHERE rn = 1`, and returns October gross 10,287.00 and net 9,644.40, which match the expected deduplicated values. The Critic stated that the cited evidence “use[s] a dedup that removes NO rows for S0110”, described a different `NOT … EXISTS … rowid` clause, and placed S0110 in Sports (it is P02, Electronics). The Lead accepted this, subtracted the duplicate a second time and reported October net 9,404.40 and Δnet −1,339.05, citing E21. E21 gives category totals that sum to the original figures. The analyzer's code check still passed because 9,644.40 appears in the report text. The human check would fail this report.
+
+**Comparison of the three batches** (six runs each):
+
+| Batch | complete | partial (budget stop) | partial (Lead) | error | Wrong number in a submitted report |
+|---|---:|---:|---:|---:|---|
+| `x3-baseline` | 5 | 0 | 0 | 1 | S7-r1 (discount change +5.75) |
+| `x3-answer-gate` | 4 | 2 | 0 | 0 | none found |
+| `x3-reserve-year` | 4 | 0 | 2 | 0 | S1-r3 (after the wrong `reject`) |
+
+**Remaining causes.** The harness limits no longer stop runs in these samples. The remaining failures come from verdicts: a wrong `reject` that the Lead trusted over the cited evidence (S1-r3), and `revise` verdicts on how volume and mix are defined (S1-r1, S7-r3). Gate 4 now turns each `revise` into extra work. Four of the six reports value volume at per-product prices (mix 0), while the skill asks for the earlier average price.
