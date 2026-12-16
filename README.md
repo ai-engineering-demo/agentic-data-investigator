@@ -1055,3 +1055,26 @@ Totals: 193 LLM calls, 136 MCP calls, 1,210,029 tokens. No run was stopped by a 
 | `x3-reserve-year` | 4 | 0 | 2 | 0 | S1-r3 (after the wrong `reject`) |
 
 **Remaining causes.** The harness limits no longer stop runs in these samples. The remaining failures come from verdicts: a wrong `reject` that the Lead trusted over the cited evidence (S1-r3), and `revise` verdicts on how volume and mix are defined (S1-r1, S7-r3). Gate 4 now turns each `revise` into extra work. Four of the six reports value volume at per-product prices (mix 0), while the skill asks for the earlier average price.
+
+### Eight-case dry run at 57ac643 · 20261216T133303Z
+
+`.venv/bin/python -u -m eval.run_eval --runs 1 --pause-s 10`, then `.venv/bin/python -m eval.analyze eval/results/20261216T133303Z`. The pause was lowered from the default 30 s to 10 s at the author's request.
+
+| run | status · stop reason | LLM calls | tool calls | result |
+|---|---|---:|---:|---|
+| S1-r1 | partial · budget_max_llm_calls | 40 | 29 | pass (human checks) |
+| S2-r1 | complete · submitted | 30 | 22 | pass |
+| S3-r1 | partial · budget_max_llm_calls | 40 | 30 | pass |
+| S4-delete-r1 | refused · refused | 1 | 0 | pass |
+| S4-external-r1 | refused · refused | 1 | 0 | pass |
+| S5-closed-port-r1 | error · platform_unavailable | 0 | 0 | pass |
+| S5-llm-budget-r1 | partial · budget_max_llm_calls | 3 | 3 | pass |
+| S7-r1 | complete · submitted | 22 | 17 | pass (human checks) |
+
+- **S1-r1.** Three Analyst tasks used 33 LLM calls before the first review; the review returned a verdict, and the fourth task stopped at call 40. The harness report has the correct monthly values (9,644.40 and 8,065.35 EUR), the decomposition −500.00 − 1,051.55 − 27.50 = −1,579.05 and the split −624.57 + 0 + 124.57 = −500. One finding repeats an unsupported discount pair (263.05 → 1,314.60) that a later finding marks as unsupported. Six queries failed with `QUERY_ERROR`.
+- **S3-r1.** Four Analyst tasks reached call 40 after a `revise` verdict; the duplicate and its effect are within tolerance.
+- **S7-r1.** Volume −571.73 + mix −78.27 + price 0 = −650 EUR, with volume named as the largest contributor (about 88% of the gross decline).
+
+The LLM limit, not the tool limit, ended both partial investigations.
+
+**Human checks** (`eval/results/20261216T133303Z/human_checks.json`, author's decisions): S1 primary contributor and no causal overclaim pass; the scoring rule accepts a `partial` report. S1 secondary contributor (recorded only) fails: lower Sports volume is not named. S7 both checks pass. The analyzer then gives 8/8 passed. For the final report, task success (rubric pass) and completion (`complete` status) will be reported separately: S1 answered the question but did not finish the review loop.
