@@ -8,6 +8,7 @@ PROMPTS.sub.md
 SPEC.sub.md
 
 README.sub.md
+report.md
 report.sub.md
 docs/*.sub.md
 skills/**/*.sub.md

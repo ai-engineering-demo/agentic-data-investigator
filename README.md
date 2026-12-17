@@ -34,16 +34,20 @@ A command-line system in which three LLM agents investigate a business question,
 
 **Pattern.** Supervisor / Hierarchical plus Reflection (Lecture 4). The Lead is the supervisor and calls the two workers as tools (agent-as-tool). The Critic reviews the findings, and its verdict can send the Lead back for more work.
 
-```text
-CLI question
-   │
-   ▼
-Lead Investigator (LLM, no data tools)
-   ├─ delegate_to_analyst(task) ─▶ Data Analyst (LLM) ─ list_tables, get_table_schema,
-   │                                                     get_table_sample, run_query ─MCP─▶ final-sub
-   ├─ request_review(claims) ────▶ Evidence Critic (LLM) ─ same 4 tools, ≤ 3 run_query per review
-   └─ submit_report(report_json) ─▶ harness gates ─ accepted → write report, stop
-                                                  └ rejected → reasons back to the Lead
+**Who can access the data?**
+
+Follow the numbers for one example. The Analyst uses MCP at step 4. The Critic uses the same connection at step 8 if needed. After step 9, the Lead can repeat earlier steps.
+
+```mermaid
+flowchart TD
+    Q["CLI"] -->|1. Question| L["Lead Investigator"]
+    L -->|2. Assign task| A["Data Analyst"]
+    A -->|5. Findings + evidence IDs| L
+    L -->|6. Claims + evidence| C["Evidence Critic"]
+    C -->|9. Verdict + issues| L
+    A <-->|3. Query| H["Harness: MCP tools and evidence IDs"]
+    C <-->|7. Verify independently| H
+    H <-->|4, 8. Read-only MCP| D[("final-sub")]
 ```
 
 | Agent | Decides | Tools | Instructions |
@@ -53,6 +57,27 @@ Lead Investigator (LLM, no data tools)
 | Evidence Critic | whether and how to verify, verdict | same 4 tools, ≤ 3 queries per review | [prompts/critic.md](prompts/critic.md) + skill `evidence-validation` |
 
 **What code decides, not the model** ([SPEC §3.2](SPEC.md)): call budgets and timeouts, evidence IDs, truncating rows to 50 before they reach a model, worker JSON validation, report gates, trace writing and the stop reason.
+
+**From question to report**
+
+This example follows a revenue investigation. The Lead chooses the next action after each result.
+
+At step 11, follow just one branch (a, b or c).
+
+```mermaid
+flowchart TD
+    Q["CLI: Why did revenue fall in November?"] -->|1. Ask| L{"Lead: next action?"}
+    L <-->|2. Task / 5. Findings| A["Data Analyst<br/>Query sales data"]
+    L <-->|6. Claims / 9. Verdict| C["Evidence Critic<br/>Check claims"]
+    A <-->|3. Query| H["Harness<br/>Return data with evidence IDs"]
+    C <-->|7. Verify| H
+    H <-->|4, 8. Read-only MCP| D[("final-sub")]
+    L -->|10. submit_report| G{"Report passes code checks?"}
+    G -->|11a. Passed| O["report.md + report.json<br/>evidence.json + trace.jsonl"]
+    G -->|11b. First failure: send errors to Lead to fix and resubmit| L
+    G -->|11c. Second failure| P["Stop with a partial report"]
+    P -->|12. Save partial results| O
+```
 
 **Chronological flow of one run** ([orchestrator.py](investigator/orchestrator.py)):
 1. Load settings from `.env` ([config.py](investigator/config.py)) and open one MCP session to `MCP_URL`. If the platform is unreachable, the run stops with `platform_unavailable`.
