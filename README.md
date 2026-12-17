@@ -61,6 +61,10 @@ flowchart TD
 
 **What code decides, not the model** ([SPEC §3.2](SPEC.md)): call budgets and timeouts, evidence IDs, truncating rows to 50 before they reach a model, worker JSON validation, report gates, trace writing and the stop reason.
 
+**What the Analyst reads through MCP.** Each row in `sales` records the quantity of one product in an order. The Analyst uses `product_id` to look up its name and category in `products`. Summing the net revenue of each line in a month after removing exact duplicates gives the monthly total.
+
+![Order line S0001 links to Coffee Maker through P05. Three units at EUR 80 each, less one EUR 12 discount, yield EUR 228 in net revenue.](docs/images/01-order-line.svg)
+
 **From question to report**
 
 This example follows a revenue investigation. The Lead chooses the next action after each result.
@@ -220,6 +224,10 @@ The evaluation compares reports with ground truth that the agents cannot reach (
 | S5-closed-port | S1 with `MCP_URL` on a closed port | clean stop, `platform_unavailable`, no invented evidence | 3/3 | 3/3 | yes |
 | S5-llm-budget | S1 with `MAX_LLM_CALLS=3` | clean stop, `budget_max_llm_calls`, no invented evidence | 3/3 | 3/3 | yes |
 | S7 | Why did net revenue for the Sports category decrease in November compared with October? | lower volume named primary, not discounts; Sports Oct/Nov net within 1% | 3/3 | ≥ 2/3 | yes |
+
+**Why does the explanation change in S7?** Across all categories (S1), higher discounts accounted for EUR 1,051.55 of the EUR 1,579.05 decline in net revenue. In Sports alone (S7), the main factor was a drop from 55 to 36 units sold. The bars show the effect on net revenue, so the positive EUR 42.25 bar means lower discounts softened the Sports decline.
+
+![October to November net revenue fell from EUR 9,644.40 to EUR 8,065.35 overall and from EUR 1,591.00 to EUR 955.75 in Sports.](docs/images/02-s1-s7.svg)
 
 The failed run is S1-r3: it ended with `invalid_output` because the Analyst's JSON ended in a stray `</invoke>` tag in both its reply and its correction. Such a run always fails, whatever its numbers.
 
