@@ -188,6 +188,10 @@
       "0"
     ],
     [
+      "Money-like numbers only in free text (assumptions, limitations, open questions; no evidence ID)",
+      "1 in 1/24 runs"
+    ],
+    [
       "`complete` runs with at least one Critic verdict",
       "100.0% (11/11)"
     ],
@@ -307,6 +311,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 1,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": [
         "tool_call QUERY_ERROR",
@@ -361,6 +366,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 1,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": [
         "tool_call LIMIT_REACHED",
@@ -414,6 +420,9 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [
+        100.0
+      ],
       "empty_steps": [
         "run_query returned 0 rows",
         "delegate stopped without a result"
@@ -466,6 +475,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": [
         "tool_call QUERY_ERROR"
@@ -510,6 +520,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": [
         "gate_rejected: gate 4: the latest verdict is 'revise'; delegate a corrective task, or request another review, or submit status 'partial'"
@@ -554,6 +565,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": [
         "tool_call LIMIT_REACHED"
@@ -598,6 +610,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": [
         "tool_call LIMIT_REACHED"
@@ -642,6 +655,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 1,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": [
         "tool_call QUERY_ERROR",
@@ -689,6 +703,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 1,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": [
         "tool_call LIMIT_REACHED",
@@ -727,6 +742,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": []
     },
@@ -761,6 +777,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": []
     },
@@ -795,6 +812,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": []
     },
@@ -829,6 +847,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": []
     },
@@ -863,6 +882,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": []
     },
@@ -897,6 +917,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": []
     },
@@ -931,6 +952,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": [
         "error platform_unavailable"
@@ -967,6 +989,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": [
         "error platform_unavailable"
@@ -1003,6 +1026,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": [
         "error platform_unavailable"
@@ -1039,6 +1063,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [
         "delegate stopped without a result"
       ],
@@ -1077,6 +1102,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [
         "delegate stopped without a result"
       ],
@@ -1115,6 +1141,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 0,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [
         "delegate stopped without a result"
       ],
@@ -1168,6 +1195,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 1,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": [
         "tool_call LIMIT_REACHED",
@@ -1220,6 +1248,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 1,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": [
         "tool_call QUERY_ERROR",
@@ -1278,6 +1307,7 @@
       "worker_recovered_correction": 0,
       "worker_corrected": 1,
       "new_delegation": false,
+      "unbacked_free_text_numbers": [],
       "empty_steps": [],
       "errors": [
         "tool_call LIMIT_REACHED",

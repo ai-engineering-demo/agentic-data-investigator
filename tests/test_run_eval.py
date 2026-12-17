@@ -156,6 +156,14 @@ def test_eval_json_records_the_policy_and_each_attempt_as_it_happens(
         "max_run_failures": 3,
     }
     assert (record["runs_per_case"], record["pause_s"], record["cases"]) == (1, 0, ["A", "B"])
+    assert record["scenarios"] == "scenarios.json"
+
+
+def test_scenarios_option_accepts_only_a_file_in_eval(capsys: pytest.CaptureFixture[str]) -> None:
+    for name in ("../scenarios.json", "missing.json"):
+        with pytest.raises(SystemExit):
+            run_eval.main(["--runs", "1", "--scenarios", name])
+        assert "--scenarios must name a file in eval/" in capsys.readouterr().err
 
 
 def test_configuration_error_stops_before_any_run(

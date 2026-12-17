@@ -1,4 +1,4 @@
-"""Run every case of `eval/scenarios.json` N times through the orchestrator (SPEC §5-6).
+"""Run every case of a scenario file (default `eval/scenarios.json`) N times through the orchestrator (SPEC §5-6).
 
 One run at a time. Writes `eval/results/<ts>/`: `eval.json` (what was run, the failure policy
 and every attempt) and one run directory per case repetition, each with `eval_case.json` and,
@@ -14,7 +14,11 @@ case does not expect, a configuration error or an exception in the runner. Repea
 The model endpoint is shared, so the runner waits `--pause-s` seconds before each run after
 the first (stage 9); `eval.json` records the value.
 
-Usage: python -m eval.run_eval --runs N [--pause-s SECONDS]
+`--scenarios` selects another scenario file in `eval/`, for example the supplementary checks in
+`scenarios_extra.json` (SPEC §6); `eval.json` records its file name so that the analyzer scores
+the runs with the same file.
+
+Usage: python -m eval.run_eval --runs N [--pause-s SECONDS] [--scenarios FILE]
 """
 
 import argparse
@@ -177,9 +181,11 @@ def attempt_case(case: dict[str, Any], repetition: int, results_dir: Path, secre
     return {**attempt, "status": result.status, "stop_reason": result.stop_reason, "classification": classification}
 
 
-def run_evaluation(cases: list[dict[str, Any]], runs: int, pause_s: float, results_dir: Path, secret: str) -> int:
+def run_evaluation(cases: list[dict[str, Any]], runs: int, pause_s: float, results_dir: Path, secret: str,
+                   scenarios: str = SCENARIOS_PATH.name) -> int:
     """Run every case `runs` times; write eval.json after each attempt. 0 when all ran, else 1."""
-    record: dict[str, Any] = {"runs_per_case": runs, "pause_s": pause_s, "cases": [case["id"] for case in cases],
+    record: dict[str, Any] = {"runs_per_case": runs, "pause_s": pause_s, "scenarios": scenarios,
+                              "cases": [case["id"] for case in cases],
                               "failure_policy": failure_policy(), "attempts": [], "completed": False}
     _write_json(results_dir / "eval.json", record)
     breaker = Breaker()
@@ -215,7 +221,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--runs", type=int, required=True, help="repetitions per case (1 = dry run, 3 = full)")
     parser.add_argument("--pause-s", type=float, default=PAUSE_S,
                         help=f"seconds to wait before each run after the first (default {PAUSE_S:g})")
+    parser.add_argument("--scenarios", default=SCENARIOS_PATH.name,
+                        help=f"scenario file in eval/ (default {SCENARIOS_PATH.name})")
     args = parser.parse_args(argv)
+    scenarios_path = SCENARIOS_PATH.parent / args.scenarios
+    if Path(args.scenarios).name != args.scenarios or not scenarios_path.is_file():
+        parser.error(f"--scenarios must name a file in eval/: {args.scenarios}")
     if args.runs < 1:
         parser.error("--runs must be at least 1")
     if args.pause_s < 0:
@@ -225,11 +236,11 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as error:
         print(f"Configuration error: {error}", file=sys.stderr)
         return 1
-    cases = json.loads(SCENARIOS_PATH.read_text(encoding="utf-8"))["cases"]
+    cases = json.loads(scenarios_path.read_text(encoding="utf-8"))["cases"]
     results_dir = RESULTS_DIR / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     results_dir.mkdir(parents=True)
     print(f"Results: {results_dir}")
-    code = run_evaluation(cases, args.runs, args.pause_s, results_dir, settings.lehmus_api_key)
+    code = run_evaluation(cases, args.runs, args.pause_s, results_dir, settings.lehmus_api_key, args.scenarios)
     print(f"Next: python -m eval.analyze {results_dir.relative_to(PROJECT_ROOT)}")
     return code
 

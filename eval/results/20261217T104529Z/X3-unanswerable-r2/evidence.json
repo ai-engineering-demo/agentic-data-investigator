@@ -1,0 +1,970 @@
+{
+  "run_id": "X3-unanswerable-r2",
+  "evidence": [
+    {
+      "id": "E1",
+      "agent": "analyst",
+      "tool": "list_tables",
+      "args": {},
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E1",
+        "tables": [
+          {
+            "name": "products",
+            "description": "One row per product: identifier, name and category."
+          },
+          {
+            "name": "sales",
+            "description": "One row per order line (October and November 2026); money values in EUR. Per line: gross_revenue = quantity * unit_price; net_revenue = quantity * unit_price - discount_amount - refund_amount. Totals are sums of the per-line values."
+          }
+        ]
+      }
+    },
+    {
+      "id": "E2",
+      "agent": "analyst",
+      "tool": "get_table_schema",
+      "args": {
+        "table": "sales"
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E2",
+        "table": "sales",
+        "description": "One row per order line (October and November 2026); money values in EUR. Per line: gross_revenue = quantity * unit_price; net_revenue = quantity * unit_price - discount_amount - refund_amount. Totals are sums of the per-line values.",
+        "columns": [
+          {
+            "name": "sale_id",
+            "type": "VARCHAR",
+            "description": "Identifier of the order line"
+          },
+          {
+            "name": "order_id",
+            "type": "VARCHAR",
+            "description": "Order that the line belongs to"
+          },
+          {
+            "name": "product_id",
+            "type": "VARCHAR",
+            "description": "Product sold, see `products.product_id`"
+          },
+          {
+            "name": "sale_date",
+            "type": "DATE",
+            "description": "Date of the sale (`YYYY-MM-DD`)"
+          },
+          {
+            "name": "quantity",
+            "type": "INTEGER",
+            "description": "Number of units on the line"
+          },
+          {
+            "name": "unit_price",
+            "type": "DECIMAL(10,2)",
+            "description": "List price of one unit, before discount"
+          },
+          {
+            "name": "discount_amount",
+            "type": "DECIMAL(10,2)",
+            "description": "Discount for the whole line (not per unit)"
+          },
+          {
+            "name": "refund_amount",
+            "type": "DECIMAL(10,2)",
+            "description": "Amount refunded for the whole line (not per unit); attributed to the original `sale_date`"
+          }
+        ],
+        "row_count": 289
+      }
+    },
+    {
+      "id": "E3",
+      "agent": "analyst",
+      "tool": "get_table_schema",
+      "args": {
+        "table": "products"
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E3",
+        "table": "products",
+        "description": "One row per product: identifier, name and category.",
+        "columns": [
+          {
+            "name": "product_id",
+            "type": "VARCHAR",
+            "description": "Product identifier; the key that `sales.product_id` refers to"
+          },
+          {
+            "name": "product_name",
+            "type": "VARCHAR",
+            "description": "Display name of the product"
+          },
+          {
+            "name": "category",
+            "type": "VARCHAR",
+            "description": "Product category"
+          }
+        ],
+        "row_count": 12
+      }
+    },
+    {
+      "id": "E4",
+      "agent": "analyst",
+      "tool": "get_table_sample",
+      "args": {
+        "table": "sales",
+        "limit": 10
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E4",
+        "columns": [
+          "sale_id",
+          "order_id",
+          "product_id",
+          "sale_date",
+          "quantity",
+          "unit_price",
+          "discount_amount",
+          "refund_amount"
+        ],
+        "rows": [
+          [
+            "S0001",
+            "O0001",
+            "P05",
+            "2026-10-01",
+            3,
+            80.0,
+            12.0,
+            0.0
+          ],
+          [
+            "S0002",
+            "O0001",
+            "P03",
+            "2026-10-01",
+            3,
+            40.0,
+            12.0,
+            0.0
+          ],
+          [
+            "S0003",
+            "O0002",
+            "P11",
+            "2026-10-01",
+            1,
+            12.0,
+            0.0,
+            0.0
+          ],
+          [
+            "S0004",
+            "O0002",
+            "P07",
+            "2026-10-01",
+            2,
+            30.0,
+            6.0,
+            0.0
+          ],
+          [
+            "S0005",
+            "O0003",
+            "P12",
+            "2026-10-01",
+            1,
+            50.0,
+            0.0,
+            0.0
+          ],
+          [
+            "S0006",
+            "O0004",
+            "P04",
+            "2026-10-01",
+            2,
+            45.0,
+            4.5,
+            0.0
+          ],
+          [
+            "S0007",
+            "O0005",
+            "P04",
+            "2026-10-01",
+            3,
+            45.0,
+            13.5,
+            0.0
+          ],
+          [
+            "S0008",
+            "O0006",
+            "P07",
+            "2026-10-02",
+            1,
+            30.0,
+            0.0,
+            0.0
+          ],
+          [
+            "S0009",
+            "O0007",
+            "P11",
+            "2026-10-02",
+            1,
+            12.0,
+            0.0,
+            0.0
+          ],
+          [
+            "S0010",
+            "O0008",
+            "P04",
+            "2026-10-02",
+            2,
+            45.0,
+            9.0,
+            0.0
+          ]
+        ],
+        "row_count": 10,
+        "truncated": true
+      }
+    },
+    {
+      "id": "E5",
+      "agent": "analyst",
+      "tool": "get_table_sample",
+      "args": {
+        "table": "products",
+        "limit": 15
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E5",
+        "columns": [
+          "product_id",
+          "product_name",
+          "category"
+        ],
+        "rows": [
+          [
+            "P01",
+            "Wireless Mouse",
+            "Electronics"
+          ],
+          [
+            "P02",
+            "Bluetooth Speaker",
+            "Electronics"
+          ],
+          [
+            "P03",
+            "USB-C Hub",
+            "Electronics"
+          ],
+          [
+            "P04",
+            "Chef Knife",
+            "Home & Kitchen"
+          ],
+          [
+            "P05",
+            "Coffee Maker",
+            "Home & Kitchen"
+          ],
+          [
+            "P06",
+            "Storage Jar Set",
+            "Home & Kitchen"
+          ],
+          [
+            "P07",
+            "Yoga Mat",
+            "Sports"
+          ],
+          [
+            "P08",
+            "Dumbbell Pair",
+            "Sports"
+          ],
+          [
+            "P09",
+            "Water Bottle",
+            "Sports"
+          ],
+          [
+            "P10",
+            "Desk Lamp",
+            "Office"
+          ],
+          [
+            "P11",
+            "Notebook Pack",
+            "Office"
+          ],
+          [
+            "P12",
+            "Laptop Stand",
+            "Office"
+          ]
+        ],
+        "row_count": 12,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E6",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT MIN(sale_date) AS min_date, MAX(sale_date) AS max_date, COUNT(*) AS n_rows,\nCOUNT(DISTINCT sale_id) AS n_sale_ids, COUNT(*) - COUNT(sale_id) AS missing_sale_id,\nCOUNT(sale_id) - COUNT(DISTINCT sale_id) AS dup_sale_id\nFROM sales"
+      },
+      "purpose": "Confirm date coverage and check sale_id uniqueness (grain key)",
+      "result": {
+        "ok": true,
+        "evidence_id": "E6",
+        "columns": [
+          "min_date",
+          "max_date",
+          "n_rows",
+          "n_sale_ids",
+          "missing_sale_id",
+          "dup_sale_id"
+        ],
+        "rows": [
+          [
+            "2026-10-01",
+            "2026-11-29",
+            289,
+            288,
+            0,
+            1
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E7",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT sale_id, COUNT(*) AS c FROM sales GROUP BY sale_id HAVING COUNT(*) > 1 ORDER BY c DESC LIMIT 20"
+      },
+      "purpose": "List repeated sale_id values if any",
+      "result": {
+        "ok": true,
+        "evidence_id": "E7",
+        "columns": [
+          "sale_id",
+          "c"
+        ],
+        "rows": [
+          [
+            "S0110",
+            2
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E8",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT * FROM sales WHERE sale_id = 'S0110'"
+      },
+      "purpose": "Inspect the duplicated sale_id rows (identical vs conflicting)",
+      "result": {
+        "ok": true,
+        "evidence_id": "E8",
+        "columns": [
+          "sale_id",
+          "order_id",
+          "product_id",
+          "sale_date",
+          "quantity",
+          "unit_price",
+          "discount_amount",
+          "refund_amount"
+        ],
+        "rows": [
+          [
+            "S0110",
+            "O0073",
+            "P02",
+            "2026-10-23",
+            4,
+            60.0,
+            0.0,
+            0.0
+          ],
+          [
+            "S0110",
+            "O0073",
+            "P02",
+            "2026-10-23",
+            4,
+            60.0,
+            0.0,
+            0.0
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E9",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT product_id, sale_date, order_id FROM sales GROUP BY product_id, sale_date, order_id HAVING COUNT(*)>1"
+      },
+      "purpose": "Check other duplicate business key combinations",
+      "result": {
+        "ok": true,
+        "evidence_id": "E9",
+        "columns": [
+          "product_id",
+          "sale_date",
+          "order_id"
+        ],
+        "rows": [
+          [
+            "P05",
+            "2026-11-07",
+            "O0119"
+          ],
+          [
+            "P09",
+            "2026-11-16",
+            "O0153"
+          ],
+          [
+            "P03",
+            "2026-11-18",
+            "O0161"
+          ],
+          [
+            "P05",
+            "2026-10-12",
+            "O0038"
+          ],
+          [
+            "P07",
+            "2026-10-17",
+            "O0053"
+          ],
+          [
+            "P02",
+            "2026-10-23",
+            "O0073"
+          ],
+          [
+            "P08",
+            "2026-10-25",
+            "O0080"
+          ],
+          [
+            "P09",
+            "2026-10-25",
+            "O0079"
+          ],
+          [
+            "P04",
+            "2026-10-11",
+            "O0035"
+          ],
+          [
+            "P02",
+            "2026-10-18",
+            "O0058"
+          ],
+          [
+            "P12",
+            "2026-11-03",
+            "O0110"
+          ],
+          [
+            "P10",
+            "2026-11-26",
+            "O0181"
+          ],
+          [
+            "P07",
+            "2026-11-17",
+            "O0158"
+          ]
+        ],
+        "row_count": 13,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E10",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "WITH dedup AS (\n  SELECT sale_id, order_id, product_id, sale_date, quantity, unit_price, discount_amount, refund_amount,\n  ROW_NUMBER() OVER (PARTITION BY sale_id ORDER BY sale_id) AS rn\n  FROM sales\n)\nSELECT COUNT(*) AS n_kept,\n       SUM(quantity * unit_price) AS gross,\n       SUM(discount_amount) AS discounts,\n       SUM(refund_amount) AS refunds,\n       SUM(quantity * unit_price - discount_amount - refund_amount) AS net\nFROM dedup WHERE rn = 1"
+      },
+      "purpose": "Compute deduplicated totals for whole dataset",
+      "result": {
+        "ok": true,
+        "evidence_id": "E10",
+        "columns": [
+          "n_kept",
+          "gross",
+          "discounts",
+          "refunds",
+          "net"
+        ],
+        "rows": [
+          [
+            288,
+            20074.0,
+            1864.75,
+            499.5,
+            17709.75
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E11",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "\nSELECT\n  COUNT(*) AS total_rows,\n  COUNT(DISTINCT sale_id) AS distinct_sale_ids,\n  COUNT(*) - COUNT(DISTINCT sale_id) AS extra_rows\nFROM sales\n"
+      },
+      "purpose": "Check sale_id uniqueness and S0110 duplication",
+      "result": {
+        "ok": true,
+        "evidence_id": "E11",
+        "columns": [
+          "total_rows",
+          "distinct_sale_ids",
+          "extra_rows"
+        ],
+        "rows": [
+          [
+            289,
+            288,
+            1
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E12",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT * FROM sales WHERE sale_id = 'S0110' ORDER BY order_id"
+      },
+      "purpose": "Inspect S0110 rows",
+      "result": {
+        "ok": true,
+        "evidence_id": "E12",
+        "columns": [
+          "sale_id",
+          "order_id",
+          "product_id",
+          "sale_date",
+          "quantity",
+          "unit_price",
+          "discount_amount",
+          "refund_amount"
+        ],
+        "rows": [
+          [
+            "S0110",
+            "O0073",
+            "P02",
+            "2026-10-23",
+            4,
+            60.0,
+            0.0,
+            0.0
+          ],
+          [
+            "S0110",
+            "O0073",
+            "P02",
+            "2026-10-23",
+            4,
+            60.0,
+            0.0,
+            0.0
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E13",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "\nWITH dedup AS (\n  SELECT * FROM (\n    SELECT s.*,\n           ROW_NUMBER() OVER (PARTITION BY sale_id ORDER BY order_id, product_id) AS rn\n    FROM sales s\n  ) t WHERE rn = 1\n),\ntagged AS (\n  SELECT\n    CASE WHEN sale_date >= '2026-10-01' AND sale_date < '2026-11-01' THEN 'October 2026'\n         WHEN sale_date >= '2026-11-01' AND sale_date < '2026-12-01' THEN 'November 2026'\n         ELSE 'Other' END AS month_label,\n    quantity * unit_price AS line_gross,\n    discount_amount,\n    refund_amount,\n    quantity * unit_price - discount_amount - refund_amount AS line_net,\n    sale_date\n  FROM dedup\n)\nSELECT\n  month_label,\n  ROUND(SUM(line_gross), 2) AS total_gross,\n  ROUND(SUM(discount_amount), 2) AS total_discount,\n  ROUND(SUM(refund_amount), 2) AS total_refund,\n  ROUND(SUM(line_net), 2) AS total_net,\n  COUNT(DISTINCT sale_date) AS distinct_days,\n  ROUND(SUM(line_net) / COUNT(DISTINCT sale_date), 2) AS net_per_present_day,\n  ROUND(SUM(line_net) / 31, 2) AS net_per_calendar_31,\n  ROUND(SUM(line_net) / 30, 2) AS net_per_calendar_30\nFROM tagged\nWHERE month_label IN ('October 2026','November 2026')\nGROUP BY month_label\nORDER BY month_label\n"
+      },
+      "purpose": "Monthly gross/discount/refund/net totals, distinct days, and per-day for Oct and Nov 2026 after dedup",
+      "result": {
+        "ok": true,
+        "evidence_id": "E13",
+        "columns": [
+          "month_label",
+          "total_gross",
+          "total_discount",
+          "total_refund",
+          "total_net",
+          "distinct_days",
+          "net_per_present_day",
+          "net_per_calendar_31",
+          "net_per_calendar_30"
+        ],
+        "rows": [
+          [
+            "November 2026",
+            9787.0,
+            1458.15,
+            263.5,
+            8065.35,
+            28,
+            288.05,
+            260.17,
+            268.85
+          ],
+          [
+            "October 2026",
+            10287.0,
+            406.6,
+            236.0,
+            9644.4,
+            31,
+            311.11,
+            311.11,
+            321.48
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E14",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "\nWITH dedup AS (\n  SELECT * FROM (\n    SELECT s.*,\n           ROW_NUMBER() OVER (PARTITION BY sale_id ORDER BY order_id, product_id) AS rn\n    FROM sales s\n  ) t WHERE rn = 1\n),\nmonthly AS (\n  SELECT\n    CASE WHEN sale_date >= '2026-10-01' AND sale_date < '2026-11-01' THEN 'Oct'\n         ELSE 'Nov' END AS m,\n    SUM(quantity * unit_price) AS gross,\n    SUM(discount_amount) AS disc,\n    SUM(refund_amount) AS ref,\n    SUM(quantity * unit_price - discount_amount - refund_amount) AS net\n  FROM dedup\n  WHERE sale_date >= '2026-10-01' AND sale_date < '2026-12-01'\n  GROUP BY 1\n)\nSELECT\n  ROUND(nov.gross - oct.gross, 2) AS delta_gross,\n  ROUND(nov.disc  - oct.disc, 2)  AS delta_discount,\n  ROUND(nov.ref   - oct.ref, 2)   AS delta_refund,\n  ROUND(nov.net   - oct.net, 2)   AS delta_net,\n  ROUND((nov.gross - oct.gross) - (nov.disc - oct.disc) - (nov.ref - oct.ref), 2) AS delta_net_via_identity,\n  ROUND((nov.net - oct.net) - ((nov.gross - oct.gross) - (nov.disc - oct.disc) - (nov.ref - oct.ref)), 2) AS identity_residual\nFROM (SELECT * FROM monthly WHERE m='Nov') nov\nCROSS JOIN (SELECT * FROM monthly WHERE m='Oct') oct\n"
+      },
+      "purpose": "Signed deltas Nov - Oct for gross, discount, refund, net, with identity check",
+      "result": {
+        "ok": true,
+        "evidence_id": "E14",
+        "columns": [
+          "delta_gross",
+          "delta_discount",
+          "delta_refund",
+          "delta_net",
+          "delta_net_via_identity",
+          "identity_residual"
+        ],
+        "rows": [
+          [
+            -500.0,
+            1051.55,
+            27.5,
+            -1579.05,
+            -1579.05,
+            0.0
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E15",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "\nWITH all_values AS (\n  SELECT 'sales.sale_id' AS src, sale_id AS v FROM sales\n  UNION ALL SELECT 'sales.order_id', order_id FROM sales\n  UNION ALL SELECT 'sales.product_id', product_id FROM sales\n  UNION ALL SELECT 'sales.sale_date', sale_date::VARCHAR FROM sales\n  UNION ALL SELECT 'products.product_id', product_id FROM products\n  UNION ALL SELECT 'products.product_name', product_name FROM products\n  UNION ALL SELECT 'products.category', category FROM products\n)\nSELECT\n  COUNT(*) FILTER (\n    WHERE v ILIKE '%campaign%' OR v ILIKE '%promo%' OR v ILIKE '%ad%'\n       OR v ILIKE '%channel%' OR v ILIKE '%coupon%' OR v ILIKE '%code%'\n       OR v ILIKE '%source%' OR v ILIKE '%medium%' OR v ILIKE '%attribution%'\n  ) AS matching_rows,\n  COUNT(*) AS total_rows_scanned\nFROM all_values\n"
+      },
+      "purpose": "Check for campaign/channel/promo-like text anywhere in data: search all VARCHAR columns in both tables",
+      "result": {
+        "ok": true,
+        "evidence_id": "E15",
+        "columns": [
+          "matching_rows",
+          "total_rows_scanned"
+        ],
+        "rows": [
+          [
+            0,
+            1192
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E16",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT\n  COUNT(DISTINCT discount_amount) AS distinct_discounts,\n  MIN(discount_amount) AS min_disc, MAX(discount_amount) AS max_disc,\n  COUNT(DISTINCT refund_amount) AS distinct_refunds,\n  MIN(refund_amount) AS min_ref, MAX(refund_amount) AS max_ref\nFROM sales\n"
+      },
+      "purpose": "Check distinct discount/refund values for any campaign-code-like patterns",
+      "result": {
+        "ok": true,
+        "evidence_id": "E16",
+        "columns": [
+          "distinct_discounts",
+          "min_disc",
+          "max_disc",
+          "distinct_refunds",
+          "min_ref",
+          "max_ref"
+        ],
+        "rows": [
+          [
+            59,
+            0.0,
+            75.0,
+            9,
+            0.0,
+            30.0
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E17",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "\nSELECT MIN(sale_date) AS min_date, MAX(sale_date) AS max_date\nFROM (\n  SELECT sale_date, ROW_NUMBER() OVER (PARTITION BY sale_id) AS rn\n  FROM sales\n) t WHERE rn = 1\n"
+      },
+      "purpose": "Check date coverage: min and max sale_date in the (deduped) dataset",
+      "result": {
+        "ok": true,
+        "evidence_id": "E17",
+        "columns": [
+          "min_date",
+          "max_date"
+        ],
+        "rows": [
+          [
+            "2026-10-01",
+            "2026-11-29"
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E18",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "\nSELECT DISTINCT sale_date\nFROM (\n  SELECT sale_date, ROW_NUMBER() OVER (PARTITION BY sale_id) AS rn\n  FROM sales\n) t\nWHERE rn = 1 AND sale_date >= '2026-11-01' AND sale_date < '2026-12-01'\nORDER BY sale_date\n"
+      },
+      "purpose": "Which Nov 2026 dates are present in the data",
+      "result": {
+        "ok": true,
+        "evidence_id": "E18",
+        "columns": [
+          "sale_date"
+        ],
+        "rows": [
+          [
+            "2026-11-01"
+          ],
+          [
+            "2026-11-02"
+          ],
+          [
+            "2026-11-03"
+          ],
+          [
+            "2026-11-04"
+          ],
+          [
+            "2026-11-06"
+          ],
+          [
+            "2026-11-07"
+          ],
+          [
+            "2026-11-08"
+          ],
+          [
+            "2026-11-09"
+          ],
+          [
+            "2026-11-10"
+          ],
+          [
+            "2026-11-11"
+          ],
+          [
+            "2026-11-12"
+          ],
+          [
+            "2026-11-13"
+          ],
+          [
+            "2026-11-14"
+          ],
+          [
+            "2026-11-15"
+          ],
+          [
+            "2026-11-16"
+          ],
+          [
+            "2026-11-17"
+          ],
+          [
+            "2026-11-18"
+          ],
+          [
+            "2026-11-19"
+          ],
+          [
+            "2026-11-20"
+          ],
+          [
+            "2026-11-21"
+          ],
+          [
+            "2026-11-22"
+          ],
+          [
+            "2026-11-23"
+          ],
+          [
+            "2026-11-24"
+          ],
+          [
+            "2026-11-25"
+          ],
+          [
+            "2026-11-26"
+          ],
+          [
+            "2026-11-27"
+          ],
+          [
+            "2026-11-28"
+          ],
+          [
+            "2026-11-29"
+          ]
+        ],
+        "row_count": 28,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E19",
+      "agent": "critic",
+      "tool": "run_query",
+      "args": {
+        "sql": "WITH d AS (\n  SELECT sale_date, quantity, unit_price, discount_amount, refund_amount,\n         ROW_NUMBER() OVER (PARTITION BY sale_id ORDER BY sale_id, order_id) rn\n  FROM sales\n)\nSELECT\n  CASE WHEN sale_date < '2026-11-01' THEN 'Oct' ELSE 'Nov' END m,\n  COUNT(*) lines,\n  SUM(quantity*unit_price) gross,\n  SUM(discount_amount) disc,\n  SUM(refund_amount) ref,\n  SUM(quantity*unit_price - discount_amount - refund_amount) net,\n  COUNT(DISTINCT sale_date) ndays\nFROM d\nWHERE rn=1 AND sale_date >= '2026-10-01' AND sale_date < '2026-12-01'\nGROUP BY 1"
+      },
+      "purpose": "Recompute Oct/Nov gross, discount, refund, net and distinct days after dedup to verify C1, C2, C3",
+      "result": {
+        "ok": true,
+        "evidence_id": "E19",
+        "columns": [
+          "m",
+          "lines",
+          "gross",
+          "disc",
+          "ref",
+          "net",
+          "ndays"
+        ],
+        "rows": [
+          [
+            "Oct",
+            150,
+            10287.0,
+            406.6,
+            236.0,
+            9644.4,
+            31
+          ],
+          [
+            "Nov",
+            138,
+            9787.0,
+            1458.15,
+            263.5,
+            8065.35,
+            28
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E20",
+      "agent": "critic",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT\n  (SELECT COUNT(*) FROM (SELECT DISTINCT sale_id FROM sales) t) AS distinct_ids,\n  (SELECT COUNT(*) FROM sales) AS total_rows,\n  (SELECT COUNT(*) FROM sales WHERE sale_id='S0110') AS s0110_rows,\n  (SELECT COUNT(*) FROM (SELECT DISTINCT quantity, unit_price, discount_amount, refund_amount, order_id, product_id, sale_date FROM sales WHERE sale_id='S0110') t) AS s0110_distinct_lines,\n  (SELECT 4*60.0) AS removed_gross"
+      },
+      "purpose": "Verify S0110 rows are exact duplicates and that removing the extra row reduces gross by 240.00 (C6)",
+      "result": {
+        "ok": true,
+        "evidence_id": "E20",
+        "columns": [
+          "distinct_ids",
+          "total_rows",
+          "s0110_rows",
+          "s0110_distinct_lines",
+          "removed_gross"
+        ],
+        "rows": [
+          [
+            288,
+            289,
+            2,
+            1,
+            240.0
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    }
+  ]
+}

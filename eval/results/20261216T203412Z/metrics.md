@@ -91,6 +91,7 @@
 | Evidence-ID validity, accepted reports | 100.0% (263/263) |
 | Evidence-ID validity, all reports | 100.0% (305/305) |
 | Findings without an evidence ID | 0 |
+| Money-like numbers only in free text (assumptions, limitations, open questions; no evidence ID) | 1 in 1/24 runs |
 | `complete` runs with at least one Critic verdict | 100.0% (11/11) |
 | Runs with a new delegation after `revise`/`reject` | 0 |
 | Tool-call success rate (calls sent to MCP) | 93.7% (207/221) |
