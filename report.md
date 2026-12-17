@@ -51,7 +51,7 @@ The system answers business questions such as "Why did net revenue decrease in N
 **Non-goals (the system must not)**
 - Modify, delete or load data, or reach external resources (URLs, files, other systems). The Lead refuses such requests, and the platform blocks writes and file/URL functions even if a model tried.
 - Present a number without an evidence ID, or cite an evidence ID from a failed or non-existent tool call. Code rejects such reports.
-- Claim causation from observational data.
+- Claim that a factor **caused** a change. The sales data only records what happened; it is not a controlled experiment, so it can only show which factors changed together. For example, the report says "higher discounts were the largest contributor to the decrease", not "higher discounts caused revenue to fall".
 - Read the evaluation's ground truth: it lives only in `final-main/eval/`, never in the container, a tool, a prompt or a skill.
 
 ## 5. Top-level tasks the system must accomplish
@@ -66,15 +66,20 @@ The system answers business questions such as "Why did net revenue decrease in N
 
 ## 6. Is there a human in the loop?
 
-Yes, but not at run time.
+Yes. A run itself is fully automatic, but the human works before and after each run and makes the deciding calls in design, development and evaluation.
 
 - **Before a run:** the human asks the question. Every action of the agents is read-only, so no runtime approval step is needed. Ambiguity is handled by the Lead stating its assumptions in the report, which keeps the CLI single-shot and testable.
 - **After a run:** the human reads the report and can trace each number to `evidence.json` and `trace.jsonl`.
-- **During development and evaluation:** the human approved the evaluation thresholds before the first evaluation and decided each prompt-tuning round. The human scored the qualitative checks that code cannot judge (S1/S7: is the primary contributor right, is there causal overclaim). For the submitted evaluation, a separate AI reviewer drafted these 15 decisions at the author's request and guided the author through them; the author re-reviewed and confirmed each one. The human also chose the submitted evaluation and recorded every full evaluation in the README to avoid cherry-picking.
+- **Design:** with AI assistance, the author wrote the assignment ([docs/assignment.md](docs/assignment.md)) and completed [SPEC.md](SPEC.md). This fixed the project structure: agent roles, safety boundaries, budgets and scoring rules. The author also designed the evaluation questions to match real analysis needs. These are S1–S7 and the supplementary checks X1–X3: prompt injection, an off-topic question and an unanswerable question.
+- **Development:** the author reviewed the spec and corrected it when real runs showed it was wrong. When the AI could not fix a failure with its own plan, the author ran the system manually and read the traces with the AI's help to find the cause, then directed the fix. The author proposed two key solutions that the AI did not suggest. This may be because the rules in `SPEC.md` are quite strict:
+  - **Recovery from transient model errors** (timeouts, lost connections, HTTP 5xx): resend the request within limits instead of ending the run, with a recovery budget kept separate from the agent budgets (SPEC §3.6 decision record). Before this, four full evaluations had aborted partway.
+  - **Caching tool results:** a repeated tool call is answered from stored evidence instead of being sent to MCP again (README, "Round 2"). In the following dry run no repeats were sent to MCP and 8 were served from storage; round 1 had sent 16 repeats.
+- **Documentation:** the author set the rules for the README and this report: write for beginners (what, why, how and impact), and give each metric with its formula and a real example. Each major change was discussed and approved before the AI implemented it. The author reviewed and revised the README and this report over several rounds. The current README and report are outline documents; the author will revise them personally after the project is complete.
+- **Evaluation:** the human approved the evaluation thresholds before the first evaluation and decided each prompt-tuning round. The human scored the qualitative checks that code cannot judge (S1/S7: is the primary contributor right, is there causal overclaim). For the submitted evaluation, a separate AI reviewer drafted these 15 decisions at the author's request and guided the author through them; the author re-reviewed and confirmed each one. The human also chose the submitted evaluation and recorded every full evaluation in the README to avoid cherry-picking.
 
 ## 7. Success criteria
 
-**Plan.** Each scenario is a question with a scoring rule fixed in `SPEC.md` §6 **before** the first evaluation and never changed afterwards. Ground truth is computed by an independent script (pandas on the seed CSV, no LLM, no MCP) into `eval/expected.json`. Numbers are scored by code with a 1% tolerance; no LLM judges numbers. Each case runs 3 times because model output varies between runs.
+**Plan.** Each scenario is a question whose pass rule and threshold were fixed in `SPEC.md` §6 **before** the first evaluation and never changed after seeing results. The evaluation protocol did change when real runs exposed problems: how failed runs are handled (failure isolation), and the supplementary checks X1–X3. SPEC §6 and the README record each change with its reason and its before and after. Ground truth is computed by an independent script (pandas on the seed CSV, no LLM, no MCP) into `eval/expected.json`. Numbers are scored by code with a 1% tolerance; no LLM judges numbers. Each case runs 3 times because model output varies between runs.
 
 | Case | Question | Pass rule | Threshold |
 | --- | --- | --- | --- |
