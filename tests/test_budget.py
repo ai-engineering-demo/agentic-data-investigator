@@ -39,6 +39,25 @@ def test_max_tool_calls() -> None:
     assert raised_limit(lambda: budget.check_tool_call("critic", "run_query")) == "max_tool_calls"
 
 
+def test_critic_reserve_survives_delegations_and_reviews() -> None:
+    budget = make_budget(MAX_TOOL_CALLS="30")
+    for count in (10, 10, 7):
+        budget.check_round()
+        for _ in range(count):
+            budget.check_tool_call("analyst", "run_query")
+    assert raised_limit(lambda: budget.check_tool_call("analyst", "list_tables")) == "critic_reserve"
+    assert budget.counters.tool_calls == 27 and budget.analyst_tool_calls == 7
+    budget.start_review()
+    budget.check_tool_call("critic", "run_query")
+    # After a review the reserve still holds: a follow-up task cannot use the next review's calls.
+    budget.check_round()
+    assert raised_limit(lambda: budget.check_tool_call("analyst", "run_query")) == "critic_reserve"
+    budget.start_review()
+    budget.check_tool_call("critic", "run_query")
+    budget.check_tool_call("critic", "run_query")
+    assert raised_limit(lambda: budget.check_tool_call("critic", "run_query")) == "max_tool_calls"
+
+
 def test_analyst_cap_is_per_delegation() -> None:
     budget = make_budget(ANALYST_MAX_TOOL_CALLS="1")
     budget.check_round()
@@ -65,3 +84,18 @@ def test_run_timeout() -> None:
     budget.check_llm_call()
     now[0] = 10.0
     assert raised_limit(budget.check_llm_call) == "run_timeout_s"
+
+
+def test_time_lost_to_a_failed_model_request_is_not_run_time() -> None:
+    now = [0.0]
+    budget = make_budget(clock=lambda: now[0], RUN_TIMEOUT_S="10", LLM_RECOVERY_MAX_S="5", LLM_RETRIES="1")
+    now[0] = 3.0
+    budget.stop_clock(failed_request_s=2.0)  # the request that just failed took 2 of these 3 s
+    now[0] = 5.0
+    assert (budget.elapsed_s(), budget.lost_s()) == (1.0, 4.0)
+    budget.restart_clock()
+    now[0] = 6.0
+    assert (budget.elapsed_s(), budget.recovery_left_s()) == (2.0, 1.0)
+    assert budget.can_resend(0) and not budget.can_resend(1)
+    now[0] = 12.0  # wall time 12 s, run time 8 s
+    budget.check_llm_call()

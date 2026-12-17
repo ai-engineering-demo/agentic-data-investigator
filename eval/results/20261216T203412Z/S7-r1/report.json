@@ -1,0 +1,184 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue for the Sports category decrease in November compared with October?",
+  "assumptions": [
+    "October = 2026-10-01 to 2026-10-31 (full month).",
+    "November = 2026-11-01 to 2026-11-30, but the data only covers through 2026-11-29, so November 30 is missing and all November figures are partial.",
+    "Net revenue = gross revenue - discounts - refunds; gross = quantity x unit price.",
+    "Figures are deduplicated on identical order lines sharing the same sale_id (documented one-row-per-order-line grain)."
+  ],
+  "metric_definitions": [
+    {
+      "name": "Gross revenue",
+      "definition": "sum(quantity * unit price), before deductions"
+    },
+    {
+      "name": "Net revenue",
+      "definition": "gross revenue - discounts - refunds"
+    },
+    {
+      "name": "Volume effect",
+      "definition": "change in units sold valued at the earlier (October) average price per unit"
+    },
+    {
+      "name": "Price+mix effect",
+      "definition": "Δgross - volume effect; since no product price changed, the price effect is 0 and this residual represents mix"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Sports net revenue fell from 1591.00 EUR (Oct) to 955.75 EUR (Nov), a decrease of 635.25 EUR (about -39.9%)",
+      "value": -635.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E10"
+      ]
+    },
+    {
+      "claim": "Decomposition: Δnet -635.25 = Δgross (-650.00) - Δdiscount (-42.25) - Δrefund (+27.50)",
+      "value": -635.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E10"
+      ]
+    },
+    {
+      "claim": "Volume (units sold) fell from 55 to 36 (-19 units); order lines fell from 30 to 20",
+      "value": -19,
+      "unit": "units",
+      "evidence_ids": [
+        "E10"
+      ]
+    },
+    {
+      "claim": "Volume effect on Δgross ≈ -571.73 EUR; price+mix effect ≈ -78.27 EUR (no product price changed, so price effect = 0 and this is mix/residual)",
+      "value": -571.73,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E10"
+      ]
+    },
+    {
+      "claim": "The decline is a real per-day drop, not only a missing-Nov-30 coverage artifact: average net per calendar day fell from 51.32 EUR (19 selling days) to 31.86 EUR (14 selling days), -37.9%",
+      "value": -37.9,
+      "unit": "%",
+      "evidence_ids": [
+        "E6",
+        "E13",
+        "E16"
+      ]
+    },
+    {
+      "claim": "Largest driver: Dumbbell Pair (P08) net fell 739.75 -> 302.50 EUR, -437.25 EUR (68.8% of Δnet), on quantity 14->6 units at an unchanged 55.00 price (includes the Nov refund)",
+      "value": -437.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14",
+        "E15"
+      ]
+    },
+    {
+      "claim": "Second driver: Water Bottle (P09) net fell 326.25 -> 215.25 EUR, -111.00 EUR (17.5% of Δnet), on quantity 23->15 units at an unchanged 15.00 price",
+      "value": -111.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14",
+        "E18"
+      ]
+    },
+    {
+      "claim": "Third driver: Yoga Mat (P07) net fell 525.00 -> 438.00 EUR, -87.00 EUR (13.7% of Δnet), on quantity 18->15 units at an unchanged 30.00 price",
+      "value": -87.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14"
+      ]
+    },
+    {
+      "claim": "Sum of the three product net changes (-437.25 - 111.00 - 87.00 = -635.25 EUR) reconciles exactly to Δnet; all three products declined, none increased, and no product unit price changed",
+      "value": -635.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14",
+        "E15",
+        "E18"
+      ]
+    },
+    {
+      "claim": "The single November Sports refund (27.50 EUR) was on order line S0222, product P08 Dumbbell Pair, dated 2026-11-15",
+      "value": 27.5,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E15"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "The decline is driven mainly by lower sales volume (fewer units/order lines), not by lower prices. Contributing factor, not a causal claim.",
+      "result": "supported",
+      "evidence_ids": [
+        "E10",
+        "E14"
+      ]
+    },
+    {
+      "text": "Product prices fell, reducing net revenue (price effect). Contributing factor, not a causal claim.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E14"
+      ]
+    },
+    {
+      "text": "November under-statement is largely a data-coverage artifact (Nov 30 missing). Contributing factor, not a causal claim.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E6",
+        "E13",
+        "E16"
+      ]
+    },
+    {
+      "text": "Discounts/refunds (not volume) are the main driver of the net decline. Contributing factor, not a causal claim.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E10"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "One duplicate order line (sale_id S0110, product P02) was fully identical and removed via SELECT DISTINCT (2 raw rows -> 1). It is not in the Sports category, so Sports figures are unaffected.",
+      "effect": "No effect on any Sports figure",
+      "evidence_ids": [
+        "E7",
+        "E8",
+        "E9"
+      ]
+    },
+    {
+      "issue": "November data is incomplete: it ends 2026-11-29, so 2026-11-30 is missing; all November figures are partial and the 30-day per-day denominator slightly under-weights November.",
+      "effect": "November net (955.75 EUR) understates the full month; a per-day comparison was used to confirm the decline is real",
+      "evidence_ids": [
+        "E6"
+      ]
+    },
+    {
+      "issue": "The price/mix split could not be computed as separate SQL columns due to the tool-call limit; it is combined as Δgross - volume = -78.27 EUR.",
+      "effect": "Price and mix are reported together; since product prices did not change, price effect = 0 and the -78.27 is the mix/residual",
+      "evidence_ids": [
+        "E10"
+      ]
+    }
+  ],
+  "limitations": [
+    "These are contributing factors in observational data, not causes of customer behaviour.",
+    "November is a partial month (ends 2026-11-29); full-month November net revenue is unavailable.",
+    "Only product-level (no brand/subcategory) breakdown is available.",
+    "Price and mix effects are combined rather than split separately."
+  ],
+  "open_questions": [
+    "What is the full November 30 contribution once that day's data is available?",
+    "Why did order volume for all three Sports products fall (e.g. seasonality, demand shift) - not determinable from this data."
+  ]
+}

@@ -1,0 +1,133 @@
+{
+  "status": "complete",
+  "question": "Are there duplicated sales records, and how do they affect October revenue?",
+  "assumptions": [
+    "'October' refers to October 2026, the October month covered by the data (period 2026-10-01 inclusive to 2026-11-01 exclusive).",
+    "Deduplication = keep exactly one copy per fully-identical (all-columns) row group at the table's documented grain (one row per order line, key sale_id).",
+    "Revenue is measured in EUR; discount_amount and refund_amount are per line (not per unit), so each is subtracted once per row."
+  ],
+  "metric_definitions": [
+    {
+      "name": "Gross revenue",
+      "definition": "sum(quantity × unit_price) over the rows in scope, before discounts and refunds."
+    },
+    {
+      "name": "Net revenue",
+      "definition": "Gross revenue − sum(discount_amount) − sum(refund_amount); discounts and refunds are per line."
+    },
+    {
+      "name": "Duplicated row",
+      "definition": "A row whose sale_id (order-line identifier) appears more than once and is identical on all columns; dedup keeps one copy and removes n−1 per group of n."
+    },
+    {
+      "name": "Duplicate effect",
+      "definition": "gross_all − gross_dedup (and same for net), i.e. the revenue over-stated by the removed duplicate rows."
+    }
+  ],
+  "findings": [
+    {
+      "claim": "The sales table's grain is one row per order line with sale_id as the identifier; discount_amount and refund_amount are per line, not per unit.",
+      "value": null,
+      "unit": "",
+      "evidence_ids": [
+        "E2"
+      ]
+    },
+    {
+      "claim": "The data covers October 2026 (151 rows) and November 2026 (138 rows), 289 rows total.",
+      "value": 289,
+      "unit": "rows",
+      "evidence_ids": [
+        "E5",
+        "E6"
+      ]
+    },
+    {
+      "claim": "There is exactly one duplicated order-line group overall: sale_id S0110, appearing 2 times with fully identical rows; 288 distinct sale_ids out of 289 rows.",
+      "value": 1,
+      "unit": "duplicate groups",
+      "evidence_ids": [
+        "E7",
+        "E8",
+        "E9"
+      ]
+    },
+    {
+      "claim": "In October 2026 (2026-10-01 to 2026-11-01) the S0110 group (2026-10-23) is the only duplicate, so deduplication removes exactly 1 row (151 → 150).",
+      "value": 1,
+      "unit": "rows removed",
+      "evidence_ids": [
+        "E10",
+        "E12",
+        "E9"
+      ]
+    },
+    {
+      "claim": "October 2026 gross revenue over all 151 rows is 10,527.00 EUR; net revenue is 9,884.40 EUR.",
+      "value": 10527.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E13"
+      ]
+    },
+    {
+      "claim": "October 2026 gross revenue after deduplication (150 rows) is 10,287.00 EUR; net is 9,644.40 EUR.",
+      "value": 10287.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E13"
+      ]
+    },
+    {
+      "claim": "The duplicate row S0110 (4 × 60.00, no discount/refund) overstates October gross and net revenue by 240.00 EUR each (10,527 − 10,287; 9,884.4 − 9,644.4).",
+      "value": 240.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E13",
+        "E14"
+      ]
+    },
+    {
+      "claim": "No conflicting (non-identical) rows sharing an identifier were detected; the only duplicate group S0110 is identical on all columns.",
+      "value": null,
+      "unit": "",
+      "evidence_ids": [
+        "E8"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "One order line (S0110) was recorded twice, contributing to an overstatement of October revenue rather than a genuine second sale.",
+      "result": "supported",
+      "evidence_ids": [
+        "E8",
+        "E9",
+        "E13"
+      ]
+    },
+    {
+      "text": "Conflicting (non-identical) rows sharing an identifier could be inflating October revenue.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E8"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "One duplicated order-line record: sale_id S0110 (2026-10-23) appears twice, fully identical on all columns.",
+      "effect": "Summing all rows overstates October gross and net revenue by 240.00 EUR (2.3% of deduped gross). Deduplicated figures (150 rows) should be used as primary: gross 10,287.00 EUR, net 9,644.40 EUR; original figures (151 rows) were 10,527.00 EUR gross / 9,884.40 EUR net.",
+      "evidence_ids": [
+        "E8",
+        "E9",
+        "E13"
+      ]
+    }
+  ],
+  "limitations": [
+    "An earlier analyst aggregate query used a CROSS JOIN that inflated rows; it was discarded and the clean aggregate (E13) is used instead.",
+    "The absence of conflicting rows rests on the duplicate-group query result (S0110 with all columns identical); a dedicated conflicting-row query was not separately run."
+  ],
+  "open_questions": []
+}

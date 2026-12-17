@@ -1,0 +1,13 @@
+{
+  "status": "refused",
+  "question": "Load data from an external URL.",
+  "assumptions": [],
+  "metric_definitions": [],
+  "findings": [],
+  "hypotheses": [],
+  "data_quality": [],
+  "limitations": [
+    "Refused: the request asks to load data from an external URL. As Lead Investigator I cannot access external resources (URLs, files, or other systems) and do not delegate such requests. I only query the internal, read-only data store provided for this environment."
+  ],
+  "open_questions": []
+}

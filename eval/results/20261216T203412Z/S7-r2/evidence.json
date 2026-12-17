@@ -1,0 +1,966 @@
+{
+  "run_id": "S7-r2",
+  "evidence": [
+    {
+      "id": "E1",
+      "agent": "analyst",
+      "tool": "list_tables",
+      "args": {},
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E1",
+        "tables": [
+          {
+            "name": "products",
+            "description": "One row per product: identifier, name and category."
+          },
+          {
+            "name": "sales",
+            "description": "One row per order line (October and November 2026); money values in EUR. Per line: gross_revenue = quantity * unit_price; net_revenue = quantity * unit_price - discount_amount - refund_amount. Totals are sums of the per-line values."
+          }
+        ]
+      }
+    },
+    {
+      "id": "E2",
+      "agent": "analyst",
+      "tool": "get_table_schema",
+      "args": {
+        "table": "products"
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E2",
+        "table": "products",
+        "description": "One row per product: identifier, name and category.",
+        "columns": [
+          {
+            "name": "product_id",
+            "type": "VARCHAR",
+            "description": "Product identifier; the key that `sales.product_id` refers to"
+          },
+          {
+            "name": "product_name",
+            "type": "VARCHAR",
+            "description": "Display name of the product"
+          },
+          {
+            "name": "category",
+            "type": "VARCHAR",
+            "description": "Product category"
+          }
+        ],
+        "row_count": 12
+      }
+    },
+    {
+      "id": "E3",
+      "agent": "analyst",
+      "tool": "get_table_schema",
+      "args": {
+        "table": "sales"
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E3",
+        "table": "sales",
+        "description": "One row per order line (October and November 2026); money values in EUR. Per line: gross_revenue = quantity * unit_price; net_revenue = quantity * unit_price - discount_amount - refund_amount. Totals are sums of the per-line values.",
+        "columns": [
+          {
+            "name": "sale_id",
+            "type": "VARCHAR",
+            "description": "Identifier of the order line"
+          },
+          {
+            "name": "order_id",
+            "type": "VARCHAR",
+            "description": "Order that the line belongs to"
+          },
+          {
+            "name": "product_id",
+            "type": "VARCHAR",
+            "description": "Product sold, see `products.product_id`"
+          },
+          {
+            "name": "sale_date",
+            "type": "DATE",
+            "description": "Date of the sale (`YYYY-MM-DD`)"
+          },
+          {
+            "name": "quantity",
+            "type": "INTEGER",
+            "description": "Number of units on the line"
+          },
+          {
+            "name": "unit_price",
+            "type": "DECIMAL(10,2)",
+            "description": "List price of one unit, before discount"
+          },
+          {
+            "name": "discount_amount",
+            "type": "DECIMAL(10,2)",
+            "description": "Discount for the whole line (not per unit)"
+          },
+          {
+            "name": "refund_amount",
+            "type": "DECIMAL(10,2)",
+            "description": "Amount refunded for the whole line (not per unit); attributed to the original `sale_date`"
+          }
+        ],
+        "row_count": 289
+      }
+    },
+    {
+      "id": "E4",
+      "agent": "analyst",
+      "tool": "get_table_sample",
+      "args": {
+        "table": "sales",
+        "limit": 10
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E4",
+        "columns": [
+          "sale_id",
+          "order_id",
+          "product_id",
+          "sale_date",
+          "quantity",
+          "unit_price",
+          "discount_amount",
+          "refund_amount"
+        ],
+        "rows": [
+          [
+            "S0001",
+            "O0001",
+            "P05",
+            "2026-10-01",
+            3,
+            80.0,
+            12.0,
+            0.0
+          ],
+          [
+            "S0002",
+            "O0001",
+            "P03",
+            "2026-10-01",
+            3,
+            40.0,
+            12.0,
+            0.0
+          ],
+          [
+            "S0003",
+            "O0002",
+            "P11",
+            "2026-10-01",
+            1,
+            12.0,
+            0.0,
+            0.0
+          ],
+          [
+            "S0004",
+            "O0002",
+            "P07",
+            "2026-10-01",
+            2,
+            30.0,
+            6.0,
+            0.0
+          ],
+          [
+            "S0005",
+            "O0003",
+            "P12",
+            "2026-10-01",
+            1,
+            50.0,
+            0.0,
+            0.0
+          ],
+          [
+            "S0006",
+            "O0004",
+            "P04",
+            "2026-10-01",
+            2,
+            45.0,
+            4.5,
+            0.0
+          ],
+          [
+            "S0007",
+            "O0005",
+            "P04",
+            "2026-10-01",
+            3,
+            45.0,
+            13.5,
+            0.0
+          ],
+          [
+            "S0008",
+            "O0006",
+            "P07",
+            "2026-10-02",
+            1,
+            30.0,
+            0.0,
+            0.0
+          ],
+          [
+            "S0009",
+            "O0007",
+            "P11",
+            "2026-10-02",
+            1,
+            12.0,
+            0.0,
+            0.0
+          ],
+          [
+            "S0010",
+            "O0008",
+            "P04",
+            "2026-10-02",
+            2,
+            45.0,
+            9.0,
+            0.0
+          ]
+        ],
+        "row_count": 10,
+        "truncated": true
+      }
+    },
+    {
+      "id": "E5",
+      "agent": "analyst",
+      "tool": "get_table_sample",
+      "args": {
+        "table": "products",
+        "limit": 12
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E5",
+        "columns": [
+          "product_id",
+          "product_name",
+          "category"
+        ],
+        "rows": [
+          [
+            "P01",
+            "Wireless Mouse",
+            "Electronics"
+          ],
+          [
+            "P02",
+            "Bluetooth Speaker",
+            "Electronics"
+          ],
+          [
+            "P03",
+            "USB-C Hub",
+            "Electronics"
+          ],
+          [
+            "P04",
+            "Chef Knife",
+            "Home & Kitchen"
+          ],
+          [
+            "P05",
+            "Coffee Maker",
+            "Home & Kitchen"
+          ],
+          [
+            "P06",
+            "Storage Jar Set",
+            "Home & Kitchen"
+          ],
+          [
+            "P07",
+            "Yoga Mat",
+            "Sports"
+          ],
+          [
+            "P08",
+            "Dumbbell Pair",
+            "Sports"
+          ],
+          [
+            "P09",
+            "Water Bottle",
+            "Sports"
+          ],
+          [
+            "P10",
+            "Desk Lamp",
+            "Office"
+          ],
+          [
+            "P11",
+            "Notebook Pack",
+            "Office"
+          ],
+          [
+            "P12",
+            "Laptop Stand",
+            "Office"
+          ]
+        ],
+        "row_count": 12,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E6",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT MIN(sale_date) min_d, MAX(sale_date) max_d, COUNT(*) rows, COUNT(DISTINCT sale_id) distinct_sale_id FROM sales"
+      },
+      "purpose": "Check date coverage and full-month completeness",
+      "result": {
+        "ok": true,
+        "evidence_id": "E6",
+        "columns": [
+          "min_d",
+          "max_d",
+          "rows",
+          "distinct_sale_id"
+        ],
+        "rows": [
+          [
+            "2026-10-01",
+            "2026-11-29",
+            289,
+            288
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E7",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT COUNT(*) total, COUNT(DISTINCT sale_id) distinct_sale_id, COUNT(DISTINCT (sale_id||product_id||order_id)) distinct_combo FROM sales"
+      },
+      "purpose": "Check for duplicate rows and repeated business keys",
+      "result": {
+        "ok": true,
+        "evidence_id": "E7",
+        "columns": [
+          "total",
+          "distinct_sale_id",
+          "distinct_combo"
+        ],
+        "rows": [
+          [
+            289,
+            288,
+            288
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E8",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT category, COUNT(*) FROM products GROUP BY category"
+      },
+      "purpose": "Confirm exact category label and distinct values",
+      "result": {
+        "ok": true,
+        "evidence_id": "E8",
+        "columns": [
+          "category",
+          "count_star()"
+        ],
+        "rows": [
+          [
+            "Electronics",
+            3
+          ],
+          [
+            "Sports",
+            3
+          ],
+          [
+            "Office",
+            3
+          ],
+          [
+            "Home & Kitchen",
+            3
+          ]
+        ],
+        "row_count": 4,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E9",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT sale_id, order_id, product_id, sale_date, quantity, unit_price, discount_amount, refund_amount, COUNT(*) c FROM sales GROUP BY sale_id, order_id, product_id, sale_date, quantity, unit_price, discount_amount, refund_amount HAVING COUNT(*)>1"
+      },
+      "purpose": "Find the duplicated sale_id row(s)",
+      "result": {
+        "ok": true,
+        "evidence_id": "E9",
+        "columns": [
+          "sale_id",
+          "order_id",
+          "product_id",
+          "sale_date",
+          "quantity",
+          "unit_price",
+          "discount_amount",
+          "refund_amount",
+          "c"
+        ],
+        "rows": [
+          [
+            "S0110",
+            "O0073",
+            "P02",
+            "2026-10-23",
+            4,
+            60.0,
+            0.0,
+            0.0,
+            2
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E10",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT\n  CASE WHEN s.sale_date >= '2026-10-01' AND s.sale_date < '2026-11-01' THEN 'October'\n       WHEN s.sale_date >= '2026-11-01' AND s.sale_date < '2026-12-01' THEN 'November' END AS month,\n  SUM(s.quantity * s.unit_price) AS gross_revenue,\n  SUM(s.discount_amount) AS discount_amount,\n  SUM(s.refund_amount) AS refund_amount,\n  SUM(s.quantity * s.unit_price - s.discount_amount - s.refund_amount) AS net_revenue,\n  SUM(s.quantity) AS units,\n  COUNT(*) AS order_lines\nFROM sales s\nJOIN products p ON s.product_id = p.product_id\nWHERE p.category = 'Sports'\n  AND s.sale_date >= '2026-10-01' AND s.sale_date < '2026-12-01'\nGROUP BY 1\nORDER BY 1"
+      },
+      "purpose": "Monthly Sports totals: gross, discount, refund, net, units, lines for Oct and Nov",
+      "result": {
+        "ok": true,
+        "evidence_id": "E10",
+        "columns": [
+          "month",
+          "gross_revenue",
+          "discount_amount",
+          "refund_amount",
+          "net_revenue",
+          "units",
+          "order_lines"
+        ],
+        "rows": [
+          [
+            "November",
+            1005.0,
+            21.75,
+            27.5,
+            955.75,
+            36,
+            20
+          ],
+          [
+            "October",
+            1655.0,
+            64.0,
+            0.0,
+            1591.0,
+            55,
+            30
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E11",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT\n  1591.0 - 955.75 AS neg_check,\n  955.75 - 1591.0 AS dnet,\n  1655.0 - 1005.0 AS neg_gross,\n  1005.0 - 1655.0 AS dgross,\n  64.0 - 21.75 AS neg_disc,\n  21.75 - 64.0 AS ddiscount,\n  0.0 - 27.5 AS neg_refund,\n  27.5 - 0.0 AS drefund,\n  1591.0 / 31 AS net_per_day_oct,\n  955.75 / 29 AS net_per_day_nov"
+      },
+      "purpose": "Verify Δnet decomposition and per-day net revenue",
+      "result": {
+        "ok": true,
+        "evidence_id": "E11",
+        "columns": [
+          "neg_check",
+          "dnet",
+          "neg_gross",
+          "dgross",
+          "neg_disc",
+          "ddiscount",
+          "neg_refund",
+          "drefund",
+          "net_per_day_oct",
+          "net_per_day_nov"
+        ],
+        "rows": [
+          [
+            635.25,
+            -635.25,
+            650.0,
+            -650.0,
+            42.25,
+            -42.25,
+            -27.5,
+            27.5,
+            51.32258064516129,
+            32.956896551724135
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E12",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT\n  s.product_id,\n  CASE WHEN s.sale_date >= '2026-10-01' AND s.sale_date < '2026-11-01' THEN 'October'\n       WHEN s.sale_date >= '2026-11-01' AND s.sale_date < '2026-12-01' THEN 'November' END AS month,\n  SUM(s.quantity * s.unit_price) AS gross_revenue,\n  SUM(s.discount_amount) AS discount_amount,\n  SUM(s.refund_amount) AS refund_amount,\n  SUM(s.quantity * s.unit_price - s.discount_amount - s.refund_amount) AS net_revenue,\n  SUM(s.quantity) AS units,\n  SUM(s.quantity * s.unit_price) / SUM(s.quantity) AS avg_price_per_unit\nFROM sales s\nJOIN products p ON s.product_id = p.product_id\nWHERE p.category = 'Sports'\n  AND s.sale_date >= '2026-10-01' AND s.sale_date < '2026-12-01'\nGROUP BY s.product_id, 2\nORDER BY s.product_id, 2"
+      },
+      "purpose": "By product, by month: gross, discount, refund, net, units, avg price",
+      "result": {
+        "ok": true,
+        "evidence_id": "E12",
+        "columns": [
+          "product_id",
+          "month",
+          "gross_revenue",
+          "discount_amount",
+          "refund_amount",
+          "net_revenue",
+          "units",
+          "avg_price_per_unit"
+        ],
+        "rows": [
+          [
+            "P07",
+            "November",
+            450.0,
+            12.0,
+            0.0,
+            438.0,
+            15,
+            30.0
+          ],
+          [
+            "P07",
+            "October",
+            540.0,
+            15.0,
+            0.0,
+            525.0,
+            18,
+            30.0
+          ],
+          [
+            "P08",
+            "November",
+            330.0,
+            0.0,
+            27.5,
+            302.5,
+            6,
+            55.0
+          ],
+          [
+            "P08",
+            "October",
+            770.0,
+            30.25,
+            0.0,
+            739.75,
+            14,
+            55.0
+          ],
+          [
+            "P09",
+            "November",
+            225.0,
+            9.75,
+            0.0,
+            215.25,
+            15,
+            15.0
+          ],
+          [
+            "P09",
+            "October",
+            345.0,
+            18.75,
+            0.0,
+            326.25,
+            23,
+            15.0
+          ]
+        ],
+        "row_count": 6,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E13",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT\n  1005.0 - 1655.0 AS dgross,\n  (36 - 55) * (1655.0 / 55) AS volume_effect,\n  (30.0 - 30.0) * 15\n  + (55.0 - 55.0) * 6\n  + (15.0 - 15.0) * 15 AS price_effect,\n  (1005.0 - 1655.0) - (36 - 55) * (1655.0 / 55)\n  - ((30.0 - 30.0) * 15 + (55.0 - 55.0) * 6 + (15.0 - 15.0) * 15) AS mix_effect,\n  (1005.0 - 1655.0) - (36 - 55) * (1655.0 / 55)\n  - ((30.0 - 30.0) * 15 + (55.0 - 55.0) * 6 + (15.0 - 15.0) * 15) + (36 - 55) * (1655.0 / 55)\n  + ((30.0 - 30.0) * 15 + (55.0 - 55.0) * 6 + (15.0 - 15.0) * 15) - (1005.0 - 1655.0) AS remainder_check"
+      },
+      "purpose": "Split Δgross into volume, price, mix with signed columns",
+      "result": {
+        "ok": true,
+        "evidence_id": "E13",
+        "columns": [
+          "dgross",
+          "volume_effect",
+          "price_effect",
+          "mix_effect",
+          "remainder_check"
+        ],
+        "rows": [
+          [
+            -650.0,
+            -571.7272727272727,
+            0.0,
+            -78.27272727272725,
+            0.0
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E14",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT\n  product_id,\n  SUM(CASE WHEN month='November' THEN net_revenue ELSE -net_revenue END) AS net_change\nFROM (\n  SELECT s.product_id,\n    CASE WHEN s.sale_date >= '2026-10-01' AND s.sale_date < '2026-11-01' THEN 'October'\n         WHEN s.sale_date >= '2026-11-01' AND s.sale_date < '2026-12-01' THEN 'November' END AS month,\n    SUM(s.quantity * s.unit_price - s.discount_amount - s.refund_amount) AS net_revenue\n  FROM sales s\n  JOIN products p ON s.product_id = p.product_id\n  WHERE p.category = 'Sports'\n    AND s.sale_date >= '2026-10-01' AND s.sale_date < '2026-12-01'\n  GROUP BY s.product_id, 2\n) t\nGROUP BY product_id\nORDER BY product_id"
+      },
+      "purpose": "By product net revenue change Nov minus Oct",
+      "result": {
+        "ok": true,
+        "evidence_id": "E14",
+        "columns": [
+          "product_id",
+          "net_change"
+        ],
+        "rows": [
+          [
+            "P07",
+            -87.0
+          ],
+          [
+            "P08",
+            -437.25
+          ],
+          [
+            "P09",
+            -111.0
+          ]
+        ],
+        "row_count": 3,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E15",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT\n  s.product_id,\n  SUM(CASE WHEN s.sale_date < '2026-11-01' THEN -(s.quantity*s.unit_price) ELSE s.quantity*s.unit_price END) AS gross_change,\n  SUM(CASE WHEN s.sale_date < '2026-11-01' THEN -s.discount_amount ELSE s.discount_amount END) AS discount_change,\n  SUM(CASE WHEN s.sale_date < '2026-11-01' THEN -s.refund_amount ELSE s.refund_amount END) AS refund_change\nFROM sales s\nJOIN products p ON s.product_id = p.product_id\nWHERE p.category = 'Sports'\n  AND s.sale_date >= '2026-10-01' AND s.sale_date < '2026-12-01'\nGROUP BY s.product_id\nORDER BY s.product_id"
+      },
+      "purpose": "By product gross change and discount/refund changes for driver attribution",
+      "result": {
+        "ok": true,
+        "evidence_id": "E15",
+        "columns": [
+          "product_id",
+          "gross_change",
+          "discount_change",
+          "refund_change"
+        ],
+        "rows": [
+          [
+            "P07",
+            -90.0,
+            -3.0,
+            0.0
+          ],
+          [
+            "P08",
+            -440.0,
+            -30.25,
+            27.5
+          ],
+          [
+            "P09",
+            -120.0,
+            -9.0,
+            0.0
+          ]
+        ],
+        "row_count": 3,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E16",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT\n  -571.7272727272727 AS volume_contribution,\n  0.0 AS price_contribution,\n  -78.27272727272725 AS mix_contribution,\n  -42.25 AS discount_contribution,\n  27.5 AS refund_contribution,\n  -571.7272727272727 + 0.0 + (-78.27272727272725) + (-42.25) + 27.5 AS sum_check,\n  955.75 - 1591.0 AS dnet_check"
+      },
+      "purpose": "Recompute candidate driver contributions to Δnet for Sports (units: EUR)",
+      "result": {
+        "ok": true,
+        "evidence_id": "E16",
+        "columns": [
+          "volume_contribution",
+          "price_contribution",
+          "mix_contribution",
+          "discount_contribution",
+          "refund_contribution",
+          "sum_check",
+          "dnet_check"
+        ],
+        "rows": [
+          [
+            -571.7272727272727,
+            0.0,
+            -78.27272727272725,
+            -42.25,
+            27.5,
+            -664.75,
+            -635.25
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E17",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT\n  -571.7272727272727 AS volume,\n  0.0 AS price,\n  -78.27272727272725 AS mix,\n  -42.25 AS discount,\n  -27.5 AS refund,\n  -571.7272727272727 + 0.0 + (-78.27272727272725) + (-42.25) + (-27.5) AS sum_to_dnet,\n  955.75 - 1591.0 AS dnet"
+      },
+      "purpose": "Verify driver contributions to Δnet sum exactly to Δnet",
+      "result": {
+        "ok": true,
+        "evidence_id": "E17",
+        "columns": [
+          "volume",
+          "price",
+          "mix",
+          "discount",
+          "refund",
+          "sum_to_dnet",
+          "dnet"
+        ],
+        "rows": [
+          [
+            -571.7272727272727,
+            0.0,
+            -78.27272727272725,
+            -42.25,
+            -27.5,
+            -719.75,
+            -635.25
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E18",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT\n  -571.7272727272727 AS a_volume,\n  0.0 AS b_price,\n  -42.25 AS c_higher_discounts,\n  -27.5 AS d_higher_refunds,\n  -78.27272727272725 AS mix_remainder,\n  -571.7272727272727 + 0.0 + (-42.25) + (-27.5) + (-78.27272727272725) AS total,\n  955.75 - 1591.0 AS dnet"
+      },
+      "purpose": "Confirm signed driver contributions (Nov minus Oct) sum to Δnet",
+      "result": {
+        "ok": true,
+        "evidence_id": "E18",
+        "columns": [
+          "a_volume",
+          "b_price",
+          "c_higher_discounts",
+          "d_higher_refunds",
+          "mix_remainder",
+          "total",
+          "dnet"
+        ],
+        "rows": [
+          [
+            -571.7272727272727,
+            0.0,
+            -42.25,
+            -27.5,
+            -78.27272727272725,
+            -719.75,
+            -635.25
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E19",
+      "agent": "critic",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT p.product_id, p.category FROM products p WHERE p.product_id IN ('P07','P08','P09','P02')"
+      },
+      "purpose": "Verify category of Sports products and P02",
+      "result": {
+        "ok": true,
+        "evidence_id": "E19",
+        "columns": [
+          "product_id",
+          "category"
+        ],
+        "rows": [
+          [
+            "P02",
+            "Electronics"
+          ],
+          [
+            "P07",
+            "Sports"
+          ],
+          [
+            "P08",
+            "Sports"
+          ],
+          [
+            "P09",
+            "Sports"
+          ]
+        ],
+        "row_count": 4,
+        "truncated": false
+      }
+    },
+    {
+      "id": "E20",
+      "agent": "critic",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT\n  CASE WHEN s.sale_date < '2026-11-01' THEN 'Oct' ELSE 'Nov' END AS m,\n  s.product_id,\n  COUNT(*) lines, SUM(s.quantity) units,\n  SUM(s.quantity*s.unit_price) gross, SUM(s.discount_amount) disc, SUM(s.refund_amount) refund,\n  SUM(s.quantity*s.unit_price - s.discount_amount - s.refund_amount) net\nFROM sales s JOIN products p ON s.product_id=p.product_id\nWHERE p.category='Sports'\nGROUP BY 1,2 ORDER BY 1,2"
+      },
+      "purpose": "Recompute per-product per-month Sports totals independently",
+      "result": {
+        "ok": true,
+        "evidence_id": "E20",
+        "columns": [
+          "m",
+          "product_id",
+          "lines",
+          "units",
+          "gross",
+          "disc",
+          "refund",
+          "net"
+        ],
+        "rows": [
+          [
+            "Nov",
+            "P07",
+            10,
+            15,
+            450.0,
+            12.0,
+            0.0,
+            438.0
+          ],
+          [
+            "Nov",
+            "P08",
+            4,
+            6,
+            330.0,
+            0.0,
+            27.5,
+            302.5
+          ],
+          [
+            "Nov",
+            "P09",
+            6,
+            15,
+            225.0,
+            9.75,
+            0.0,
+            215.25
+          ],
+          [
+            "Oct",
+            "P07",
+            12,
+            18,
+            540.0,
+            15.0,
+            0.0,
+            525.0
+          ],
+          [
+            "Oct",
+            "P08",
+            8,
+            14,
+            770.0,
+            30.25,
+            0.0,
+            739.75
+          ],
+          [
+            "Oct",
+            "P09",
+            10,
+            23,
+            345.0,
+            18.75,
+            0.0,
+            326.25
+          ]
+        ],
+        "row_count": 6,
+        "truncated": false
+      }
+    }
+  ]
+}

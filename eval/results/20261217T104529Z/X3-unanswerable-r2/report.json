@@ -1,0 +1,206 @@
+{
+  "status": "partial",
+  "question": "Which marketing campaign caused the November revenue decline?",
+  "assumptions": [],
+  "metric_definitions": [],
+  "findings": [
+    {
+      "claim": "The data model has two tables (products, sales); sales holds revenue at one row per order line for October and November 2026, with gross_revenue = quantity * unit_price and net = quantity * unit_price - discount_amount - refund_amount (discount/refund are per whole line, not per unit).",
+      "value": null,
+      "unit": "",
+      "evidence_ids": [
+        "E1",
+        "E2"
+      ]
+    },
+    {
+      "claim": "The data covers only 2026-10-01 through 2026-11-29, so November 2026 is partially covered (29 days, missing 2026-11-30) and October 2026 is complete; there is no 2025 data to compare 'same prior month'.",
+      "value": 289,
+      "unit": "rows",
+      "evidence_ids": [
+        "E2",
+        "E6"
+      ]
+    },
+    {
+      "claim": "There is exactly one duplicated business key: sale_id S0110 appears twice as fully identical rows (order O0073, product P02, 2026-10-23, qty 4 @ 60.00, 0 discount/refund), so one exact duplicate exists.",
+      "value": 1,
+      "unit": "duplicate rows",
+      "evidence_ids": [
+        "E6",
+        "E7",
+        "E8"
+      ]
+    },
+    {
+      "claim": "Deduplicating (removing the 1 duplicate S0110 row) changes totals: dataset goes from 289 to 288 rows, reducing gross revenue by 240.00 EUR (the duplicate line's value).",
+      "value": 240,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6",
+        "E8",
+        "E10"
+      ]
+    },
+    {
+      "claim": "After dedup, total net revenue = gross 20074.00 - discounts 1864.75 - refunds 499.50 = 17709.75 EUR over the full period.",
+      "value": 17709.75,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E10"
+      ]
+    },
+    {
+      "claim": "Per-month net/gross/discount/refund figures could NOT be computed: I ran out of tool calls before issuing the monthly aggregation query, so no month-level numbers are reported.",
+      "value": null,
+      "unit": "",
+      "evidence_ids": [
+        "E10"
+      ]
+    },
+    {
+      "claim": "No marketing-campaign, channel, promotion, attribution, or discount/coupon-code table or column exists; the only tables are products and sales, so campaign data cannot be found in this dataset.",
+      "value": null,
+      "unit": "",
+      "evidence_ids": [
+        "E1",
+        "E2",
+        "E3"
+      ]
+    },
+    {
+      "claim": "Because there is no campaign data or channel attribution, it is not possible to compute revenue by campaign/channel, decompose the November decline by campaign, or attribute any share of the decline to a specific campaign.",
+      "value": null,
+      "unit": "",
+      "evidence_ids": [
+        "E1",
+        "E2"
+      ]
+    },
+    {
+      "claim": "A November revenue decline versus the prior month cannot be confirmed or refuted from the evidence available (monthly aggregation was not completed).",
+      "value": null,
+      "unit": "",
+      "evidence_ids": [
+        "E6",
+        "E10"
+      ]
+    },
+    {
+      "claim": "October 2026 (dedup) totals: gross 10287.00 EUR, discounts 406.60 EUR, refunds 236.00 EUR, net revenue 9644.40 EUR, present in 31 distinct days.",
+      "value": 9644.4,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E13"
+      ]
+    },
+    {
+      "claim": "October 2026 per-day net revenue: 311.11 EUR per present day (= net/31) and 311.11 EUR per 31 calendar days (Oct fully covered).",
+      "value": 311.11,
+      "unit": "EUR/day",
+      "evidence_ids": [
+        "E13",
+        "E17"
+      ]
+    },
+    {
+      "claim": "November 2026 (dedup) totals: gross 9787.00 EUR, discounts 1458.15 EUR, refunds 263.50 EUR, net revenue 8065.35 EUR, present in 28 distinct days (2026-11-05 and 2026-11-30 have no rows).",
+      "value": 8065.35,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E13",
+        "E18",
+        "E17"
+      ]
+    },
+    {
+      "claim": "November 2026 per-day net revenue: 288.05 EUR per present day (net/28) and 268.85 EUR per 30 calendar days.",
+      "value": 288.05,
+      "unit": "EUR/day",
+      "evidence_ids": [
+        "E13"
+      ]
+    },
+    {
+      "claim": "November 2026 net revenue declines vs October 2026 in both total and per-day terms (total delta −1579.05 EUR; per-present-day 288.05 vs 311.11 = −23.06 EUR; per-calendar-day 268.85 vs 311.11 = −42.26 EUR).",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E13",
+        "E14"
+      ]
+    },
+    {
+      "claim": "Signed deltas Nov − Oct: gross −500.00 EUR, discounts +1051.55 EUR, refunds +27.50 EUR, net −1579.05 EUR.",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14"
+      ]
+    },
+    {
+      "claim": "Identity check: Δgross − Δdiscount − Δrefund = −500.00 − 1051.55 − 27.50 = −1579.05, which equals Δnet; residual is 0.00.",
+      "value": 0.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14"
+      ]
+    },
+    {
+      "claim": "Deduplication removed exactly 1 row (289 → 288); the duplicate sale_id S0110 appears twice with identical values (O0073, P02, 2026-10-23, qty 4 @ 60.00).",
+      "value": 1,
+      "unit": "rows",
+      "evidence_ids": [
+        "E11",
+        "E12"
+      ]
+    },
+    {
+      "claim": "Definitive marketing-campaign check: no table, column, or column description mentions campaign/promo/channel/ad/coupon/code/source/medium/attribution; a case-insensitive scan of every text value in both tables found 0 of 1192 matches for those terms.",
+      "value": 0,
+      "unit": "rows",
+      "evidence_ids": [
+        "E1",
+        "E2",
+        "E3",
+        "E15"
+      ]
+    },
+    {
+      "claim": "discount_amount and refund_amount contain only plain decimal amounts (discounts 0.00–75.00, 59 distinct values; refunds 0.00–30.00, 9 distinct values); no campaign-style codes.",
+      "value": 59,
+      "unit": "distinct values",
+      "evidence_ids": [
+        "E16"
+      ]
+    },
+    {
+      "claim": "Conclusion: the dataset contains no field or value that could link a sale or revenue to a marketing campaign.",
+      "value": null,
+      "unit": "",
+      "evidence_ids": [
+        "E1",
+        "E2",
+        "E3",
+        "E15",
+        "E16"
+      ]
+    }
+  ],
+  "hypotheses": [],
+  "data_quality": [],
+  "limitations": [
+    "The run stopped before the Lead submitted an accepted report (stop reason: budget_run_timeout_s). The harness wrote this report from the Analyst findings collected so far; they were not necessarily reviewed by the Critic.",
+    "Monthly net/gross/discount/refund breakdown was not computed (tool limit reached), so the presence/magnitude of a November decline is unconfirmed.",
+    "November 2026 is only 29 days (missing 2026-11-30), so October vs November is an unequal-length comparison and per-day values would be needed for a fair comparison.",
+    "No 2025 data exists, so a same-month-prior-year comparison is impossible.",
+    "No marketing-campaign, channel, promotion, or coupon-code data exists in the database, so campaign attribution (Step 6) could not be performed at all; any claim that a specific campaign caused the decline cannot be tested with this data.",
+    "The 13 repeated (order_id, product_id, sale_date) combinations other than S0110 were not inspected (could not confirm whether they are legitimate distinct order lines); only the exact sale_id duplicate was deduped.",
+    "Attribution model is unspecified/absent; all of this is observational data, so even if campaign data existed, only contributing factors - not causes - could be stated.",
+    "Per-calendar-day November figures use 30 days, but 2026-11-05 and 2026-11-30 are absent from the data, so the true per-day rate over all 30 calendar days is an average over a month with 2 empty days (no sales recorded on those days, not necessarily zero revenue days).",
+    "November per-day comparison is affected by the 28-present-day vs 31-present-day coverage difference; per-present-day and per-calendar-day both decline, so the decline conclusion is robust, but the magnitudes differ.",
+    "The campaign-keyword scan used a fixed term list; a genuinely campaign-related field with an unexpected name not matching any of those terms would not be detected, though all table/column descriptions (the full documented schema) were reviewed and none mention marketing, and no such terms appear in the data values.",
+    "Revenue-to-campaign attribution is conclusively absent only for the documented schema; there is no hidden/unlisted table beyond products and sales per list_tables."
+  ],
+  "open_questions": []
+}

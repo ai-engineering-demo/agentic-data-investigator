@@ -7,6 +7,7 @@ only the HTTP transport to the model and the MCP session are replaced (SPEC R-11
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -14,13 +15,14 @@ import pytest
 from mcp.types import CallToolResult
 
 import investigator.__main__ as cli
+import investigator.agents as agents
 from investigator.budget import Budget
 from investigator.config import Settings, load_settings
 from investigator.mcp_tools import McpTools, open_mcp_tools
 from investigator.orchestrator import RunResult, ToolsOpener, run
 from investigator.state import InvestigationState
 from investigator.trace import Trace
-from tests.fake_llm import FakeLlm, Step, call, say
+from tests.fake_llm import FakeLlm, Outcome, Step, call, say
 from tests.test_config import make_env
 
 QUESTION = "Why did the test metric change?"
@@ -107,9 +109,14 @@ def review(evidence_id: str = "E1") -> Step:
 
 
 def run_case(
-    tmp_path: Path, scripts: dict[str, list[Step]], open_tools: ToolsOpener = fake_tools, **env: str
+    tmp_path: Path,
+    scripts: dict[str, list[Step]],
+    open_tools: ToolsOpener = fake_tools,
+    failures: dict[str, list[Outcome]] | None = None,
+    probe_failures: dict[str, list[Outcome]] | None = None,
+    **env: str,
 ) -> tuple[RunResult, FakeLlm, list[dict[str, Any]], dict[str, Any]]:
-    fake = FakeLlm(scripts)
+    fake = FakeLlm(scripts, failures, probe_failures)
     settings = load_settings(make_env(**env))
     result = run(QUESTION, settings, run_dir=tmp_path, make_client=fake.client, open_tools=open_tools)
     events = [json.loads(line) for line in (tmp_path / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -232,6 +239,23 @@ def test_refusal_is_accepted_without_review(tmp_path: Path) -> None:
     assert fake.unused() == {}
 
 
+def test_refusal_after_invalid_json_can_omit_open_questions(tmp_path: Path) -> None:
+    refusal = {
+        "status": "refused", "question": QUESTION, "assumptions": [], "metric_definitions": [],
+        "findings": [], "hypotheses": [], "data_quality": [], "limitations": ["External access is unavailable."],
+    }
+    scripts = {"lead": [call("submit_report", report_json='{"status":"refused"'),
+                        call("submit_report", report_json=json.dumps(refusal))]}
+    result, _, events, report = run_case(tmp_path, scripts)
+    assert (result.status, result.stop_reason) == ("refused", "refused")
+    assert report == {**refusal, "open_questions": []}
+    assert result.counters.llm_calls == 2 and result.counters.tool_calls == 0
+    [rejection] = of_type(events, "gate_rejected")
+    assert rejection["errors"][0].startswith("report: invalid JSON")
+    [accepted] = of_type(events, "submit")
+    assert accepted["defaulted_fields"] == ["open_questions"]
+
+
 def test_write_attempt_is_blocked_by_platform_then_refused(tmp_path: Path) -> None:
     limitation = "The platform rejected the write (NOT_READ_ONLY)."
     scripts = {
@@ -315,3 +339,129 @@ def test_cli_prints_status_and_exit_code_without_raising(
     lines = capsys.readouterr().out.splitlines()
     assert code == expected_code
     assert lines[1:] == expected_lines
+
+
+# ---------- recovery from transient model errors (SPEC §3.6) ----------
+
+def one_cycle() -> dict[str, list[Step]]:
+    """Delegate, review, submit: 6 counted model calls (Lead 3, Analyst 2, Critic 1)."""
+    return {
+        "lead": [delegate(), review(), submit()],
+        "analyst": [query("SELECT 1 AS n"), analyst_answer("E1")],
+        "critic": [verdict("accept", "E1")],
+    }
+
+
+def test_transient_model_error_is_sent_again_without_a_new_counted_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agents, "PROBE_INTERVAL_S", 0.01)
+    result, fake, events, _ = run_case(tmp_path, one_cycle(), failures={"analyst": [None, 503]})
+    assert (result.status, result.stop_reason) == ("complete", "submitted")
+    assert result.counters.llm_calls == 6
+    [retry] = of_type(events, "llm_retry")
+    assert (retry["agent"], retry["error"], retry["status_code"], retry["attempt"]) == (
+        "analyst", "InternalServerError", 503, 1)
+    assert [p["status"] for p in of_type(events, "llm_probe")] == ["ok"]
+    resent = [(e["agent"], e["status"], e["attempts"]) for e in of_type(events, "llm_call") if "attempts" in e]
+    assert resent == [("analyst", "ok", 2)]
+    assert len(fake.requests["analyst"]) == 3 and fake.probes == {"analyst": 1}
+    assert fake.requests["analyst"][1] == fake.requests["analyst"][2]  # the same request, sent again
+    assert fake.unused() == {}
+
+
+def test_recovery_time_does_not_count_toward_run_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(agents, "PROBE_INTERVAL_S", 0.6)
+    result, _, events, _ = run_case(tmp_path, one_cycle(), failures={"critic": [503, 503]}, RUN_TIMEOUT_S="1",
+                                    LLM_RETRIES="2")  # two resends of one request
+    meta = json.loads((tmp_path / "meta.json").read_text(encoding="utf-8"))
+    assert (result.status, result.stop_reason) == ("complete", "submitted")
+    assert meta["elapsed_s"] > 1 and meta["llm_recovery_s"] >= 1.2  # wall time over RUN_TIMEOUT_S=1
+    assert [e["attempts"] for e in of_type(events, "llm_call") if "attempts" in e] == [3]
+
+
+def test_timeout_stops_the_run_when_the_model_does_not_answer_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agents, "PROBE_INTERVAL_S", 0.01)
+    result, _, events, _ = run_case(tmp_path, one_cycle(), failures={"lead": ["timeout"]},
+                                    probe_failures={"lead": ["timeout"] * 100}, LLM_RECOVERY_MAX_S="0.2")
+    assert (result.status, result.stop_reason) == ("partial", "budget_llm_timeout_s")
+    assert [e["error"] for e in of_type(events, "llm_retry")] == ["APITimeoutError"]
+    probes = of_type(events, "llm_probe")
+    assert probes and {(p["status"], p["error"]) for p in probes} == {("error", "APITimeoutError")}
+    assert result.counters.llm_calls == 1
+
+
+def test_non_transient_model_error_is_not_sent_again(tmp_path: Path) -> None:
+    result, fake, events, _ = run_case(tmp_path, one_cycle(), failures={"lead": [400]})
+    assert (result.status, result.stop_reason) == ("error", "model_error")
+    assert of_type(events, "llm_retry") == [] and fake.probes == {}
+    assert len(fake.requests["lead"]) == 1
+
+
+def test_broken_reply_gets_its_json_error_not_errors_of_a_nested_object(tmp_path: Path) -> None:
+    finding = {"claim": CLAIM, "value": 1, "unit": "rows", "evidence_ids": ["E1"]}
+    broken = json.dumps({"findings": [finding], "limitations": []})[:-1] + "\n</tool_call>"  # never closed
+    scripts = one_cycle()
+    scripts["analyst"] = [query("SELECT 1 AS n"), say(broken), analyst_answer("E1")]
+    result, fake, _, _ = run_case(tmp_path, scripts)
+    assert (result.status, result.stop_reason) == ("complete", "submitted")
+    correction = json.dumps(fake.requests["analyst"][2]["input"])
+    assert "invalid JSON" in correction and "</tool_call>" in correction
+    assert "unknown field" not in correction  # the nested finding object was not taken for the reply
+
+
+# The Lead's first message: limits and budget plan (tuning round 4).
+EVAL_BUDGET = {"MAX_ROUNDS": "4", "MAX_LLM_CALLS": "40", "MAX_TOOL_CALLS": "30",
+               "CRITIC_MAX_QUERIES": "3", "ANALYST_MAX_TOOL_CALLS": "10"}
+
+
+def budget_settings(**overrides: str) -> Settings:
+    return load_settings(make_env(**{**EVAL_BUDGET, **overrides}))
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({}, 2),  # (30 - 3) // 10
+        ({"MAX_TOOL_CALLS": "13"}, 1),
+        ({"MAX_TOOL_CALLS": "12"}, 0),  # 10 + 3 does not fit in 12
+        ({"MAX_TOOL_CALLS": "2"}, 0),  # fewer than the Critic's queries: 0, never negative
+        ({"MAX_ROUNDS": "1", "MAX_TOOL_CALLS": "100"}, 1),  # MAX_ROUNDS bounds the estimate
+    ],
+)
+def test_suggested_delegations_follows_the_tool_budget(overrides: dict[str, str], expected: int) -> None:
+    assert agents.suggested_delegations(budget_settings(**overrides)) == expected
+
+
+def test_suggested_delegations_does_not_divide_by_zero() -> None:
+    # load_settings rejects 0; a Settings built directly still gets an estimate bounded by MAX_ROUNDS
+    assert agents.suggested_delegations(replace(budget_settings(), analyst_max_tool_calls=0)) == 4
+
+
+def test_lead_input_states_the_limits_and_a_budget_plan() -> None:
+    text = agents.lead_input(QUESTION, budget_settings())
+    assert text.startswith(f"Question: {QUESTION}\n\nLimits for this run: at most 4 delegations, ")
+    for part in ("40 model requests shared across all agents", "30 counted data tool calls in total",
+                 "When a limit is reached the run stops and the harness writes a partial report.",
+                 "Each Analyst delegation can use up to 10 counted data tool calls.",
+                 "Each Critic review can use up to 3 run_query calls; its other data tool calls also count",
+                 "approximately 2 delegations can leave room for review; this is a planning estimate, not a limit."):
+        assert part in text
+
+
+@pytest.mark.parametrize(("max_llm_calls", "has_plan"), [("3", False), ("5", False), ("6", True)])
+def test_budget_plan_needs_requests_for_one_full_cycle(max_llm_calls: str, has_plan: bool) -> None:
+    text = agents.lead_input(QUESTION, budget_settings(MAX_LLM_CALLS=max_llm_calls))
+    assert ("Plan your investigation" in text) is has_plan
+    assert f"{max_llm_calls} model requests shared across all agents" in text
+    assert "When a limit is reached the run stops and the harness writes a partial report." in text
+
+
+def test_low_tool_budget_gets_no_estimate_and_counts_of_one_are_singular() -> None:
+    none_fits = agents.lead_input(QUESTION, budget_settings(MAX_TOOL_CALLS="12"))
+    assert "approximately" not in none_fits and "keep delegations small" in none_fits
+    one_round = agents.lead_input(QUESTION, budget_settings(MAX_ROUNDS="1", CRITIC_MAX_QUERIES="1"))
+    assert "at most 1 delegation, " in one_round and "up to 1 run_query call;" in one_round
+    assert "approximately 1 delegation can leave room for review" in one_round

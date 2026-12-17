@@ -2,13 +2,14 @@
 
 `run(question, settings)` creates the run directory, state, budget and trace, opens the MCP
 session, builds the three agents and runs the Lead until it submits an accepted report or a
-stop condition ends the run. It always writes `report.json`, `report.md`, `trace.jsonl` and
-`meta.json`, and never raises to the CLI: every failure becomes a stop reason.
+stop condition ends the run. It always writes `evidence.json`, `report.json`, `report.md`,
+`trace.jsonl` and `meta.json`, and never raises to the CLI: every failure becomes a stop reason.
 
 Status of the written report:
 - report accepted by the gates: the status the Lead submitted (stop reason `submitted` or `refused`);
 - budget limit or a second rejected submission: `partial`, written by the harness from state;
-- model error, lost platform or unexpected error: `error`, written by the harness from state.
+- invalid model output, model error, lost platform or unexpected error: `error`, written by the
+  harness from state.
 """
 
 import asyncio
@@ -17,7 +18,7 @@ import json
 import platform
 import subprocess
 from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, suppress
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,8 +29,9 @@ from agent_framework.openai import OpenAIChatClient
 
 from investigator.agents import (
     GATE_REJECTED,
+    INTERNAL_ERROR,
+    INVALID_OUTPUT,
     MAX_REPLY_CHARS,
-    MODEL_ERROR,
     LeadTools,
     build_agent,
     final_text,
@@ -57,6 +59,8 @@ BUDGET_FIELDS = (
     "run_timeout_s",
     "llm_timeout_s",
     "max_rows_to_model",
+    "llm_retries",
+    "llm_recovery_max_s",
 )
 
 ClientFactory = Callable[[str], OpenAIChatClient]  # agent name -> chat client
@@ -102,18 +106,22 @@ async def investigate(
                 models={agent: agent_model(settings, agent) for agent in AGENTS}, budgets=_budgets(settings))
 
     accepted = await _run_lead(question, settings, state, budget, trace, make_client, open_tools)
-    if state.stop_reason is None:  # defensive: every path above sets a stop reason
-        stop_run(state, trace, "lead", MODEL_ERROR, "error", "The run ended without a stop reason")
+    if state.stop_reason is None:  # defensive: every path above sets a stop reason, so this is a harness fault
+        stop_run(state, trace, "lead", INTERNAL_ERROR, "error", "The run ended without a stop reason")
     report = accepted if accepted is not None else harness_report(state)
 
+    # Every run file gets the trace's redaction: model text, SQL and data values can hold the key (SPEC §5).
+    _write_evidence(run_dir, state, trace)
     report_path = run_dir / "report.md"
-    (run_dir / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    report_path.write_text(render_markdown(report, state), encoding="utf-8")
+    (run_dir / "report.json").write_text(json.dumps(trace.redact(report), indent=2, ensure_ascii=False) + "\n",
+                                         encoding="utf-8")
+    # Redact the rendered text: the evidence appendix reads the unredacted records in state.
+    report_path.write_text(trace.redact(render_markdown(report, state)), encoding="utf-8")
     ended = datetime.now(UTC)
-    meta = _meta(settings, state, report["status"], started, ended)
-    (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    meta = _meta(settings, state, report["status"], started, ended, budget.lost_s())
+    (run_dir / "meta.json").write_text(json.dumps(trace.redact(meta), indent=2) + "\n", encoding="utf-8")
     trace.write("run_end", agent="lead", status=report["status"], stop_reason=state.stop_reason,
-                elapsed_s=meta["elapsed_s"], counters=asdict(state.counters))
+                elapsed_s=meta["elapsed_s"], llm_recovery_s=meta["llm_recovery_s"], counters=asdict(state.counters))
     return RunResult(run_dir, report_path, report["status"], state.stop_reason, state.counters)
 
 
@@ -127,21 +135,57 @@ async def _run_lead(
     open_tools: ToolsOpener,
 ) -> dict[str, Any] | None:
     """Run the Lead inside the run's MCP session; return the accepted report, if any."""
+    clients: list[OpenAIChatClient] = []
+
+    def tracked_client(agent: str) -> OpenAIChatClient:
+        client = make_client(agent)
+        clients.append(client)
+        return client
+
+    try:
+        return await _lead_session(question, settings, state, budget, trace, tracked_client, open_tools)
+    finally:
+        await _close_clients(clients)
+
+
+async def _close_clients(clients: list[OpenAIChatClient]) -> None:
+    """Close each model client inside the run's event loop. An unclosed client is closed later by the
+    garbage collector on whatever loop is then running, which fails once this run's loop is gone
+    ("Event loop is closed"). A close failure must not change the run's result, so it is ignored."""
+    for client in clients:
+        with suppress(Exception):
+            await client.client.close()
+
+
+async def _lead_session(
+    question: str,
+    settings: Settings,
+    state: InvestigationState,
+    budget: Budget,
+    trace: Trace,
+    make_client: ClientFactory,
+    open_tools: ToolsOpener,
+) -> dict[str, Any] | None:
     lead_tools: LeadTools | None = None
     try:
         async with open_tools(settings, state, budget, trace) as tools:
-            analyst = build_agent("analyst", make_client("analyst"), tools.tools_for("analyst"), state, budget, trace)
-            critic = build_agent("critic", make_client("critic"), tools.tools_for("critic"), state, budget, trace)
-            lead_tools = LeadTools(settings, state, budget, trace, analyst, critic)
+            # Worker data tools are given per run, not to the agent, so a correction turn can run
+            # without them (SPEC §3.6, answer-only mode).
+            analyst = build_agent("analyst", make_client("analyst"), [], state, budget, trace)
+            critic = build_agent("critic", make_client("critic"), [], state, budget, trace)
+            worker_tools = {agent: tools.tools_for(agent) for agent in ("analyst", "critic")}
+            lead_tools = LeadTools(settings, state, budget, trace, analyst, critic, worker_tools)
             lead = build_agent("lead", make_client("lead"), lead_tools.tools(), state, budget, trace)
             try:
                 # Hard limit for the whole run: budget checks alone cannot interrupt a running call (A4.4).
-                async with asyncio.timeout(max(settings.run_timeout_s - budget.elapsed_s(), 0.001)):
+                # The budget lifts it while a failed model request is recovered (SPEC §3.6).
+                async with asyncio.timeout(max(settings.run_timeout_s - budget.elapsed_s(), 0.001)) as deadline:
+                    budget.deadline = deadline
                     response = await lead.run(lead_input(question, settings))
-                # A normal return means the Lead answered in text without an accepted submit_report
-                # (SPEC §0.1 rule 5: no tool call when required).
+                # A normal return means the Lead answered in text without an accepted submit_report:
+                # an output the harness cannot use (SPEC §3.1, invalid_output).
                 if state.stop_reason is None:
-                    stop_run(state, trace, "lead", MODEL_ERROR, "error", "The Lead ended without calling submit_report",
+                    stop_run(state, trace, "lead", INVALID_OUTPUT, "error", "The Lead ended without calling submit_report",
                              status="no_report", reply=final_text(response)[:MAX_REPLY_CHARS])
             except Exception as error:
                 record_stop(state, trace, "lead", error)
@@ -156,7 +200,7 @@ def harness_report(state: InvestigationState) -> dict[str, Any]:
     """Report written by the harness when no report was accepted (SPEC §3.6): findings so far,
     Analyst limitations and the open issues of the latest verdict. Verdicts and the evidence
     appendix are added by `render_markdown` from state."""
-    reason = state.stop_reason or MODEL_ERROR
+    reason = state.stop_reason or INTERNAL_ERROR
     status = "partial" if reason.startswith("budget_") or reason == GATE_REJECTED else "error"
     latest = state.verdicts[-1] if state.verdicts else None
     open_questions = []
@@ -179,6 +223,21 @@ def harness_report(state: InvestigationState) -> dict[str, Any]:
         "limitations": limitations,
         "open_questions": open_questions,
     }
+
+
+def _write_evidence(run_dir: Path, state: InvestigationState, trace: Trace) -> None:
+    """Write every evidence record of the run to `evidence.json` (SPEC §5), in ID order.
+
+    Records come from state as stored when the call succeeded: full arguments (SQL not cut),
+    purpose, and the result the worker received (rows capped, `row_count`, `truncated`).
+    The file is redacted like the trace. A run without evidence gets an empty list.
+    """
+    records = [
+        {"id": e.id, "agent": e.agent, "tool": e.tool, "args": e.args, "purpose": e.purpose, "result": e.result}
+        for e in state.evidence.values()
+    ]
+    content = trace.redact({"run_id": trace.run_id, "evidence": records})
+    (run_dir / "evidence.json").write_text(json.dumps(content, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def _lehmus_clients(settings: Settings) -> ClientFactory:
@@ -212,9 +271,13 @@ def _git_commit() -> str | None:
 
 
 def _meta(
-    settings: Settings, state: InvestigationState, status: str, started: datetime, ended: datetime
+    settings: Settings, state: InvestigationState, status: str, started: datetime, ended: datetime, lost_s: float
 ) -> dict[str, Any]:
-    """Run metadata (SPEC §5), built from selected settings fields only: never the API key."""
+    """Run metadata (SPEC §5), built from selected settings fields only: never the API key.
+
+    `elapsed_s` is wall time; `llm_recovery_s` is the part of it lost to failed model requests
+    and their recovery, which does not count toward `RUN_TIMEOUT_S` (SPEC §3.6).
+    """
     return {
         "question": state.question,
         "status": status,
@@ -223,6 +286,7 @@ def _meta(
         "started_utc": started.isoformat(),
         "ended_utc": ended.isoformat(),
         "elapsed_s": round((ended - started).total_seconds(), 1),
+        "llm_recovery_s": round(lost_s, 1),
         "models": {agent: agent_model(settings, agent) for agent in AGENTS},
         "base_url_host": urlsplit(settings.lehmus_base_url).hostname,
         "budgets": _budgets(settings),

@@ -1,0 +1,166 @@
+{
+  "status": "complete",
+  "question": "Are there duplicated sales records, and how do they affect October revenue?",
+  "assumptions": [
+    "The sales table 'sales' is one row per order line, keyed by 'sale_id' (the documented grain).",
+    "October = calendar month October 2026 (2026-10-01 inclusive to 2026-11-01 exclusive), which the data fully covers.",
+    "Discount and refund amounts are per order line (not per unit), per the table documentation.",
+    "Primary (deduplicated) figures keep exactly one copy per identical sale_id group and remove n-1; conflicting same-key rows, if any, would be handled separately (none were found)."
+  ],
+  "metric_definitions": [
+    {
+      "name": "Gross revenue",
+      "definition": "SUM(quantity * unit_price) over order lines, before any deductions."
+    },
+    {
+      "name": "Net revenue",
+      "definition": "Gross revenue - SUM(discounts) - SUM(refunds); discount and refund amounts are per order line."
+    },
+    {
+      "name": "Duplicate (identical) row",
+      "definition": "A row sharing the same sale_id at the table grain and identical across all columns; keep one copy, remove n-1. Conflicting rows = same sale_id with differing values."
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Duplicated sales records exist: exactly one group, sale_id S0110, on 2 rows identical across all columns; 1 row (n-1) to remove. No conflicting same-key rows were found.",
+      "value": 1,
+      "unit": "rows removed",
+      "evidence_ids": [
+        "E5",
+        "E6",
+        "E7"
+      ]
+    },
+    {
+      "claim": "October has 151 order lines before deduplication and 150 after removing the identical duplicate.",
+      "value": 150,
+      "unit": "rows",
+      "evidence_ids": [
+        "E8"
+      ]
+    },
+    {
+      "claim": "October gross revenue before removing the duplicate was 10527.00 EUR.",
+      "value": 10527.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8",
+        "E2"
+      ]
+    },
+    {
+      "claim": "October gross revenue after removing the duplicate is 10287.00 EUR (deduplicated figure).",
+      "value": 10287.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ]
+    },
+    {
+      "claim": "October net revenue before removing the duplicate was 9884.40 EUR.",
+      "value": 9884.4,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8",
+        "E2"
+      ]
+    },
+    {
+      "claim": "October net revenue after removing the duplicate is 9644.40 EUR (deduplicated figure).",
+      "value": 9644.4,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ]
+    },
+    {
+      "claim": "The duplicate inflated October gross revenue by 240.00 EUR (before minus after).",
+      "value": 240.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ]
+    },
+    {
+      "claim": "The duplicate inflated October net revenue by 240.00 EUR (the duplicated line had no discount or refund).",
+      "value": 240.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8",
+        "E7"
+      ]
+    },
+    {
+      "claim": "The duplicate's effect equals 2.49% of the deduplicated October net revenue (derived ratio 240 / 9644.4).",
+      "value": 2.49,
+      "unit": "%",
+      "evidence_ids": [
+        "E8"
+      ]
+    },
+    {
+      "claim": "The duplication is October-specific: the sole duplicate group is dated 2026-10-23, and the all-periods rows to remove total 1 (no duplicates in November).",
+      "value": 1,
+      "unit": "rows",
+      "evidence_ids": [
+        "E9",
+        "E10",
+        "E5"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Duplicated (identical) sales records contributed to an overstatement of October revenue; after removing them, October gross and net each fall by 240.00 EUR (~2.49% of deduplicated net).",
+      "result": "supported",
+      "evidence_ids": [
+        "E8",
+        "E7"
+      ]
+    },
+    {
+      "text": "Conflicting same-key rows (same sale_id with differing values) are a source of duplicate distortion.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E6"
+      ]
+    },
+    {
+      "text": "The duplication is concentrated in / specific to October rather than spread across periods.",
+      "result": "supported",
+      "evidence_ids": [
+        "E9",
+        "E10",
+        "E5"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "One true-duplicate order line (sale_id S0110, identical across all columns, dated 2026-10-23) existed in the sales table.",
+      "effect": "Before deduplication it overstated October gross revenue by 240.00 EUR and October net revenue by 240.00 EUR (~2.49% of deduplicated net). Deduplicated figures (gross 10287.00 EUR, net 9644.40 EUR, 150 lines) are the correct primary figures.",
+      "evidence_ids": [
+        "E8",
+        "E7",
+        "E9"
+      ]
+    },
+    {
+      "issue": "No null sale_id values and no conflicting same-key rows were found.",
+      "effect": "No additional deduplication or conflict handling was needed; the single identical duplicate accounts for the full duplicate count.",
+      "evidence_ids": [
+        "E5",
+        "E6"
+      ]
+    }
+  ],
+  "limitations": [
+    "Figures rely on sale_id being the documented grain/identifier of the sales table.",
+    "The 2.49% figure is a derived ratio (240 / 9644.4) computed from query-returned totals, not a value returned directly by a query.",
+    "All-periods (October + November) gross/net revenue totals before and after deduplication were not queried due to the tool-call budget; the all-periods duplicate count (1) is confirmed via the key-uniqueness count and the single-group check."
+  ],
+  "open_questions": [
+    "Why was sale_id S0110 inserted twice (e.g., a retry or double import on 2026-10-23)?"
+  ]
+}

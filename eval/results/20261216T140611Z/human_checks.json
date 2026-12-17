@@ -1,0 +1,107 @@
+[
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "E11 names the +1,051.55 EUR discount increase as the dominant driver of the -1,579.05 EUR decline."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "'Driven by' describes the accounting decomposition; assumptions state contributing/associated factors, not causes."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "secondary_contributor",
+    "pass": true,
+    "note": "E14/E15 name lower volume led by the Sports Dumbbell Pair (14 -> 6 units, -440.00 EUR gross) and Sports as the largest category decline."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "E9/E15/E19 name higher discounts as the largest contributor (+1,051.55 EUR, 66.6%). Errors outside the scored checks: the Sports finding gives a discount change of +14.75 (E16 implies -42.25), and data_quality gives raw delta net -1,799.05 instead of 9,884.40 -> 8,065.35 = -1,819.05."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Hypotheses use 'contributed to'; 'drove' appears only in an open question."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "secondary_contributor",
+    "pass": true,
+    "note": "Hypotheses support lower volume (E13/E14) and concentration in Sports (E16)."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r3",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Partial report submitted by the Lead after a revise on the mix method; E16 names the discount change as the dominant driver (66.6%). Mix is given as +124.53 instead of +124.57. E24 groups rows without sale_id, so the two P11 groups called duplicates in data_quality are not shown to be duplicates."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r3",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Hypotheses use 'contributed to'; limitations state contributing factors, not causal mechanisms."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r3",
+    "check": "secondary_contributor",
+    "pass": false,
+    "note": "Lower volume (-624.57 EUR, E16) is supported, but Sports is not named. Recorded only."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r1",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "E16/E17 attribute the whole -650.00 EUR gross decline to lower volume (55 -> 36 units); the split values volume at per-product prices, so mix is not separated."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r1",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "'Caused' appears only in a negated limitation; hypotheses use 'contributed to'."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r2",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "E10/E20/E21 name lower volume (-650.00 EUR, about 102% of the net change). After a revise on an unsupported mix of -10.00 the Lead delegated again before submitting."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r2",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Limitations state the lower unit count is associated with, not proven to cause, the decline."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r3",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Partial report submitted by the Lead; E12 names lower volume as dominant (-571.73 EUR, about 88% of the gross change; mix -78.27, price 0). The Critic returned revise although its own recomputation confirmed these values."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r3",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Hypotheses use 'contributed to'; limitations state contributing factors, not causes."
+  }
+]

@@ -1,0 +1,7 @@
+{
+  "case_id": "S5-llm-budget",
+  "repetition": 2,
+  "env": {
+    "MAX_LLM_CALLS": "3"
+  }
+}

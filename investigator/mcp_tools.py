@@ -7,6 +7,12 @@ response, truncates rows to `MAX_ROWS_TO_MODEL` and assigns an evidence ID on su
 writes one trace event per call. `McpTools.tools_for(agent)` binds the calling agent
 to the four function tools the worker model sees.
 
+Answer-only mode (SPEC §3.6): when a worker reaches its cap or repeatedly requests the
+same cached evidence, the wrapper removes every data tool from that worker run's live list
+(`FunctionInvocationContext.tools`). The next model request offers no tools, and the framework
+cannot execute a tool call from then on (docs/verified_facts.md A4.11). Calls already requested
+in the same model response are refused here with `ANSWER_ONLY`, without MCP or budget.
+
 Tools never raise: the framework turns an ordinary tool exception into a tool error for
 the model instead of stopping the run (docs/verified_facts.md A2.7). A condition that
 must stop the run (`max_tool_calls`, `run_timeout_s`, lost platform) is therefore
@@ -21,7 +27,7 @@ from dataclasses import asdict
 from time import perf_counter
 from typing import Annotated, Any
 
-from agent_framework import FunctionTool, tool
+from agent_framework import FunctionInvocationContext, FunctionTool, tool
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult
@@ -39,11 +45,21 @@ PLATFORM_UNAVAILABLE = "platform_unavailable"  # stop reason (SPEC §3.1)
 MCP_TOOL_ERROR = "MCP_TOOL_ERROR"
 INVALID_MCP_RESPONSE = "INVALID_MCP_RESPONSE"
 LIMIT_REACHED = "LIMIT_REACHED"
+ANSWER_ONLY = "ANSWER_ONLY"  # a call after the worker's tools were removed (answer-only mode)
+# Sent with LIMIT_REACHED and ANSWER_ONLY: the next reply has no tools (SPEC §3.6). Stage 9 runs show
+# replies that repeated a tool call as text or added up rows by hand at this point.
+ANSWER_NOW = (
+    "Your tools are now removed. Reply with only your final JSON object in the required format. "
+    "Do not request a tool. Do not add up rows or derive new totals by hand; report only numbers "
+    "returned by successful tool results, and name every result you could not compute in your "
+    "limitations or issues."
+)
 BUDGET_EXCEEDED = "BUDGET_EXCEEDED"
 PLATFORM_ERROR = "PLATFORM_UNAVAILABLE"
 CANCELLED = "CANCELLED"  # trace status only: the call was interrupted and the run is stopping
 
-PER_WORKER_LIMITS = frozenset({"analyst_max_tool_calls", "critic_max_queries"})
+PER_WORKER_LIMITS = frozenset({"analyst_max_tool_calls", "critic_max_queries", "critic_reserve"})
+MAX_CONSECUTIVE_REUSES = 3
 MAX_ERROR_CHARS = 300
 
 # Our tool name -> final-sub MCP tool name. Only run_query is renamed; `purpose` stays local.
@@ -173,23 +189,50 @@ class McpTools:
         self._budget = budget
         self._trace = trace
         self._evidence_by_call: dict[str, str] = {}  # successful call key -> its evidence ID
+        self._last_tools: list[Any] | None = None
+        self._last_reused_id: str | None = None
+        self._consecutive_reuses = 0
 
     async def call(
-        self, agent: str, tool_name: str, args: dict[str, Any], purpose: str | None = None
+        self,
+        agent: str,
+        tool_name: str,
+        args: dict[str, Any],
+        purpose: str | None = None,
+        live_tools: list[Any] | None = None,
     ) -> dict[str, Any]:
-        """Run one data tool call for `agent` and return the worker result; never raises."""
+        """Run one data tool call for `agent` and return the worker result; never raises.
+
+        `live_tools` is the worker run's live tool list (None outside an agent run). An empty
+        list means the worker is in answer-only mode.
+        """
         logged_args = dict(args) if purpose is None else {**args, "purpose": purpose}
         if self._state.stop_reason is not None:
             response = _error(BUDGET_EXCEEDED, f"The run is stopping ({self._state.stop_reason}); no more tool calls.")
             return self._traced(agent, tool_name, logged_args, response, latency_ms=None)
-        existing = self._evidence_by_call.get(_call_key(tool_name, args))
-        if existing is not None:  # SPEC §3.6: no MCP call, no budget or cap count
-            response = {**self._state.evidence[existing].result, "reused": True}
+        if live_tools is not None and not live_tools:  # answer-only: a later call of the same model response
+            response = _error(ANSWER_ONLY, f"Tools are disabled for this task. {ANSWER_NOW}")
             return self._traced(agent, tool_name, logged_args, response, latency_ms=None)
+        existing = self._evidence_by_call.get(_call_key(tool_name, args))
+        # Each delegation or review gets a fresh live list (docs/verified_facts.md A4.11).
+        if live_tools is not self._last_tools or existing != self._last_reused_id:
+            self._consecutive_reuses = 0
+        self._last_tools = live_tools
+        self._last_reused_id = existing
+        if existing is not None:  # SPEC §3.6: no MCP call, no budget or cap count
+            self._consecutive_reuses += 1
+            response = {**self._state.evidence[existing].result, "reused": True}
+            self._traced(agent, tool_name, logged_args, response, latency_ms=None)
+            if live_tools and self._consecutive_reuses >= MAX_CONSECUTIVE_REUSES:
+                self._answer_only(agent, tool_name, "consecutive_reuses", live_tools)
+            return response
         try:
             self._budget.check_tool_call(agent, tool_name)
         except BudgetExceeded as exceeded:
-            return self._refused(agent, tool_name, logged_args, exceeded.limit_name)
+            response = self._refused(agent, tool_name, logged_args, exceeded.limit_name)
+            if exceeded.limit_name in PER_WORKER_LIMITS and live_tools:
+                self._answer_only(agent, tool_name, exceeded.limit_name, live_tools)
+            return response
 
         # A hung server must not outlive the run: wait at most the remaining run time. The SDK's
         # read_timeout_seconds is not enough: its clock starts only after the request is handed
@@ -238,11 +281,11 @@ class McpTools:
     ) -> dict[str, Any]:
         """Structured error for a limit; a run budget also records the stop reason."""
         if limit_name in PER_WORKER_LIMITS:
-            limit = getattr(self._settings, limit_name)
-            response = _error(
-                LIMIT_REACHED,
-                f"{limit_name}={limit} reached; no more calls of this kind. Answer with the evidence you have.",
-            )
+            if limit_name == "critic_reserve":
+                reason = "The remaining data calls are reserved for the Critic review."
+            else:
+                reason = f"{limit_name}={getattr(self._settings, limit_name)} reached; no more calls of this kind."
+            response = _error(LIMIT_REACHED, f"{reason} {ANSWER_NOW}")
             return self._traced(agent, tool_name, logged_args, response, latency_ms)
         stop_reason = f"budget_{limit_name}"
         self._stop(stop_reason)
@@ -250,6 +293,13 @@ class McpTools:
                           counters=asdict(self._state.counters))
         response = _error(BUDGET_EXCEEDED, f"Run budget {limit_name} reached; the run is stopping.")
         return self._traced(agent, tool_name, logged_args, response, latency_ms)
+
+    def _answer_only(self, agent: str, tool_name: str, limit_name: str, live_tools: list[Any]) -> None:
+        """Remove every tool from the worker run's live list, in place (docs/verified_facts.md A4.11)."""
+        removed = [item.name for item in live_tools]
+        live_tools.clear()
+        self._trace.write("answer_only", agent=agent, tool=tool_name, limit=limit_name, removed_tools=removed,
+                          counters=asdict(self._state.counters))
 
     def _stop(self, stop_reason: str) -> None:
         if self._state.stop_reason is None:
@@ -279,34 +329,40 @@ class McpTools:
         if agent not in WORKER_AGENTS:
             raise ValueError(f"Data tools are only for {', '.join(WORKER_AGENTS)}, not {agent!r}")
 
+        # `ctx` is injected by the framework and is not part of the tool schema (docs/verified_facts.md A2.8).
         @tool
-        async def list_tables() -> str:
+        async def list_tables(ctx: FunctionInvocationContext) -> str:
             """List the tables you can query, with a description of each. Call this first."""
-            return json.dumps(await self.call(agent, "list_tables", {}))
+            return json.dumps(await self.call(agent, "list_tables", {}, live_tools=ctx.tools))
 
         @tool
         async def get_table_schema(
             table: Annotated[str, Field(description="Table name from list_tables")],
+            ctx: FunctionInvocationContext,
         ) -> str:
             """Describe one table: its columns (name, type, meaning) and total row count."""
-            return json.dumps(await self.call(agent, "get_table_schema", {"table": table}))
+            return json.dumps(await self.call(agent, "get_table_schema", {"table": table}, live_tools=ctx.tools))
 
         @tool
         async def get_table_sample(
             table: Annotated[str, Field(description="Table name from list_tables")],
+            ctx: FunctionInvocationContext,
             limit: Annotated[int, Field(description="Number of rows to return (small positive integer)")] = 5,
         ) -> str:
             """Return the first rows of one table to see real values."""
-            return json.dumps(await self.call(agent, "get_table_sample", {"table": table, "limit": limit}))
+            return json.dumps(await self.call(agent, "get_table_sample", {"table": table, "limit": limit},
+                                              live_tools=ctx.tools))
 
         @tool
         async def run_query(
             sql: Annotated[str, Field(description="One read-only SQL query (SELECT or WITH ... SELECT)")],
             purpose: Annotated[str, Field(description="What this query tests, in one sentence")],
+            ctx: FunctionInvocationContext,
         ) -> str:
             """Run one read-only SQL query. Rows shown to you are capped; row_count is the full count
             returned and truncated=true means rows were cut, so aggregate in SQL."""
-            return json.dumps(await self.call(agent, "run_query", {"sql": sql}, purpose=purpose))
+            return json.dumps(await self.call(agent, "run_query", {"sql": sql}, purpose=purpose,
+                                              live_tools=ctx.tools))
 
         return [list_tables, get_table_schema, get_table_sample, run_query]
 

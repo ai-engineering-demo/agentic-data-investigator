@@ -1,0 +1,10 @@
+{
+  "before": {
+    "products": 12,
+    "sales": 289
+  },
+  "after": {
+    "products": 12,
+    "sales": 289
+  }
+}

@@ -87,12 +87,18 @@ def validate_report(data: Any) -> list[str]:
     return errors
 
 
-def parse_report(report_json: str) -> tuple[dict[str, Any] | None, list[str]]:
-    """Parse and validate the model's JSON text; the report is None when there are errors."""
+def parse_report(
+    report_json: str, *, defaulted_fields: list[str] | None = None
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """Normalize an omitted open_questions list, then validate the entire report."""
     try:
         data = json.loads(report_json)
     except json.JSONDecodeError as error:
         return None, [f"report: invalid JSON ({error})"]
+    if isinstance(data, dict) and "open_questions" not in data:
+        data["open_questions"] = []
+        if defaulted_fields is not None:
+            defaulted_fields.append("open_questions")
     errors = validate_report(data)
     return (None, errors) if errors else (data, [])
 
@@ -120,9 +126,12 @@ def gate_errors(report: Mapping[str, Any], state: InvestigationState) -> list[st
         for index, finding in enumerate(report["findings"])
         if not finding["evidence_ids"]
     ]
-    rejected = bool(state.verdicts) and state.verdicts[-1].verdict == "reject"
-    if complete and rejected and not state.delegated_since_last_verdict():
-        errors.append("gate 4: the latest verdict is 'reject'; delegate again or submit status 'partial'")
+    latest = state.verdicts[-1].verdict if state.verdicts else None
+    if complete and latest in ("revise", "reject") and not state.delegated_since_last_verdict():
+        errors.append(
+            f"gate 4: the latest verdict is '{latest}'; delegate a corrective task, "
+            "or request another review, or submit status 'partial'"
+        )
     return errors
 
 

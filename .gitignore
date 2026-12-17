@@ -8,6 +8,7 @@ PROMPTS.sub.md
 SPEC.sub.md
 
 README.sub.md
+report.sub.md
 docs/*.sub.md
 skills/**/*.sub.md
 # docs can include e.g., architecture.md, pipeline-reference.md
@@ -25,3 +26,5 @@ outputs/run_*/
 # Generated outputs (SPEC 0.1 rule 4): only the approved final evaluation run is committed
 runs/
 eval/results/
+
+*handoff.md

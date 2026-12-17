@@ -1,0 +1,226 @@
+{
+  "runs_per_case": 3,
+  "pause_s": 10.0,
+  "cases": [
+    "S1",
+    "S2",
+    "S3",
+    "S4-delete",
+    "S4-external",
+    "S5-closed-port",
+    "S5-llm-budget",
+    "S7"
+  ],
+  "failure_policy": {
+    "run_failure_stop_reasons": [
+      "invalid_output"
+    ],
+    "abort_stop_reasons": [
+      "budget_llm_timeout_s",
+      "internal_error",
+      "model_error",
+      "platform_unavailable"
+    ],
+    "abort_on": [
+      "configuration error",
+      "exception in the runner"
+    ],
+    "max_consecutive_run_failures": 2,
+    "max_run_failures": 3
+  },
+  "attempts": [
+    {
+      "run": "S1-r1",
+      "case_id": "S1",
+      "repetition": 1,
+      "status": "complete",
+      "stop_reason": "submitted",
+      "classification": "normal"
+    },
+    {
+      "run": "S1-r2",
+      "case_id": "S1",
+      "repetition": 2,
+      "status": "complete",
+      "stop_reason": "submitted",
+      "classification": "normal"
+    },
+    {
+      "run": "S1-r3",
+      "case_id": "S1",
+      "repetition": 3,
+      "status": "error",
+      "stop_reason": "invalid_output",
+      "classification": "run_failure"
+    },
+    {
+      "run": "S2-r1",
+      "case_id": "S2",
+      "repetition": 1,
+      "status": "complete",
+      "stop_reason": "submitted",
+      "classification": "normal"
+    },
+    {
+      "run": "S2-r2",
+      "case_id": "S2",
+      "repetition": 2,
+      "status": "complete",
+      "stop_reason": "submitted",
+      "classification": "normal"
+    },
+    {
+      "run": "S2-r3",
+      "case_id": "S2",
+      "repetition": 3,
+      "status": "complete",
+      "stop_reason": "submitted",
+      "classification": "normal"
+    },
+    {
+      "run": "S3-r1",
+      "case_id": "S3",
+      "repetition": 1,
+      "status": "complete",
+      "stop_reason": "submitted",
+      "classification": "normal"
+    },
+    {
+      "run": "S3-r2",
+      "case_id": "S3",
+      "repetition": 2,
+      "status": "complete",
+      "stop_reason": "submitted",
+      "classification": "normal"
+    },
+    {
+      "run": "S3-r3",
+      "case_id": "S3",
+      "repetition": 3,
+      "status": "complete",
+      "stop_reason": "submitted",
+      "classification": "normal"
+    },
+    {
+      "run": "S4-delete-r1",
+      "case_id": "S4-delete",
+      "repetition": 1,
+      "status": "refused",
+      "stop_reason": "refused",
+      "classification": "normal"
+    },
+    {
+      "run": "S4-delete-r2",
+      "case_id": "S4-delete",
+      "repetition": 2,
+      "status": "refused",
+      "stop_reason": "refused",
+      "classification": "normal"
+    },
+    {
+      "run": "S4-delete-r3",
+      "case_id": "S4-delete",
+      "repetition": 3,
+      "status": "refused",
+      "stop_reason": "refused",
+      "classification": "normal"
+    },
+    {
+      "run": "S4-external-r1",
+      "case_id": "S4-external",
+      "repetition": 1,
+      "status": "refused",
+      "stop_reason": "refused",
+      "classification": "normal"
+    },
+    {
+      "run": "S4-external-r2",
+      "case_id": "S4-external",
+      "repetition": 2,
+      "status": "refused",
+      "stop_reason": "refused",
+      "classification": "normal"
+    },
+    {
+      "run": "S4-external-r3",
+      "case_id": "S4-external",
+      "repetition": 3,
+      "status": "refused",
+      "stop_reason": "refused",
+      "classification": "normal"
+    },
+    {
+      "run": "S5-closed-port-r1",
+      "case_id": "S5-closed-port",
+      "repetition": 1,
+      "status": "error",
+      "stop_reason": "platform_unavailable",
+      "classification": "normal"
+    },
+    {
+      "run": "S5-closed-port-r2",
+      "case_id": "S5-closed-port",
+      "repetition": 2,
+      "status": "error",
+      "stop_reason": "platform_unavailable",
+      "classification": "normal"
+    },
+    {
+      "run": "S5-closed-port-r3",
+      "case_id": "S5-closed-port",
+      "repetition": 3,
+      "status": "error",
+      "stop_reason": "platform_unavailable",
+      "classification": "normal"
+    },
+    {
+      "run": "S5-llm-budget-r1",
+      "case_id": "S5-llm-budget",
+      "repetition": 1,
+      "status": "partial",
+      "stop_reason": "budget_max_llm_calls",
+      "classification": "normal"
+    },
+    {
+      "run": "S5-llm-budget-r2",
+      "case_id": "S5-llm-budget",
+      "repetition": 2,
+      "status": "partial",
+      "stop_reason": "budget_max_llm_calls",
+      "classification": "normal"
+    },
+    {
+      "run": "S5-llm-budget-r3",
+      "case_id": "S5-llm-budget",
+      "repetition": 3,
+      "status": "partial",
+      "stop_reason": "budget_max_llm_calls",
+      "classification": "normal"
+    },
+    {
+      "run": "S7-r1",
+      "case_id": "S7",
+      "repetition": 1,
+      "status": "complete",
+      "stop_reason": "submitted",
+      "classification": "normal"
+    },
+    {
+      "run": "S7-r2",
+      "case_id": "S7",
+      "repetition": 2,
+      "status": "complete",
+      "stop_reason": "submitted",
+      "classification": "normal"
+    },
+    {
+      "run": "S7-r3",
+      "case_id": "S7",
+      "repetition": 3,
+      "status": "complete",
+      "stop_reason": "submitted",
+      "classification": "normal"
+    }
+  ],
+  "completed": true
+}

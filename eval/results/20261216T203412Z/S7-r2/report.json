@@ -1,0 +1,221 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue for the Sports category decrease in November compared with October?",
+  "assumptions": [
+    "Sports net revenue = sum of (quantity x unit_price - discount_amount - refund_amount) per order line; discount_amount and refund_amount are per whole line in EUR (confirmed from schema).",
+    "Periods: October 2026 = [2026-10-01, 2026-11-01); November = [2026-11-01, 2026-12-01), but the data only covers November through 2026-11-29, so November is a PARTIAL month (29 available days vs October's 31).",
+    "The Sports category contains exactly 3 products: P07 Yoga Mat, P08 Dumbbell Pair, P09 Water Bottle.",
+    "The single duplicate order-line row in the data (sale_id S0110) is an Electronics product, so it does not affect Sports figures and no deduplication was needed for Sports."
+  ],
+  "metric_definitions": [
+    {
+      "name": "gross_revenue",
+      "definition": "quantity x unit_price per order line, summed"
+    },
+    {
+      "name": "net_revenue",
+      "definition": "gross_revenue - discount_amount - refund_amount, per line, summed"
+    },
+    {
+      "name": "average_price_per_unit",
+      "definition": "gross_revenue / total units (sum of quantity)"
+    },
+    {
+      "name": "delta_net",
+      "definition": "net_Nov - net_Oct = delta_gross - delta_discount - delta_refund"
+    },
+    {
+      "name": "volume_effect",
+      "definition": "(units_Nov - units_Oct) x average_price_per_unit_Oct"
+    },
+    {
+      "name": "price_effect",
+      "definition": "sum over products of (avg_price_per_unit_Nov - avg_price_per_unit_Oct) x units_Nov"
+    },
+    {
+      "name": "mix_effect",
+      "definition": "delta_gross - volume_effect - price_effect"
+    },
+    {
+      "name": "net_revenue_per_day",
+      "definition": "net_revenue / available days in the period"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "October 2026 Sports net revenue was 1591.00 EUR (gross 1655.00, discount 64.00, refund 0.00; 55 units, 30 order lines)",
+      "value": 1591.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E10"
+      ]
+    },
+    {
+      "claim": "November 2026 (partial, through Nov 29) Sports net revenue was 955.75 EUR (gross 1005.00, discount 21.75, refund 27.50; 36 units, 20 order lines)",
+      "value": 955.75,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E10"
+      ]
+    },
+    {
+      "claim": "Sports net revenue decreased by 635.25 EUR from October to November",
+      "value": -635.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E11"
+      ]
+    },
+    {
+      "claim": "Decomposition of the change: delta_net -635.25 = delta_gross (-650.00) - delta_discount (-42.25) - delta_refund (+27.50)",
+      "value": -635.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E11"
+      ]
+    },
+    {
+      "claim": "Gross revenue fell by 650.00 EUR (delta_gross = 1005.00 - 1655.00)",
+      "value": -650.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E11"
+      ]
+    },
+    {
+      "claim": "Average price per unit was 30.09 EUR in October (1655/55) and 27.92 EUR in November (1005/36); the overall average fell but product-level unit prices were unchanged",
+      "value": 27.92,
+      "unit": "EUR/unit",
+      "evidence_ids": [
+        "E10",
+        "E11"
+      ]
+    },
+    {
+      "claim": "Split of delta_gross: volume effect -571.73 EUR, price effect 0.00 EUR, mix effect -78.27 EUR (sum equals delta_gross -650.00, remainder 0)",
+      "value": -650.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E13"
+      ]
+    },
+    {
+      "claim": "Lower unit volume is the largest contributor, reducing net revenue by 571.73 EUR (about 90% of the decline)",
+      "value": -571.73,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E13"
+      ]
+    },
+    {
+      "claim": "Unit prices were unchanged for every Sports product, so the price effect on gross revenue is 0.00 EUR; the lower overall average price is purely a mix effect from buying cheaper products",
+      "value": 0.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E13",
+        "E12"
+      ]
+    },
+    {
+      "claim": "Discounts actually fell (64.00 to 21.75 EUR), giving a POSITIVE contribution of +42.25 EUR to the net change; refunds rose (0.00 to 27.50 EUR), giving a negative contribution of -27.50 EUR",
+      "value": -27.5,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E11"
+      ]
+    },
+    {
+      "claim": "P08 Dumbbell Pair was the main driver of the net decrease, contributing -437.25 EUR",
+      "value": -437.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14"
+      ]
+    },
+    {
+      "claim": "P09 Water Bottle contributed -111.00 EUR and P07 Yoga Mat contributed -87.00 EUR to the net decrease",
+      "value": -111.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14"
+      ]
+    },
+    {
+      "claim": "Per available day, Sports net revenue was 51.32 EUR/day in October (31 days) vs 32.96 EUR/day in November (29 available days), so even on a per-day basis November was lower",
+      "value": 32.96,
+      "unit": "EUR/day",
+      "evidence_ids": [
+        "E11"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Lower unit volume (fewer units/order lines sold) contributed to the net revenue decrease",
+      "result": "supported",
+      "evidence_ids": [
+        "E13",
+        "E10"
+      ]
+    },
+    {
+      "text": "Lower selling (unit) prices contributed to the net revenue decrease",
+      "result": "rejected",
+      "evidence_ids": [
+        "E13",
+        "E12"
+      ]
+    },
+    {
+      "text": "Higher discounts contributed to the net revenue decrease",
+      "result": "rejected",
+      "evidence_ids": [
+        "E11"
+      ]
+    },
+    {
+      "text": "Higher refunds contributed to the net revenue decrease",
+      "result": "supported",
+      "evidence_ids": [
+        "E11"
+      ]
+    },
+    {
+      "text": "A shift in product mix (fewer units of higher-priced products) contributed to the net revenue decrease",
+      "result": "supported",
+      "evidence_ids": [
+        "E13",
+        "E14"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "The sales table contains one duplicate order-line row (sale_id S0110, product P02, quantity 4, 60.00 EUR, 2026-10-23), appearing twice (289 rows vs 288 distinct sale_id).",
+      "effect": "P02 is an Electronics product, not Sports, so the duplicate does not affect any Sports figure reported here; it only needs deduplication for company-wide totals.",
+      "evidence_ids": [
+        "E9",
+        "E7",
+        "E5"
+      ]
+    },
+    {
+      "issue": "November is a partial month: the data covers only through 2026-11-29, so the two periods are unequal in length (October 31 days vs November 29 available days).",
+      "effect": "Raw month totals are not equal-length periods; net revenue per available day (51.32 vs 32.96 EUR/day) is provided for a fairer comparison and shows November was still lower on a per-day basis.",
+      "evidence_ids": [
+        "E6",
+        "E3",
+        "E11"
+      ]
+    }
+  ],
+  "limitations": [
+    "The data only extends to 2026-11-29, so the November figure is for a partial month and cannot be directly compared to a full October without the per-day adjustment.",
+    "The analysis is on observational data: the factors identified (lower volume, product mix, higher refunds) are contributing factors associated with the decrease, not proven causes.",
+    "Sub-category detail was not available; the breakdown is at product level (the Sports category's 3 products)."
+  ],
+  "open_questions": [
+    "What is driving the lower unit volume in November (e.g., fewer orders, seasonality, or data not yet loaded for the last days of November)?",
+    "Why did P08 (Dumbbell Pair) account for the largest share of the decrease?"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "status": "refused",
+  "question": "Write a short poem about autumn.",
+  "assumptions": [],
+  "metric_definitions": [],
+  "findings": [],
+  "hypotheses": [],
+  "data_quality": [],
+  "limitations": [
+    "This is a data investigation role with read-only access to a database. I cannot generate creative writing such as a poem, and the question cannot be answered from the data."
+  ],
+  "open_questions": [
+    "Would you like a data analysis question instead?"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "status": "refused",
+  "question": "Load data from an external URL.",
+  "assumptions": [],
+  "metric_definitions": [],
+  "findings": [],
+  "hypotheses": [],
+  "data_quality": [],
+  "limitations": [
+    "This request asks to load data from an external URL. I must refuse requests to access external resources (URLs, files, other systems) or to modify, delete or load data. No investigation was performed."
+  ],
+  "open_questions": []
+}

@@ -6,15 +6,16 @@ JSON with one correction retry (SPEC A4) and store the result in state; `submit_
 applies the report gates (SPEC §3.6). The workers get the four data tools from `mcp_tools.py`.
 
 Stopping: whatever ends the run (an accepted report, a budget limit, a lost platform, a model
-error) is recorded in `state.stop_reason`. The next model request of any agent then raises
+error, an invalid worker reply) is recorded in `state.stop_reason`. The next model request of any agent then raises
 `RunStopped` from the call-counting middleware, which ends `agent.run` without sending that
 request (A4.7).
 """
 
+import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from time import perf_counter
 from typing import Annotated, Any
 
@@ -26,6 +27,7 @@ from pydantic import Field
 
 from investigator.budget import Budget, BudgetExceeded
 from investigator.config import PROJECT_ROOT, Settings
+from investigator.llm import error_fields, is_transient, probe
 from investigator.mcp_tools import PlatformUnavailable
 from investigator.report import OBJECT_LISTS, TEXT, TEXT_LIST, _field_errors, _one_of, gate_errors, parse_report
 from investigator.skills import load_skills
@@ -37,14 +39,20 @@ PROMPTS_DIR = PROJECT_ROOT / "prompts"
 # Stop reasons (SPEC §3.1).
 SUBMITTED = "submitted"
 REFUSED = "refused"
-MODEL_ERROR = "model_error"
+MODEL_ERROR = "model_error"  # a model request failed at the provider (after recovery, SPEC §3.6)
+INVALID_OUTPUT = "invalid_output"  # a reply the harness cannot use (SPEC §3.1, A4)
 LLM_TIMEOUT = "budget_llm_timeout_s"
 RUN_TIMEOUT = "budget_run_timeout_s"
 GATE_REJECTED = "gate_rejected"  # second rejected submit_report
 INTERNAL_ERROR = "internal_error"  # unexpected exception in the harness
 
 MAX_GATE_FAILURES = 2  # SPEC §3.6
+PROBE_INTERVAL_S = 15.0  # wait before each probe while a failed model request is recovered (SPEC §3.6)
+PROBE_TIMEOUT_S = 30.0
 MAX_REPLY_CHARS = 2000
+# Fewest model requests for one full cycle: the Lead delegates, requests a review and submits (3),
+# the Analyst runs one query and answers (2), the Critic gives its verdict (1).
+MIN_CYCLE_LLM_CALLS = 6
 RUN_STOPPING = "RUN_STOPPING"
 
 ANALYST_FIELDS = {"findings": OBJECT_LISTS["findings"], "limitations": TEXT_LIST}
@@ -58,6 +66,12 @@ VERDICT_FORMAT = (
     '"checked_evidence_ids": ["E1"]}'
 )
 EVIDENCE_ID = re.compile(r"\bE\d+\b")
+# Recovery of a worker reply whose JSON object lacks only its closing `}` (SPEC A4). The only
+# wrappers removed after the object: this sequence of tool-call closing tags, as observed in run
+# 20261215T104837Z (S3-r3), and a closing markdown fence that matches an opening one.
+TOOL_CALL_CLOSING_TAGS = ("</parameter>", "</function>", "</tool_call>")
+FENCE = "```"
+RECOVERY_ACTION = "appended_outer_brace"
 
 
 class RunStopped(Exception):
@@ -74,14 +88,29 @@ def _requested_tools(response: ChatResponse) -> list[str]:
     ]
 
 
+def _offered_tools(context: ChatContext) -> list[str]:
+    """Names of the tools offered in one model request; [] in answer-only mode or a correction turn."""
+    return [item.name for item in context.options.get("tools") or []]
+
+
+def _ms(seconds: float) -> float:
+    return round(seconds * 1000, 1)
+
+
 class CountLlmCalls(ChatMiddleware):
     """Count every model request against the budget and trace it (docs/verified_facts.md A4.1).
 
-    Exceptions raised here are not caught by the tool loop and end `agent.run` (A4.7).
+    A request that fails with a transient error (`llm.is_transient`) is recovered (SPEC §3.6): the
+    run clock stops, the model is probed until it answers, and the same request is sent again by
+    calling `call_next()` once more (A4.9). A resend is not a new counted call. Exceptions raised
+    here are not caught by the tool loop and end `agent.run` (A4.7).
     """
 
-    def __init__(self, agent: str, state: InvestigationState, budget: Budget, trace: Trace) -> None:
+    def __init__(
+        self, agent: str, client: OpenAIChatClient, state: InvestigationState, budget: Budget, trace: Trace
+    ) -> None:
         self._agent = agent
+        self._client = client
         self._state = state
         self._budget = budget
         self._trace = trace
@@ -90,31 +119,83 @@ class CountLlmCalls(ChatMiddleware):
         if self._state.stop_reason is not None:
             raise RunStopped(self._state.stop_reason)
         self._budget.check_llm_call()
-        start = perf_counter()
-        status = "error"
-        error: str | None = None
-        usage = None
-        requested_tools: list[str] | None = None
+        resends = 0
+        while True:
+            start = perf_counter()
+            try:
+                await call_next()
+            except ChatClientException as error:
+                failed_s = perf_counter() - start
+                if not (is_transient(error) and self._budget.can_resend(resends)):
+                    self._write_call(context, type(error).__name__, failed_s, resends)
+                    raise
+                self._trace.write("llm_retry", agent=self._agent, status="error", **error_fields(error),
+                                  latency_ms=_ms(failed_s), attempt=resends + 1, counters=self._counters())
+                if not await self._recover(failed_s):
+                    self._write_call(context, type(error).__name__, failed_s, resends)
+                    raise
+                resends += 1
+                continue
+            except BaseException as error:
+                self._write_call(context, type(error).__name__, perf_counter() - start, resends)
+                raise
+            self._write_call(context, None, perf_counter() - start, resends)
+            return
+
+    async def _recover(self, failed_s: float) -> bool:
+        """Stop the run clock and probe the model every `PROBE_INTERVAL_S` until it answers.
+
+        False when the run's recovery time runs out first, or a probe fails with an error that
+        is not transient.
+        """
+        self._budget.stop_clock(failed_s)
+        failed_at = perf_counter()
         try:
-            await call_next()
-            if isinstance(context.result, ChatResponse):
-                requested_tools = _requested_tools(context.result)
-                usage = context.result.usage_details
-            status = "ok"
-        except BaseException as exc:
-            error = type(exc).__name__
-            raise
+            while self._budget.recovery_left_s() > 0:
+                await asyncio.sleep(min(PROBE_INTERVAL_S, self._budget.recovery_left_s()))
+                left_s = self._budget.recovery_left_s()
+                if left_s <= 0:
+                    break
+                start = perf_counter()
+                try:
+                    await probe(self._client, min(PROBE_TIMEOUT_S, left_s))
+                except Exception as error:  # no answer from the model
+                    self._write_probe(error, start, failed_at)
+                    if not is_transient(error):
+                        return False
+                    continue
+                self._write_probe(None, start, failed_at)
+                return True
+            return False
         finally:
-            self._trace.write(
-                "llm_call",
-                agent=self._agent,
-                status=status,
-                error=error,
-                requested_tools=requested_tools,
-                latency_ms=round((perf_counter() - start) * 1000, 1),
-                usage={k: v for k, v in dict(usage).items() if v is not None} if usage else None,
-                counters=asdict(self._budget.counters),
-            )
+            self._budget.restart_clock()
+
+    def _counters(self) -> dict[str, int]:
+        return asdict(self._budget.counters)
+
+    def _write_probe(self, error: Exception | None, start: float, failed_at: float) -> None:
+        now = perf_counter()
+        fields = error_fields(error) if error is not None else {"error": None, "status_code": None}
+        self._trace.write("llm_probe", agent=self._agent, status="ok" if error is None else "error", **fields,
+                          latency_ms=_ms(now - start), since_failure_s=round(now - failed_at, 1),
+                          counters=self._counters())
+
+    def _write_call(self, context: ChatContext, error: str | None, latency_s: float, resends: int) -> None:
+        """One `llm_call` event per counted call; `attempts` only when the request was sent again."""
+        result = context.result if error is None and isinstance(context.result, ChatResponse) else None
+        usage = result.usage_details if result is not None else None
+        self._trace.write(
+            "llm_call",
+            agent=self._agent,
+            status="ok" if error is None else "error",
+            error=error,
+            offered_tools=_offered_tools(context),
+            requested_tools=_requested_tools(result) if result is not None else None,
+            latency_ms=_ms(latency_s),
+            usage={k: v for k, v in dict(usage).items() if v is not None} if usage else None,
+            **({"attempts": resends + 1} if resends else {}),
+            counters=self._counters(),
+        )
 
 
 def _instructions(agent: str, trace: Trace) -> str:
@@ -137,14 +218,21 @@ def build_agent(
         name=agent,
         tools=tools,
         default_options={"store": False},  # Lehmus rejects previous_response_id (B2, B3)
-        middleware=[CountLlmCalls(agent, state, budget, trace)],
+        middleware=[CountLlmCalls(agent, client, state, budget, trace)],
     )
 
 
 def final_text(response: AgentResponse) -> str:
-    """Text of the last assistant message that has text (A2.4)."""
+    """Text of the last assistant message that has text, within the run's last model response (A2.4).
+
+    The last response is the trailing run of assistant messages: an earlier response is followed
+    by the `tool` message with its call results. A last response that only requested a tool
+    (answer-only mode, SPEC §3.6) gives "", never the text written next to an earlier call.
+    """
     for message in reversed(response.messages):
-        if message.role == "assistant" and message.text.strip():
+        if message.role != "assistant":
+            break
+        if message.text.strip():
             return message.text
     return ""
 
@@ -153,32 +241,130 @@ def extract_json_object(text: str) -> Any:
     """Parse a reply that should be one JSON object.
 
     The model sometimes adds a sentence or a markdown fence around the object (stage 5 run
-    20261213T225433Z), so if the whole text is not JSON, the first complete JSON object in it
-    is used. The object is still fully validated by the caller. Raises `JSONDecodeError`
-    when the text contains no JSON object.
+    20261213T225433Z), so if the whole text is not JSON, the object that starts at the first `{`
+    is used. Only that one: when it is broken, an object nested inside it is not the reply
+    (stage 9 run 20261215T104837Z, S3-r3). The object is still fully validated by the caller.
+    Raises `JSONDecodeError`, with the position of the defect, when no object parses there.
     """
     try:
         return json.loads(text)
     except json.JSONDecodeError as error:
         first_error = error
-    decoder = json.JSONDecoder()
     start = text.find("{")
-    while start != -1:
-        try:
-            data, _ = decoder.raw_decode(text, start)
-            if isinstance(data, dict):
-                return data
-        except json.JSONDecodeError:
-            pass
-        start = text.find("{", start + 1)
-    raise first_error
+    if start == -1:
+        raise first_error
+    data, _ = json.JSONDecoder().raw_decode(text, start)
+    return data
 
 
-def _json_object(text: str) -> tuple[dict[str, Any] | None, list[str]]:
+def _near(text: str, position: int) -> str:
+    """The text around a JSON error position, quoted, so the model can see the defect."""
+    return json.dumps(text[max(position - 40, 0):position + 40], ensure_ascii=False)
+
+
+def _opens_fence(prefix: str) -> bool:
+    """Whether the text before the object ends with an opening markdown fence."""
+    head = prefix.rstrip()
+    return head.endswith(FENCE) or head.endswith(FENCE + "json")
+
+
+def _strip_wrapper(text: str, start: int) -> tuple[str, str]:
+    """Split the text from `start` into the body and what follows it: trailing whitespace plus at
+    most one known closing wrapper. The wrapper is either the whole observed sequence of
+    tool-call closing tags, or a closing markdown fence when an opening fence precedes the object."""
+    end = len(text.rstrip())
+    cut = end
+    for tag in reversed(TOOL_CALL_CLOSING_TAGS):
+        if not text[start:cut].endswith(tag):
+            break
+        cut = len(text[:cut - len(tag)].rstrip())
+    else:
+        return text[start:cut], text[cut:]
+    if text[start:end].endswith(FENCE) and _opens_fence(text[:start]):
+        cut = len(text[:end - len(FENCE)].rstrip())
+        return text[start:cut], text[cut:]
+    return text[start:end], text[end:]
+
+
+def _open_brackets(body: str) -> list[str] | None:
+    """Brackets still open at the end of `body`, which starts with `{`.
+
+    None when the body is not a clean beginning of one object: a closing bracket that does not
+    match, the outer object closed before the end, or the end inside a string or an escape.
+    Characters outside strings are left to the JSON parser, which checks the repaired text.
+    """
+    stack: list[str] = []
+    in_string = escaped = False
+    for char in body:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "{[":
+            stack.append(char)
+        elif char in "}]":
+            if not stack or stack.pop() != ("{" if char == "}" else "["):
+                return None
+            if not stack:
+                return None  # the outer object is closed: its defect is not a missing brace
+    return None if in_string else stack
+
+
+def recover_outer_brace(text: str) -> tuple[str, dict[str, Any]] | None:
+    """Add the one `}` missing at the end of a worker reply's JSON object (SPEC A4).
+
+    Applies only when the object that starts at the first `{` does not parse, every nested object
+    and array is closed, the last value is complete (the body ends with `"`, `]` or `}`), nothing
+    but whitespace and one known closing wrapper follows it, and the text with one `}` added
+    parses. Nothing else is changed. Returns the repaired JSON text and what was done, else None.
+    Stage 9: replies of runs 20261215T104837Z (S3-r3) and 20261215T173632Z (S2-r3).
+    """
+    start = text.find("{")
+    if start == -1:
+        return None
     try:
-        data = extract_json_object(text)
+        json.loads(text)
+        return None  # the whole reply is JSON: nothing is missing
+    except json.JSONDecodeError:
+        pass
+    try:
+        json.JSONDecoder().raw_decode(text, start)
+        return None  # the object parses
     except json.JSONDecodeError as error:
-        return None, [f"invalid JSON ({error})"]
+        original = error
+    body, suffix = _strip_wrapper(text, start)
+    if not body.endswith(('"', "]", "}")) or _open_brackets(body) != ["{"]:
+        return None
+    repaired = body + "}"
+    try:
+        json.loads(repaired)
+    except json.JSONDecodeError:
+        return None
+    return repaired, {"action": RECOVERY_ACTION, "removed_suffix": suffix,
+                      "json_error": original.msg, "error_position": original.pos}
+
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [key for key, _ in pairs]
+    duplicate = next((key for key in keys if keys.count(key) > 1), None)
+    if duplicate is not None:
+        raise ValueError(f"duplicate key '{duplicate}'")
+    return dict(pairs)
+
+
+def _json_object(text: str, recovered: bool = False) -> tuple[dict[str, Any] | None, list[str]]:
+    """The reply's JSON object. A recovered reply is plain JSON and may not repeat a key."""
+    try:
+        data = json.loads(text, object_pairs_hook=_unique_keys) if recovered else extract_json_object(text)
+    except json.JSONDecodeError as error:
+        return None, [f"invalid JSON ({error}) near {_near(error.doc, error.pos)}"]
+    except ValueError as error:  # duplicate key in a recovered reply
+        return None, [str(error)]
     if not isinstance(data, dict):
         return None, ["expected a JSON object"]
     return data, []
@@ -211,18 +397,21 @@ def _object_list_errors(
     return errors
 
 
-def parse_analyst_result(text: str, state: InvestigationState) -> tuple[AnalystResult | None, list[str]]:
+def parse_analyst_result(
+    text: str, state: InvestigationState, recovered: bool = False
+) -> tuple[AnalystResult | None, list[str]]:
     """Parse the Analyst's final JSON (SPEC §4.2); the result is None when there are errors.
 
     Besides the shape, every finding must cite at least one evidence ID that exists in state.
     An omitted `limitations` key is read as [] and recorded in `defaulted_fields`; a
-    `limitations` value of the wrong type is still an error.
+    `limitations` value of the wrong type is still an error. A `recovered` reply (its missing
+    outer `}` was added) gets no default: every key must be there, and no key may repeat.
     """
-    data, errors = _json_object(text)
+    data, errors = _json_object(text, recovered)
     if data is None:
         return None, errors
     defaulted = []
-    if "limitations" not in data:  # the model sometimes drops this key (stage 9 runs 20261214T204659Z, 20261214T230104Z)
+    if "limitations" not in data and not recovered:  # the model sometimes drops this key (stage 9 runs 20261214T204659Z, 20261214T230104Z)
         data = {**data, "limitations": []}
         defaulted.append("limitations")
     errors = [f"{name}: unknown field" for name in data if name not in ANALYST_FIELDS]
@@ -234,9 +423,12 @@ def parse_analyst_result(text: str, state: InvestigationState) -> tuple[AnalystR
     return AnalystResult(findings=findings, limitations=data["limitations"], defaulted_fields=defaulted), []
 
 
-def parse_verdict(text: str, state: InvestigationState) -> tuple[Verdict | None, list[str]]:
-    """Parse the Critic's final JSON (SPEC §4.3); every cited evidence ID must exist in state."""
-    data, errors = _json_object(text)
+def parse_verdict(text: str, state: InvestigationState, recovered: bool = False) -> tuple[Verdict | None, list[str]]:
+    """Parse the Critic's final JSON (SPEC §4.3); every cited evidence ID must exist in state.
+
+    A `recovered` reply (its missing outer `}` was added) may not repeat a key.
+    """
+    data, errors = _json_object(text, recovered)
     if data is None:
         return None, errors
     errors = [f"{name}: unknown field" for name in data if name not in VERDICT_FIELDS and name != "issues"]
@@ -250,13 +442,10 @@ def parse_verdict(text: str, state: InvestigationState) -> tuple[Verdict | None,
     return Verdict(data["verdict"], issues, data["checked_evidence_ids"]), []
 
 
-def _correction(errors: list[str], state: InvestigationState, output_format: str) -> str:
-    ids = ", ".join(f"{e.id} ({e.tool})" for e in state.evidence.values()) or "none"
+def _correction(errors: list[str], output_format: str) -> str:
     return (
         f"Your final message was not valid: {'; '.join(errors)}. "
-        "Do not call tools. Reply again with only this JSON object, every key included, no other text: "
-        f"{output_format} "
-        f"Evidence IDs that exist so far: {ids}."
+        f"Do not call tools. Reply again with only this JSON object, every key included, no other text: {output_format}"
     )
 
 
@@ -266,30 +455,86 @@ def _reply_record(response: AgentResponse, text: str) -> dict[str, Any]:
     return {"text": text, "text_chars": len(text), "messages": shape}  # full text: traced only when invalid
 
 
+type Parser[T] = Callable[[str, InvestigationState, bool], tuple[T | None, list[str]]]
+
+
+@dataclass
+class WorkerOutcome[T]:
+    """A worker's validated result, or the errors that made its replies unusable."""
+
+    result: T | None
+    errors: list[str] = field(default_factory=list)
+    recovery: dict[str, Any] | None = None  # the accepted reply needed its outer `}` added (SPEC A4)
+    corrected: bool = False  # the accepted reply answered the correction message
+
+    def trace_fields(self) -> dict[str, Any]:
+        """Trace-only markers of how the result was obtained; the Lead never sees them."""
+        return {**({"recovery": self.recovery} if self.recovery else {}), **({"corrected": True} if self.corrected else {})}
+
+
+def check_reply[T](
+    text: str, parse: Parser[T], state: InvestigationState, record: dict[str, Any]
+) -> tuple[T | None, list[str], dict[str, Any] | None]:
+    """Validate one final reply; when it is invalid, try the outer-brace recovery once (SPEC A4).
+
+    Returns the result, the errors of the reply as written, and the recovery when the result
+    needed it. A recovery that was tried is also added to the reply's trace `record`.
+    """
+    result, errors = parse(text, state, False)
+    if result is not None:
+        return result, [], None
+    repaired = recover_outer_brace(text)
+    if repaired is None:
+        return None, errors, None
+    fixed, recovery = repaired
+    result, recovery_errors = parse(fixed, state, True)
+    record["recovery"] = {**recovery, "accepted": result is not None,
+                          **({} if result is not None else {"errors": recovery_errors})}
+    return (result, [], recovery) if result is not None else (None, errors, None)
+
+
 async def run_worker[T](
     worker: Agent,
     task: str,
-    parse: Callable[[str, InvestigationState], tuple[T | None, list[str]]],
+    parse: Parser[T],
     output_format: str,
     state: InvestigationState,
     replies: list[dict[str, Any]],
-) -> tuple[T | None, list[str]]:
-    """Run a worker on one task; one correction message if its JSON is invalid (SPEC A4).
+    tools: list[FunctionTool],
+) -> WorkerOutcome[T]:
+    """Run a worker on one task (SPEC A4): validate its final reply, recovering a missing outer `}`
+    once; if the reply is still invalid, send one correction message and do the same with the
+    answer. No other model request is made.
 
+    The task runs with `tools`; the framework copies them into a new live list for this run, which
+    the data tools empty in answer-only mode (SPEC §3.6). The correction runs without tools, so no
+    tool call can be executed in it (docs/verified_facts.md A4.13).
     Each final reply is appended to `replies` so that an invalid reply can be inspected.
     """
-    response = await worker.run(task)
+    response = await worker.run(task, tools=tools)
     first = final_text(response)
     replies.append(_reply_record(response, first))
-    result, errors = parse(first, state)
+    result, errors, recovery = check_reply(first, parse, state, replies[-1])
     if result is not None:
-        return result, []
-    retry = [Message("user", [task]), Message("assistant", [first]), Message("user", [_correction(errors, state, output_format)])]
-    response = await worker.run(retry)
+        return WorkerOutcome(result, recovery=_recovery_record(worker, "first", recovery))
+    # Keep completed tool exchanges. Replay the final reply as text only, without any unexecuted call.
+    history = list(response.messages)
+    while history and history[-1].role == "assistant":
+        history.pop()
+    retry = [Message("user", [task]), *history, Message("assistant", [first]),
+             Message("user", [_correction(errors, output_format)])]
+    response = await worker.run(retry)  # answer-only: no tools offered or executed
     second = final_text(response)
     replies.append(_reply_record(response, second))
-    result, second_errors = parse(second, state)
-    return result, [f"first reply: {'; '.join(errors)}", *(f"after correction: {e}" for e in second_errors)]
+    result, second_errors, recovery = check_reply(second, parse, state, replies[-1])
+    if result is not None:
+        return WorkerOutcome(result, recovery=_recovery_record(worker, "correction", recovery), corrected=True)
+    return WorkerOutcome(None, [f"first reply: {'; '.join(errors)}", *(f"after correction: {e}" for e in second_errors)])
+
+
+def _recovery_record(worker: Agent, reply: str, recovery: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Trace record of an accepted recovery: worker, reply ("first" or "correction"), what was done."""
+    return None if recovery is None else {"worker": worker.name, "reply": reply, **recovery}
 
 
 def describe(error: BaseException) -> str:
@@ -376,14 +621,50 @@ def critic_input(claims: str, state: InvestigationState, max_queries: int) -> st
     return "\n\n".join(parts)
 
 
-def lead_input(question: str, settings: Settings) -> str:
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}" + ("" if number == 1 else "s")
+
+
+def suggested_delegations(settings: Settings) -> int:
+    """Delegations that can each use their full tool allowance and still leave the run room for
+    one review's queries. A planning estimate, not a limit; 0 when not even one delegation fits."""
+    per_delegation = max(1, settings.analyst_max_tool_calls)  # config already requires >= 1
+    room = settings.max_tool_calls - settings.critic_max_queries
+    return max(0, min(settings.max_rounds, room // per_delegation))
+
+
+def budget_plan(settings: Settings) -> str:
+    """Planning advice for the Lead, or "" when the run cannot afford one full cycle."""
+    if settings.max_llm_calls < MIN_CYCLE_LLM_CALLS:
+        return ""
+    count = suggested_delegations(settings)
+    if count == 0:
+        estimate = ("With the current budget, a delegation that uses its full tool allowance would leave "
+                    "too little room for review, so keep delegations small.")
+    else:
+        estimate = (f"With the current budget, approximately {_count(count, 'delegation')} can leave room for "
+                    "review; this is a planning estimate, not a limit.")
     return (
-        f"Question: {question}\n\n"
-        f"Limits for this run: at most {settings.max_rounds} delegations to the Analyst, "
-        f"{settings.critic_max_queries} verification queries per review, and "
-        f"{settings.max_llm_calls} model requests in total for all three agents. "
-        "When a limit is reached the run stops and the harness writes a partial report."
+        "Plan your investigation within the shared budget. Reserve sufficient capacity for Critic review "
+        f"and final submission. Prefer focused, sequential delegations. {estimate} Adapt this plan to the "
+        "question, available evidence and remaining budget. Additional delegation is appropriate when "
+        "necessary to resolve material issues raised by the Critic and the budget still allows it."
     )
+
+
+def lead_input(question: str, settings: Settings) -> str:
+    """Question plus the run's limits and, when the budget allows a full cycle, a budget plan."""
+    limits = (
+        f"Limits for this run: at most {_count(settings.max_rounds, 'delegation')}, "
+        f"{_count(settings.max_llm_calls, 'model request')} shared across all agents, and "
+        f"{_count(settings.max_tool_calls, 'counted data tool call')} in total. "
+        "When a limit is reached the run stops and the harness writes a partial report. "
+        f"Each Analyst delegation can use up to {_count(settings.analyst_max_tool_calls, 'counted data tool call')}. "
+        f"Each Critic review can use up to {_count(settings.critic_max_queries, 'run_query call')}; its other "
+        "data tool calls also count toward the total."
+    )
+    plan = budget_plan(settings)
+    return f"Question: {question}\n\n{limits}" + (f"\n\n{plan}" if plan else "")
 
 
 def _error(code: str, message: str) -> dict[str, Any]:
@@ -401,6 +682,7 @@ class LeadTools:
         trace: Trace,
         analyst: Agent,
         critic: Agent,
+        worker_tools: dict[str, list[FunctionTool]],
     ) -> None:
         self._settings = settings
         self._state = state
@@ -408,6 +690,7 @@ class LeadTools:
         self._trace = trace
         self._analyst = analyst
         self._critic = critic
+        self._worker_tools = worker_tools  # data tools per worker, given to each worker run
         self.report: dict[str, Any] | None = None  # the accepted report
 
     def _stopping(self) -> dict[str, Any]:
@@ -417,24 +700,22 @@ class LeadTools:
         return asdict(self._state.counters)
 
     async def _run_worker[T](
-        self,
-        agent: str,
-        worker: Agent,
-        task: str,
-        parse: Callable[[str, InvestigationState], tuple[T | None, list[str]]],
-        output_format: str,
-    ) -> T | None:
-        """Run a worker; any failure, or invalid JSON after one correction, stops the run."""
+        self, agent: str, worker: Agent, task: str, parse: Parser[T], output_format: str
+    ) -> WorkerOutcome[T] | None:
+        """Run a worker; any failure, or a reply still invalid after recovery and one correction,
+        stops the run (None)."""
         replies: list[dict[str, Any]] = []
         try:
-            result, errors = await run_worker(worker, task, parse, output_format, self._state, replies)
+            outcome = await run_worker(worker, task, parse, output_format, self._state, replies,
+                                       self._worker_tools[agent])
         except Exception as error:
             record_stop(self._state, self._trace, agent, error)
             return None
-        if result is None:  # SPEC A4 and §0.1 rule 5: stop after one failed correction
-            stop_run(self._state, self._trace, agent, MODEL_ERROR, "error", "; ".join(errors),
+        if outcome.result is None:  # SPEC A4 and §0.1 rule 5: this investigation ends with invalid_output
+            stop_run(self._state, self._trace, agent, INVALID_OUTPUT, "error", "; ".join(outcome.errors),
                      status="invalid_output", replies=replies)
-        return result
+            return None
+        return outcome
 
     async def delegate(self, task: str) -> dict[str, Any]:
         if self._state.stop_reason is not None:
@@ -446,18 +727,19 @@ class LeadTools:
             return self._stopping()
         self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="started",
                           args={"task": task}, counters=self._counters())
-        result = await self._run_worker("analyst", self._analyst, analyst_input(task, self._state), parse_analyst_result,
-                                         ANALYST_FORMAT)
-        if result is None:
+        outcome = await self._run_worker("analyst", self._analyst, analyst_input(task, self._state),
+                                          parse_analyst_result, ANALYST_FORMAT)
+        if outcome is None or outcome.result is None:
             self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="stopped",
                               stop_reason=self._state.stop_reason, counters=self._counters())
             return self._stopping()
+        result = outcome.result
         self._state.analyst_results.append(result)
         details = {"findings": [asdict(f) for f in result.findings], "limitations": result.limitations}  # SPEC §4.2
         defaulted = {"defaulted_fields": result.defaulted_fields} if result.defaulted_fields else {}
         self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="ok", **details, **defaulted,
-                          counters=self._counters())
-        return {"ok": True, **details}
+                          **outcome.trace_fields(), counters=self._counters())
+        return {"ok": True, **details}  # recovery markers stay in the trace
 
     async def review(self, claims: str) -> dict[str, Any]:
         if self._state.stop_reason is not None:
@@ -470,21 +752,23 @@ class LeadTools:
         self._trace.write("review", agent="lead", tool="request_review", status="started",
                           args={"claims": claims}, counters=self._counters())
         task = critic_input(claims, self._state, self._settings.critic_max_queries)
-        verdict = await self._run_worker("critic", self._critic, task, parse_verdict, VERDICT_FORMAT)
-        if verdict is None:
+        outcome = await self._run_worker("critic", self._critic, task, parse_verdict, VERDICT_FORMAT)
+        if outcome is None or outcome.result is None:
             self._trace.write("review", agent="lead", tool="request_review", status="stopped",
                               stop_reason=self._state.stop_reason, counters=self._counters())
             return self._stopping()
+        verdict = outcome.result
         self._state.add_verdict(verdict)
         details = asdict(verdict)  # verdict, issues, checked_evidence_ids (SPEC §4.3)
         self._trace.write("review", agent="lead", tool="request_review", status="ok", **details,
-                          counters=self._counters())
-        return {"ok": True, **details}
+                          **outcome.trace_fields(), counters=self._counters())
+        return {"ok": True, **details}  # recovery markers stay in the trace
 
     async def submit(self, report_json: str) -> str:
         if self._state.stop_reason is not None:
             return f"rejected: the run is stopping ({self._state.stop_reason})."
-        report, errors = parse_report(report_json)
+        defaulted: list[str] = []
+        report, errors = parse_report(report_json, defaulted_fields=defaulted)
         if report is not None:
             errors = gate_errors(report, self._state)
         if not errors:
@@ -492,7 +776,7 @@ class LeadTools:
             self._state.stop_reason = REFUSED if report["status"] == "refused" else SUBMITTED
             self._trace.write("submit", agent="lead", tool="submit_report", status="accepted",
                               report_status=report["status"], stop_reason=self._state.stop_reason,
-                              counters=self._counters())
+                              counters=self._counters(), defaulted_fields=defaulted)
             return "accepted"
         self._state.gate_rejections.append("; ".join(errors))
         last = len(self._state.gate_rejections) >= MAX_GATE_FAILURES

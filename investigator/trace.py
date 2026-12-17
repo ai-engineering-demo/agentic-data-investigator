@@ -17,7 +17,10 @@ EVENTS = frozenset(
         "run_start",
         "skills_loaded",
         "llm_call",
+        "llm_retry",  # a model request failed with a transient error and will be sent again
+        "llm_probe",  # a tiny request checking that the model answers again
         "tool_call",
+        "answer_only",  # a worker reached its per-worker cap; its tools were removed for the rest of that run
         "delegate",
         "review",
         "submit",
@@ -47,7 +50,7 @@ class Trace:
             "event": event,
             **fields,
         }
-        record = self._redact(record)
+        record = self.redact(record)
         # Truncate after redaction so that a cut can never leave part of the key.
         args = record.get("args")
         if isinstance(args, dict) and isinstance(args.get("sql"), str):
@@ -55,18 +58,22 @@ class Trace:
         with self.path.open("a", encoding="utf-8") as file:
             file.write(json.dumps(record, ensure_ascii=False) + "\n")
 
-    def _redact(self, value: Any) -> Any:
+    def redact(self, value: Any) -> Any:
+        """Copy of `value` with the key removed from every string and `authorization` values replaced.
+
+        Also used for `evidence.json` (SPEC §5), so both files follow one redaction rule.
+        """
         if value is None or isinstance(value, bool | int | float):
             return value
         if isinstance(value, Mapping):
             return {
                 self._redact_text(str(key)): REDACTED
                 if str(key).lower() == "authorization"
-                else self._redact(item)
+                else self.redact(item)
                 for key, item in value.items()
             }
         if isinstance(value, list | tuple):
-            return [self._redact(item) for item in value]
+            return [self.redact(item) for item in value]
         return self._redact_text(str(value))
 
     def _redact_text(self, text: str) -> str:
