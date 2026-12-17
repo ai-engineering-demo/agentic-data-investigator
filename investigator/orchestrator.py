@@ -18,7 +18,7 @@ import json
 import platform
 import subprocess
 from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, suppress
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -135,6 +135,37 @@ async def _run_lead(
     open_tools: ToolsOpener,
 ) -> dict[str, Any] | None:
     """Run the Lead inside the run's MCP session; return the accepted report, if any."""
+    clients: list[OpenAIChatClient] = []
+
+    def tracked_client(agent: str) -> OpenAIChatClient:
+        client = make_client(agent)
+        clients.append(client)
+        return client
+
+    try:
+        return await _lead_session(question, settings, state, budget, trace, tracked_client, open_tools)
+    finally:
+        await _close_clients(clients)
+
+
+async def _close_clients(clients: list[OpenAIChatClient]) -> None:
+    """Close each model client inside the run's event loop. An unclosed client is closed later by the
+    garbage collector on whatever loop is then running, which fails once this run's loop is gone
+    ("Event loop is closed"). A close failure must not change the run's result, so it is ignored."""
+    for client in clients:
+        with suppress(Exception):
+            await client.client.close()
+
+
+async def _lead_session(
+    question: str,
+    settings: Settings,
+    state: InvestigationState,
+    budget: Budget,
+    trace: Trace,
+    make_client: ClientFactory,
+    open_tools: ToolsOpener,
+) -> dict[str, Any] | None:
     lead_tools: LeadTools | None = None
     try:
         async with open_tools(settings, state, budget, trace) as tools:
