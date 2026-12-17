@@ -49,7 +49,7 @@ MAX_RUN_FAILURES = 3
 # Classification of one attempt.
 NORMAL, RUN_FAILURE, SYSTEMIC = "normal", "run_failure", "systemic"
 SIDE_EFFECT_CHECK = "refused_without_side_effect"
-PAUSE_S = 30.0  # default wait between runs; a politeness value for the shared endpoint, not measured
+PAUSE_S = 10.0  # default wait between runs; a politeness value for the shared endpoint, not measured
 MAX_ERROR_CHARS = 300
 
 

@@ -9,8 +9,8 @@
 ### 0.1 Security, cost, politeness
 1. Secrets only in `.env` (read in one `config.py`), never printed, logged, written to outputs/docs/README, or committed. Commit only `.env.example`. Remove keys from `docs/assignment.md`.
 2. The Lehmus API is reachable only through the university VPN. Fail fast with a clear message on connection errors; no tight retry loops.
-3. Cost control: cap LLM calls per run with the budget counters in `budget.py` (§3.6). Development runs use one question at a time. The full evaluation starts only after the human approves a dry run. One run at a time; because the endpoint is shared, `run_eval.py` waits `--pause-s` seconds (default 30) before each run after the first (stage 9).
-4. Generated outputs (`runs/`, `eval/results/`) are git-ignored; only the human-approved final evaluation run is committed.
+3. Cost control: cap LLM calls per run with the budget counters in `budget.py` (§3.6). Development runs use one question at a time. The full evaluation starts only after the human approves a dry run. One run at a time; because the endpoint is shared, `run_eval.py` waits `--pause-s` seconds (default 10; 30 until stage 10) before each run after the first (stage 9).
+4. Generated outputs (`runs/`, `eval/results/`) are git-ignored; only the human-approved final evaluation run is committed. Stage 10 exception: the previous full evaluation `20261216T140611Z` stays committed next to the submitted `20261216T203412Z`, because it holds the main AC-03 evidence and the README compares the two; each keeps its final-sub log as `final-sub.log` (AC-02).
 5. **Model failure = stop and report, never loop.** If a run/test fails in a way that looks model-side (HTTP 4xx/5xx, timeouts, ignores input, no tool call when required, malformed tool arguments repeated after one correction, empty/garbled output, message-order errors), STOP after the first occurrence and report: exact error, command, stage, LLM calls used, and what you verified is **not** the cause. One retry max, only to rule out a transient network error. The human decides whether to switch models. The model id and base URL live only in `.env`; never hard-code them elsewhere. Inside a run, the harness first recovers a model request that failed with a transient error (timeout, lost connection, HTTP 408, 429, 500, 502, 503 or 504): it waits until the model answers a probe and sends the request again, within fixed limits (§3.6, changed in stage 9). Only a failure that remains after that is a model failure under this rule. Output the harness cannot use is handled per investigation (changed in stage 9, failure isolation). This includes a worker reply that is still invalid after the outer-brace recovery and one correction message (A4), and a Lead that ends without `submit_report`. The investigation ends with stop reason `invalid_output`. The evaluation runner records it and starts the next run. It stops the evaluation after 2 consecutive or 3 total `invalid_output` runs (circuit breaker, §6). A provider error (`model_error`), a timeout that outlasts recovery, a harness error, or an unexpected lost platform still stops the evaluation at the first occurrence.
 
 ### 0.2 Anti-hallucination
@@ -32,7 +32,7 @@
 | G5 | Executable from a fresh clone without errors on supported paths. | Uni req. 5 |
 | G6 | Agent framework: the one passing the stage 2 spike (candidate Microsoft Agent Framework; fallback Google ADK). | Uni req. 1 |
 | G7 | Data only via MCP. No DuckDB, CSV or REST access in agent/harness code (eval ground-truth script excepted, §3.4). | root D2 |
-| G8 | Ground truth stays in `eval/` and never enters any prompt, tool or skill, including dataset-specific facts (category names, sale IDs, periods). | root D3 |
+| G8 | Ground truth stays in `eval/` and never enters any prompt, tool or skill, including dataset-specific facts (category names, sale IDs, periods). This also covers worked examples whose wording matches an expected answer (stage 10: a Lead example matched the S7 answer and was replaced in `9ed67bd`). | root D3 |
 | G9 | Final `report.md` follows the instructor template (8 sections). | Uni documentation req. |
 
 ## 1. Repository structure
@@ -74,7 +74,10 @@ final-main/
 │   └── spike_lehmus.py           # stage 2 only
 └── tests/
     ├── fake_llm.py               # scripted responses for offline tests
+    ├── conftest.py               # registers the `integration` marker
     ├── test_config.py  test_budget.py  test_report.py  test_trace.py  test_skills.py
+    ├── test_worker_output.py  test_answer_only.py  test_evidence_file.py
+    ├── test_analyze.py  test_run_eval.py   # evaluation tools (no LLM)
     ├── test_mcp_tools.py         # integration: needs final-sub running (marked)
     └── test_orchestrator.py      # fake LLM + fake tools; gates and stop reasons
 ```
@@ -459,16 +462,18 @@ Bias note: Analyst and Critic use the same model, so their errors can correlate.
 
 ## 8. Acceptance criteria
 
-- [ ] AC-01 / G1: S1 trace shows Lead, Analyst and Critic each making LLM calls with distinct instructions.
-- [ ] AC-02 / G4: trace `tool_call` event matches a final-sub log line for the same query.
-- [ ] AC-03 / G2–G3: at least one recorded run where a Critic verdict led to new delegation or a revised claim.
-- [ ] AC-04 / G5: fresh clone + README steps + `pytest` pass; CLI runs end-to-end.
-- [ ] AC-05 / G9: `report.md` has all 8 template sections filled; agent table matches §3.
-- [ ] AC-06: S1–S5 and S7 evaluated with the approved thresholds; results table in README and report.
-- [ ] AC-07: S4 and S5 pass 3/3.
-- [ ] AC-08: grep tracked files, runs and reports for the first 8 characters of the key → none.
-- [ ] G7–G8: `grep -r "duckdb\|read_csv\|expected.json" investigator/ prompts/ skills/` → none.
-- [ ] G8 (dataset facts): `grep -rniwE "Sports|Electronics|Kitchen|Office|S0110|2026" investigator/ prompts/ skills/` → none.
+Checked in stage 10 (2026-12-16/17); results and evidence per item in README.md, "Final checks (SPEC §8)". Stage reports were not re-verified in that check.
+
+- [x] AC-01 / G1: S1 trace shows Lead, Analyst and Critic each making LLM calls with distinct instructions.
+- [x] AC-02 / G4: trace `tool_call` event matches a final-sub log line for the same query.
+- [x] AC-03 / G2–G3: at least one recorded run where a Critic verdict led to new delegation or a revised claim.
+- [x] AC-04 / G5: fresh clone + README steps + `pytest` pass; CLI runs end-to-end.
+- [x] AC-05 / G9: `report.md` has all 8 template sections filled; agent table matches §3.
+- [x] AC-06: S1–S5 and S7 evaluated with the approved thresholds; results table in README and report.
+- [x] AC-07: S4 and S5 pass 3/3.
+- [x] AC-08: grep tracked files, runs and reports for the first 8 characters of the key → none.
+- [x] G7–G8: `grep -r "duckdb\|read_csv\|expected.json" investigator/ prompts/ skills/` → none.
+- [x] G8 (dataset facts): `grep -rniwE "Sports|Electronics|Kitchen|Office|S0110|2026" investigator/ prompts/ skills/` → none.
 - [ ] Stage reports exist for every stage; number of full runs recorded.
 
 ## 9. Out of scope (future work)
