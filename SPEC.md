@@ -1,7 +1,7 @@
 # SPEC.md: Agentic Data Investigator (final-main)
 
 > Audience: AI coding agent in VS Code. Read this whole file before writing code.
-> Goal: a Python CLI where three LLM agents (Lead Investigator, Data Analyst, Evidence Critic) investigate a business question over the Mock Data Platform through MCP and produce a report whose every number cites a real tool result. `docs/assignment.md` (this project) and `../docs/assignment.md` (original university requirements, shared decisions D1–D5) define the requirements; if this SPEC conflicts with them, stop and ask the human.
+> Goal: a Python CLI where three LLM agents (Lead Investigator, Data Analyst, Evidence Critic) investigate a business question over the Mock Data Platform through MCP and produce a report whose every number cites a real tool result. `docs/assignment.md` (this project) and `../docs/assignment.md` (original university requirements, shared decisions D1–D5) define the requirements; if this SPEC conflicts with them, stop and ask the human. Both are local working files, not in this repository; the requirements this project needs are quoted in this SPEC.
 > Keep the code simple. Do not add features, options, abstractions or dependencies that this SPEC does not ask for.
 
 ## 0. Rules

@@ -4,7 +4,7 @@ A command-line system in which three LLM agents investigate a business question,
 
 - **Graded project:** this repository (`final-main`).
 - **Data source:** the companion Mock Data Platform ([`final-sub`](../final-sub/README.md)), a Docker container serving DuckDB data over MCP.
-- **Requirements:** [docs/assignment.md](docs/assignment.md) (requirements), [SPEC.md](SPEC.md) (design and rules), [report.md](report.md) (course report).
+- **Requirements and design:** [SPEC.md](SPEC.md) (requirements, design and rules), [report.md](report.md) (course report).
 
 ## Contents
 
@@ -139,7 +139,7 @@ If port 8000 is taken, start final-sub with `MOCK_PORT=8001 docker compose up -d
 .venv/bin/python -m investigator "<question>" [--run-dir DIR]
 ```
 
-- **Input:** one question in quotes. There is no interactive clarification: the Lead states its assumptions in the report ([docs/assignment.md](docs/assignment.md) §3.4).
+- **Input:** one question in quotes. There is no interactive clarification: the Lead states its assumptions in the report ([SPEC §9](SPEC.md)).
 - **Output:** a run directory, by default `runs/<UTC timestamp>/` (git-ignored):
 
 | File | Content |
@@ -261,7 +261,7 @@ Only 2 are in the repo: the submitted evaluation and the one before it (kept as 
 | Report gates in code | a report cannot cite missing or failed evidence, or claim `complete` without review | [report.py](investigator/report.py) `gate_errors` |
 | Separate agent budgets and recovery budget | an endpoint failure should not turn a correct investigation into a partial one | SPEC §3.6 decision record |
 | Failure isolation in the runner | one malformed reply no longer discards the rest of an evaluation; four full evaluations had aborted before | SPEC §6, table above |
-| No RAG, fine-tuning or long-term memory | the schema is small and discovered through tools; data must be queried, not retrieved as text | [docs/assignment.md](docs/assignment.md) §3.7 |
+| No RAG, fine-tuning or long-term memory | the schema is small and discovered through tools; data must be queried, not retrieved as text | [SPEC §3.0](SPEC.md) |
 
 ## Prompt and skill changes after evaluation
 
@@ -311,7 +311,6 @@ Run on 2026-12-16 and 2026-12-17.
 | G7–G8: agents never read the database, CSV files or the answer file directly | met | `grep -r "duckdb\|read_csv\|expected.json" investigator/ prompts/ skills/` returns no lines |
 | G8: prompts, code and skills contain no dataset facts | met | `grep -rniwE "Sports\|Electronics\|Kitchen\|Office\|S0110\|2026" investigator/ prompts/ skills/` returns no lines |
 | Number of full runs recorded | met | 8, table above |
-| Open | — | `docs/assignment.md` is still git-ignored (PROMPTS step 11) |
 
 grep only finds exact words. A prompt example worded like an expected answer is not caught; that case was found by review and fixed in `9ed67bd`.
 
