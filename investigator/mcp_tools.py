@@ -2,7 +2,7 @@
 
 One Streamable HTTP session is opened per run (`open_mcp_tools`). `McpTools.call` is the
 single path for every data tool call: it serves a repeat of an earlier successful call
-from stored evidence, otherwise checks budgets, calls final-sub over MCP, validates the
+from stored evidence, otherwise checks budgets, calls mock-data-mcp over MCP, validates the
 response, truncates rows to `MAX_ROWS_TO_MODEL` and assigns an evidence ID on success. It
 writes one trace event per call. `McpTools.tools_for(agent)` binds the calling agent
 to the four function tools the worker model sees.
@@ -62,7 +62,7 @@ PER_WORKER_LIMITS = frozenset({"analyst_max_tool_calls", "critic_max_queries", "
 MAX_CONSECUTIVE_REUSES = 3
 MAX_ERROR_CHARS = 300
 
-# Our tool name -> final-sub MCP tool name. Only run_query is renamed; `purpose` stays local.
+# Our tool name -> mock-data-mcp MCP tool name. Only run_query is renamed; `purpose` stays local.
 MCP_TOOL_NAMES = {
     "list_tables": "list_tables",
     "get_table_schema": "get_table_schema",

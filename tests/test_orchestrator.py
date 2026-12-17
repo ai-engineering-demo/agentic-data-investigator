@@ -39,7 +39,7 @@ CLOSED_PORT_URL = "http://127.0.0.1:1/mcp"
 
 class FakeSession:
     """Stands in for the MCP ClientSession: queries succeed with one small row, except a write
-    (rejected like final-sub does) and LOST_SQL (the connection fails)."""
+    (rejected like mock-data-mcp does) and LOST_SQL (the connection fails)."""
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
         assert name == "execute_readonly_query"

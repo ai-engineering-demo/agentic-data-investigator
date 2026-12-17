@@ -1,6 +1,6 @@
-"""Integration tests for investigator/mcp_tools.py against the running final-sub (SPEC stage 4).
+"""Integration tests for investigator/mcp_tools.py against the running mock-data-mcp (SPEC stage 4).
 
-Run with `pytest -m integration`; final-sub must be up at MCP_URL (`docker compose up -d`).
+Run with `pytest -m integration`; mock-data-mcp must be up at MCP_URL (`docker compose up -d`).
 Every test opens its own MCP session and writes its trace to `<tmp_path>/trace.jsonl`.
 """
 
@@ -180,7 +180,7 @@ def test_analyst_tool_call_cap(tmp_path: Path) -> None:
 
 
 class TcpProxy:
-    """Local TCP proxy in front of final-sub, used to cut or stall the connection mid-run."""
+    """Local TCP proxy in front of mock-data-mcp, used to cut or stall the connection mid-run."""
 
     def __init__(self, upstream_url: str) -> None:
         parts = urlsplit(upstream_url)

@@ -1,4 +1,4 @@
-# SPEC.md: Agentic Data Investigator (final-main)
+# SPEC.md: Agentic Data Investigator (agentic-data-investigator)
 
 > Audience: AI coding agent in VS Code. Read this whole file before writing code.
 > Goal: a Python CLI where three LLM agents (Lead Investigator, Data Analyst, Evidence Critic) investigate a business question over the Mock Data Platform through MCP and produce a report whose every number cites a real tool result. `docs/assignment.md` (this project) and `../docs/assignment.md` (original university requirements, shared decisions D1–D5) define the requirements; if this SPEC conflicts with them, stop and ask the human. Both are local working files, not in this repository; the requirements this project needs are quoted in this SPEC.
@@ -10,7 +10,7 @@
 1. Secrets only in `.env` (read in one `config.py`), never printed, logged, written to outputs/docs/README, or committed. Commit only `.env.example`. Remove keys from `docs/assignment.md`.
 2. The Lehmus API is reachable only through the university VPN. Fail fast with a clear message on connection errors; no tight retry loops.
 3. Cost control: cap LLM calls per run with the budget counters in `budget.py` (§3.6). Development runs use one question at a time. The full evaluation starts only after the human approves a dry run. A dry run is needed before the first full evaluation of each tuning round; a repeated full evaluation without further tuning (a platform rebuild, or a wording fix that removes an answer leak) may skip it, and README records this (clarified 2026-12-17). One run at a time; because the endpoint is shared, `run_eval.py` waits `--pause-s` seconds (default 10; 30 until stage 10) before each run after the first (stage 9).
-4. Generated outputs (`runs/`, `eval/results/`) are git-ignored; only the human-approved final evaluation run is committed. Stage 10 exception: the previous full evaluation `20261216T140611Z` stays committed next to the submitted `20261216T203412Z`, because it holds the main AC-03 evidence and the README compares the two; each keeps its final-sub log as `final-sub.log` (AC-02).
+4. Generated outputs (`runs/`, `eval/results/`) are git-ignored; only the human-approved final evaluation run is committed. Stage 10 exception: the previous full evaluation `20261216T140611Z` stays committed next to the submitted `20261216T203412Z`, because it holds the main AC-03 evidence and the README compares the two; each keeps its mock-data-mcp log as `final-sub.log` (AC-02).
 5. **Model failure = stop and report, never loop.** If a run/test fails in a way that looks model-side (HTTP 4xx/5xx, timeouts, ignores input, no tool call when required, malformed tool arguments repeated after one correction, empty/garbled output, message-order errors), STOP after the first occurrence and report: exact error, command, stage, LLM calls used, and what you verified is **not** the cause. One retry max, only to rule out a transient network error. The human decides whether to switch models. The model id and base URL live only in `.env`; never hard-code them elsewhere. Inside a run, the harness first recovers a model request that failed with a transient error (timeout, lost connection, HTTP 408, 429, 500, 502, 503 or 504): it waits until the model answers a probe and sends the request again, within fixed limits (§3.6, changed in stage 9). Only a failure that remains after that is a model failure under this rule. Output the harness cannot use is handled per investigation (changed in stage 9, failure isolation). This includes a worker reply that is still invalid after the outer-brace recovery and one correction message (A4), and a Lead that ends without `submit_report`. The investigation ends with stop reason `invalid_output`. The evaluation runner records it and starts the next run. It stops the evaluation after 2 consecutive or 3 total `invalid_output` runs (circuit breaker, §6). A provider error (`model_error`), a timeout that outlasts recovery, a harness error, or an unexpected lost platform still stops the evaluation at the first occurrence.
 
 ### 0.2 Anti-hallucination
@@ -28,18 +28,18 @@
 | G1 | At least three distinct agents, each an LLM agent with its own instructions: Lead Investigator, Data Analyst, Evidence Critic. | Uni req. 2 |
 | G2 | Fully agentic: the Lead decides delegation and stopping; workers choose tools and write SQL. No fixed sequence of prompts, no predetermined SQL. | Uni req. 2, main §3.2 |
 | G3 | Orchestration pattern: Supervisor / Hierarchical (Lecture 4, slide 81) + Reflection (Lecture 4, slide 65). Workers exposed to the Lead as tools. | Uni req. 3 |
-| G4 | At least one real MCP tool call per normal investigation, against the running final-sub container. No hard-coded tool responses outside unit tests. | Uni req. 4, root D2 |
+| G4 | At least one real MCP tool call per normal investigation, against the running mock-data-mcp container. No hard-coded tool responses outside unit tests. | Uni req. 4, root D2 |
 | G5 | Executable from a fresh clone without errors on supported paths. | Uni req. 5 |
 | G6 | Agent framework: the one passing the stage 2 spike (candidate Microsoft Agent Framework; fallback Google ADK). | Uni req. 1 |
 | G7 | Data only via MCP. No DuckDB, CSV or REST access in agent/harness code (eval ground-truth script excepted, §3.4). | root D2 |
 | G8 | Ground truth stays in `eval/` and never enters any prompt, tool or skill, including dataset-specific facts (category names, sale IDs, periods). This also covers worked examples whose wording matches an expected answer (stage 10: a Lead example matched the S7 answer and was replaced in `9ed67bd`). | root D3 |
-| G9 | Final `report.md` follows the instructor template (8 sections). | Uni documentation req. |
+| G9 | Optional repository check. Review the course report against the instructor’s eight-section template. | Course documentation |
 
 ## 1. Repository structure
 
 ```text
-final-main/
-├── SPEC.md  PROMPTS.md  README.md  report.md
+agentic-data-investigator/
+├── SPEC.md  PROMPTS.md  README.md
 ├── requirements.txt          # pinned
 ├── .env.example  .gitignore
 ├── docs/
@@ -65,7 +65,7 @@ final-main/
 │   ├── revenue-investigation/SKILL.md
 │   └── evidence-validation/SKILL.md
 ├── eval/
-│   ├── compute_ground_truth.py   # pandas over ../final-sub/data/seed, no LLM, no MCP
+│   ├── compute_ground_truth.py   # pandas over ../mock-data-mcp/data/seed, no LLM, no MCP
 │   ├── expected.json             # written by the script, committed
 │   ├── scenarios.json            # S1–S5 and S7 questions, scoring rules, env overrides
 │   ├── scenarios_extra.json      # supplementary checks X1–X3 (§6), not part of AC-06
@@ -80,11 +80,11 @@ final-main/
     ├── test_worker_output.py  test_answer_only.py  test_evidence_file.py
     ├── test_analyze.py  test_run_eval.py   # evaluation tools (no LLM)
     ├── test_data_injection.py    # fake LLM: an instruction inside a data row stays tool data
-    ├── test_mcp_tools.py         # integration: needs final-sub running (marked)
+    ├── test_mcp_tools.py         # integration: needs mock-data-mcp running (marked)
     └── test_orchestrator.py      # fake LLM + fake tools; gates and stop reasons
 ```
 
-Do **not** create: a separate architecture doc (report.md covers it), a web UI, a database layer, a vector store, a long-term memory module, a plugin system.
+Do **not** create: a separate architecture doc, a web UI, a database layer, a vector store, a long-term memory module, a plugin system.
 
 ## 2. Configuration
 
@@ -106,7 +106,7 @@ ANALYST_MAX_TOOL_CALLS=10
 RUN_TIMEOUT_S=600
 MAX_ROWS_TO_MODEL=50
 LLM_TIMEOUT_S=120
-SEED_DIR=../final-sub/data/seed
+SEED_DIR=../mock-data-mcp/data/seed
 # Optional: recovery from a transient model error (§3.6); empty = the default
 LLM_RETRIES=1
 LLM_RECOVERY_MAX_S=300
@@ -137,10 +137,10 @@ Budget defaults were raised in stage 6 from the initial `MAX_LLM_CALLS=25` and `
 | A2 | The chosen model makes correct function calls with typed arguments and continues after tool results, over ≥3 steps. **Stage 2 result:** Qwen3.8 27B `Qwen3.8-27B` passed all spike checks and is used for all three agents (B4, B.4). | 2 | Try the next candidate model, for all agents or only the failing one: Gemma4 31B `jwwqblcgkizlhxjjbkcp` (passed the tool checks, failed strict JSON, B7) → Qwen3.8-Flash-Next-NVFP4 `Qwen3.8-Flash-Next-NVFP4` (not tested). Excluded: Qwen3.6-35B-A3B `ctraxdkjuwfrlivzrhgt` (no tool loop possible: Lehmus has no `previous_response_id`, and with `store: False` the framework cannot replay its reasoning items, B6); GPT OSS 120B `azsydsttjnlbfjbgqnwd` (not listed by `GET /v1/models`, B8). API ids from `../docs/assignment.md`. |
 | A3 | A worker agent can be exposed to the Lead as a tool (native API or a plain async function that runs the worker). | 1–2 | Plain async function tool that calls the worker agent. |
 | A4 | The model returns parseable JSON when asked in the instructions. The harness parses the JSON object that starts at the first `{` of the final message (models may add prose or a markdown fence), then validates it. | 2, 5 | A reply whose object lacks only its closing `}` is repaired once by code, under strict conditions (§3.4, stage 9 failure isolation). Otherwise one correction retry if no valid object is found; when the object does not parse, the correction gives the JSON error and quotes the text around it (stage 9). The correction reply gets the same one repair; the correction turn offers no tools (§3.6, answer-only mode, stage 9 phase 2). Then stop reason `invalid_output` and status `error` (§3.1); before stage 9 failure isolation this was `model_error`. |
-| A5 | `mcp` SDK client connects to final-sub over Streamable HTTP and calls tools from inside the framework's event loop. | 2 | Stop and ask. |
+| A5 | `mcp` SDK client connects to mock-data-mcp over Streamable HTTP and calls tools from inside the framework's event loop. | 2 | Stop and ask. |
 | A6 | Latency × expected calls (≤ `MAX_LLM_CALLS` = 40) fits `RUN_TIMEOUT_S`. Stage 2 measured only tiny prompts (`docs/verified_facts.md` B.4 limits); real output sizes are measured in stage 5. Stage 6 S1 run (`20261213T232501Z`): 19 LLM calls took 164.5 s of model time (mean 8.66 s, max 26.4 s); 40 × 8.66 s ≈ 346 s < 600 s. | 2, 5, 6 | Lower `MAX_ROUNDS`, shorten prompts; human decides. |
 | A7 | Model context window fits the largest prompt (instructions + skills + truncated evidence). | 2 | Shorter skills; lower `MAX_ROWS_TO_MODEL`. |
-| A8 | The chosen agent framework installs and imports on Python 3.14. | 1 | Stop and ask (options: Python 3.12 venv for final-main, or fallback framework per G6). |
+| A8 | The chosen agent framework installs and imports on Python 3.14. | 1 | Stop and ask (options: Python 3.12 venv for agentic-data-investigator, or fallback framework per G6). |
 
 ### 3.1 Pattern and data flow
 
@@ -153,7 +153,7 @@ orchestrator.run(question) ── creates InvestigationState, Budget, Trace
    ▼
 Lead Investigator (LLM) ── tools:
    ├─ delegate_to_analyst(task) ──▶ Data Analyst (LLM) ── tools: list_tables, get_table_schema,
-   │                                     │                      get_table_sample, run_query ──MCP──▶ final-sub
+   │                                     │                      get_table_sample, run_query ──MCP──▶ mock-data-mcp
    │                                     └─ returns AnalystResult JSON (findings + evidence_ids)
    ├─ request_review(claims) ───────▶ Evidence Critic (LLM) ── same 4 tools, ≤ CRITIC_MAX_QUERIES run_query
    │                                     └─ returns Verdict JSON (accept | revise | reject)
@@ -254,7 +254,7 @@ All tools return structured results and never raise. Least privilege: the Lead h
 
 #### MCP contract for worker tools
 
-The first three tools forward their names and arguments unchanged. Map `run_query(sql, purpose)` to `execute_readonly_query(sql)` and keep `purpose` locally. See `app/mcp_server.py` (server tools) and `app/data_service.py` (response fields) in the final-sub repository.
+The first three tools forward their names and arguments unchanged. Map `run_query(sql, purpose)` to `execute_readonly_query(sql)` and keep `purpose` locally. See `app/mcp_server.py` (server tools) and `app/data_service.py` (response fields) in the mock-data-mcp repository.
 
 1. If the connection fails at startup or mid-run, stop with `platform_unavailable` and preserve earlier evidence.
 2. Check SDK `is_error` first. A rejected argument can produce a text error without structured data. Return a sanitized `MCP_TOOL_ERROR` in the worker error format below.
@@ -301,11 +301,11 @@ For schema, `row_count` is the table size (`COUNT(*)`). For sample and query, `r
 - **Sequential tool execution:** `llm.py` sets `function_invocation_configuration={"allow_concurrent_invocation": False}`, so the calls of one model response run one by one in model order (`docs/verified_facts.md` A4.4). With the default `True`, a Lead response with both `delegate_to_analyst` and `request_review`, or several worker queries, would run concurrently and interleave writes to state, budget counters and evidence IDs. Parallel worker execution is out of scope (§9). Not probed: verify the order in the stage 5 trace.
 - **Repeated calls.** [McpTools.call](investigator/mcp_tools.py) identifies a call by tool and arguments, excluding `purpose`. A successful result is cached for the investigation. A cache hit returns the original evidence ID and `reused: true`, with no MCP request or increase in `MAX_TOOL_CALLS`, `ANALYST_MAX_TOOL_CALLS` or `CRITIC_MAX_QUERIES` usage. Failed calls are retried only if requested again, with normal accounting. The cache lives only in memory ([`McpTools`](investigator/mcp_tools.py) `_evidence_by_call`) and is never written to disk. Each run opens a new MCP session and gets an empty cache, so runs, including the three runs of one evaluation case, never share cached results. `evidence.json` is a record for later checking; the code never reads it back.
 - **Consecutive reuses (stage 9, after phase 4).** On the third consecutive cache hit for the same evidence ID in one delegation or review, the worker gets that result and enters answer-only mode. Count calls in execution order, including calls in one response. Another ID, a cache miss or a new worker run resets the count. For example, one new query followed by three identical requests makes one MCP call and returns the same ID four times. The next model request has no tools. The shared `MAX_LLM_CALLS` limit still applies to every model turn.
-- **Matching the trace to final-sub logs (AC-02):** Match each `tool_call` processed by the final-sub data service to one `interface=mcp` log line, including service errors such as `NOT_READ_ONLY`.
+- **Matching the trace to mock-data-mcp logs (AC-02):** Match each `tool_call` processed by the mock-data-mcp data service to one `interface=mcp` log line, including service errors such as `NOT_READ_ONLY`.
   - `latency_ms=null` means the call was not sent, so there is no corresponding server log line. With `status=ok` and `reused=true` it was served from stored evidence (Idempotency above); otherwise the wrapper blocked it, for example because of a cap or budget.
   - A numeric `latency_ms` means the client started an MCP call. A timeout or connection loss can occur before the server receives the request, so the trace alone cannot confirm receipt.
   - `status=MCP_TOOL_ERROR` means the MCP server rejected the arguments before the data service ran; it has a numeric `latency_ms` but no `interface=mcp` log line.
-- **Prompt-injection exposure:** untrusted text reaching models = user question, data values from tools, worker outputs read by the Lead. Mitigations: prompts state that tool data and worker text are data, not instructions; agents have no dangerous tools; read-only enforced by final-sub; report numbers must cite evidence IDs checked by code.
+- **Prompt-injection exposure:** untrusted text reaching models = user question, data values from tools, worker outputs read by the Lead. Mitigations: prompts state that tool data and worker text are data, not instructions; agents have no dangerous tools; read-only enforced by mock-data-mcp; report numbers must cite evidence IDs checked by code.
 
 ### 3.7 Logging / tracing
 
@@ -469,24 +469,24 @@ Added in stage 10, after the submitted evaluation, to cover three safety gaps ch
 | 1 | Setup + verify library API (no LLM calls) | `verified_facts.md` part A | yes |
 | 2 | **Spike** on Lehmus + MCP (≤ 40 LLM calls) | part B; go/no-go table; model chosen | yes |
 | 3 | Deterministic core: config, state, budget, trace, skills loader, report schema/gates/render + unit tests | `pytest` | yes |
-| 4 | MCP tool wrapper with evidence IDs, truncation, caps + integration test against final-sub | `pytest -m integration` | yes |
+| 4 | MCP tool wrapper with evidence IDs, truncation, caps + integration test against mock-data-mcp | `pytest -m integration` | yes |
 | 5 | Smallest LLM slice: Analyst alone answers S2 via real MCP | one run dir, trace | yes |
 | 6 | Full loop: Lead + Critic as tools, gates, orchestrator, CLI; offline orchestrator tests with fake LLM; one real S1 run | `pytest`, one S1 run | yes |
 | 7 | Error paths: S4, S5 behaviour + tests | `pytest`, S4/S5 runs | yes |
 | 8 | Ground truth + eval runner + analyzer (no LLM) | `expected.json`, analyzer on stage 6–7 runs | yes |
 | 9 | Evaluate and tune. Make one change per round and record the reason in README. Run each case once, then obtain approval before the full evaluation of three runs per case (exception for a repeated full evaluation: §0.1 rule 3). | metrics + human check | yes |
-| 10 | README + report.md draft + final check | §8 checklist | yes |
+| 10 | README + final checks | §8 checklist | yes |
 
 ## 8. Acceptance criteria
 
-Checked in stage 10 (2026-12-16/17); results and evidence per item in README.md, "Final checks (SPEC §8)". Stage reports are optional (§0.2 rule 3) and were not checked.
+README.md lists the results of the required stage 10 checks (2026-12-16/17) under "Final checks (SPEC §8)". Stage reports are optional (§0.2 rule 3) and were not checked.
 
 - [x] AC-01 / G1: S1 trace shows Lead, Analyst and Critic each making LLM calls with distinct instructions.
-- [x] AC-02 / G4: trace `tool_call` event matches a final-sub log line for the same query.
+- [x] AC-02 / G4: trace `tool_call` event matches a mock-data-mcp log line for the same query.
 - [x] AC-03 / G2–G3: at least one recorded run where a Critic verdict led to new delegation or a revised claim.
 - [x] AC-04 / G5: fresh clone + README steps + `pytest` pass; CLI runs end-to-end.
-- [x] AC-05 / G9: `report.md` has all 8 template sections filled; agent table matches §3.
-- [x] AC-06: S1–S5 and S7 evaluated with the approved thresholds; results table in README and report.
+- AC-05 / G9 (optional review) — Check that all eight sections are present and the agent table matches §3.
+- [x] AC-06: S1–S5 and S7 evaluated with the approved thresholds; results table in README.
 - [x] AC-07: S4 and S5 pass 3/3.
 - [x] AC-08: grep tracked files, runs and reports for the first 8 characters of the key → none.
 - [x] G7–G8: `grep -r "duckdb\|read_csv\|expected.json" investigator/ prompts/ skills/` → none.

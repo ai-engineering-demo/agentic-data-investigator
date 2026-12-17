@@ -14,8 +14,8 @@
 | Function tool | A Python function the model may call. The framework builds a JSON schema from the type hints, runs the function, and sends the result back to the model. |
 | Tool loop iteration | One model request inside `agent.run`. A run with one tool call needs 2 iterations: (1) model asks for the tool, (2) model reads the result and answers. |
 | Middleware | A hook the framework calls around each model request (chat middleware) or each tool call (function middleware). |
-| MCP | Model Context Protocol. final-sub exposes its 4 data tools as an MCP server. |
-| Streamable HTTP | The MCP transport over HTTP used by final-sub at `MCP_URL` (`http://127.0.0.1:8000/mcp`). |
+| MCP | Model Context Protocol. mock-data-mcp exposes its 4 data tools as an MCP server. |
+| Streamable HTTP | The MCP transport over HTTP used by mock-data-mcp at `MCP_URL` (`http://127.0.0.1:8000/mcp`). |
 
 ## Proof notation
 
@@ -25,7 +25,7 @@
 
 ## Part A: library API (stage 1)
 
-### A.0 Installed versions (Python 3.14.4, venv `final-main/.venv`)
+### A.0 Installed versions (Python 3.14.4, venv `agentic-data-investigator/.venv`)
 
 | Package (pinned in `requirements.txt`) | Version | Import name |
 | --- | --- | --- |
@@ -104,13 +104,13 @@ Proof: `.venv/bin/python -c "import importlib.metadata as m; ..."` and `.venv/bi
 | # | Fact | Proof |
 | --- | --- | --- |
 | A5.1 | Low-level session: `from mcp import ClientSession`; `from mcp.client.streamable_http import streamable_http_client`. `streamable_http_client(url, *, http_client=None, terminate_on_close=True, max_sse_event_size=1048576)` is an async context manager that yields a **2-tuple** `(read_stream, write_stream)`. | `inspect.signature(streamable_http_client)`; `SP/mcp/client/streamable_http.py:713`; Probe A (`tuple len: 2`) |
-| A5.2 | Connect → initialize → list → call → close: `async with streamable_http_client(url) as (read, write): async with ClientSession(read, write) as session: await session.initialize(); await session.list_tools(); await session.call_tool(name, arguments)`. Leaving both `async with` blocks closes the session. Probe against the running final-sub: server `mock-data-platform`, protocol `2025-11-25`, tools `['list_tables', 'get_table_schema', 'get_table_sample', 'execute_readonly_query']`, then "closed cleanly". | `inspect.signature(ClientSession.initialize/list_tools/call_tool)`; `SP/mcp/client/session.py:388`; Probe A |
-| A5.3 | High-level alternative: `from mcp import Client`; `async with Client(url) as client: await client.list_tools(); await client.call_tool(name, args)`. A string URL uses `streamable_http_client`; `__aenter__` calls `initialize()`. This is the form used by `final-sub/scripts/mcp_client_check.py` with the same `mcp==2.3.0`. | `SP/mcp/client/client.py:267-295, 463`; Probe C |
-| A5.4 | `call_tool` returns `CallToolResult` with fields `content`, `structured_content`, `is_error`, `meta`, `result_type`. ClientSession's annotation also allows `InputRequiredResult` (not seen with final-sub). | `mcp.types.CallToolResult.model_fields`; `inspect.signature(ClientSession.call_tool)` |
+| A5.2 | Connect → initialize → list → call → close: `async with streamable_http_client(url) as (read, write): async with ClientSession(read, write) as session: await session.initialize(); await session.list_tools(); await session.call_tool(name, arguments)`. Leaving both `async with` blocks closes the session. Probe against the running mock-data-mcp: server `mock-data-platform`, protocol `2025-11-25`, tools `['list_tables', 'get_table_schema', 'get_table_sample', 'execute_readonly_query']`, then "closed cleanly". | `inspect.signature(ClientSession.initialize/list_tools/call_tool)`; `SP/mcp/client/session.py:388`; Probe A |
+| A5.3 | High-level alternative: `from mcp import Client`; `async with Client(url) as client: await client.list_tools(); await client.call_tool(name, args)`. A string URL uses `streamable_http_client`; `__aenter__` calls `initialize()`. This is the form used by `mock-data-mcp/scripts/mcp_client_check.py` with the same `mcp==2.3.0`. | `SP/mcp/client/client.py:267-295, 463`; Probe C |
+| A5.4 | `call_tool` returns `CallToolResult` with fields `content`, `structured_content`, `is_error`, `meta`, `result_type`. ClientSession's annotation also allows `InputRequiredResult` (not seen with mock-data-mcp). | `mcp.types.CallToolResult.model_fields`; `inspect.signature(ClientSession.call_tool)` |
 | A5.5 | Successful query: `execute_readonly_query({"sql": "SELECT COUNT(*) AS n FROM sales"})` → `is_error=False`, `structured_content={'ok': True, 'columns': ['n'], 'rows': [[289]], 'row_count': 1, 'truncated': False}`. | Probe A |
 | A5.6 | Rejected argument (missing `table` for `get_table_schema`) → `is_error=True`, `structured_content=None`, error only as text in `content` (`"Error executing tool get_table_schema: 1 validation error ..."`). This confirms SPEC §3.5 rule 2 (check `is_error` first). | Probe A |
 | A5.7 | Timeouts: `ClientSession(read, write, read_timeout_seconds=...)`, `Client(url, read_timeout_seconds=...)`, and per call `call_tool(..., read_timeout_seconds=...)`. On expiry they raise `MCPError(REQUEST_TIMEOUT)` (docstring of `send_request`). **They do not bound a hung server:** the clock starts only after the request is handed to the transport (`jsonrpc_dispatcher.py:408-416`), and the transport sends notifications inline in `post_writer` (`streamable_http.py:682`), so one stalled POST blocks every later write and the clock never starts. Stage 4 test with a stalling proxy: `read_timeout_seconds=2` → no return after 12 s. `asyncio.timeout(...)` around `call_tool` does fire; the caller-cancel path then waits up to 5 s more for a shielded courtesy-cancel write (`_ABANDON_WRITE_TIMEOUT = 5`, `jsonrpc_dispatcher.py:73`): measured 7.0 s for a 2 s timeout. `mcp_tools.py` uses `asyncio.timeout(remaining run time)`. | `inspect.signature(...)`; `SP/mcp/client/session.py:540-586`; `tests/test_mcp_tools.py::test_stalled_server_stops_at_run_timeout` |
-| A5.8 | **Connection refused** (`http://127.0.0.1:1/mcp`): both forms fail in ~0.01 s with `builtins.ExceptionGroup` ("unhandled errors in a TaskGroup (1 sub-exception)") whose sub-exception is `httpx2.ConnectError: All connection attempts failed`. Impact: catch `ExceptionGroup` (or `except* httpx2.ConnectError`), not `ConnectionRefusedError` or `httpx.ConnectError`. **Connection lost mid-run** (stage 4, local TCP proxy in front of final-sub, all connections aborted after one successful call): the next `call_tool` does not raise an `Exception`; the transport's task group fails (`httpx2.ConnectError`), **cancels** the caller (`CancelledError`, a `BaseException`) and raises an `ExceptionGroup` when the session blocks exit. `open_mcp_tools` therefore maps an exit failure of a cancelled body to `PlatformUnavailable` and sets `state.stop_reason`; earlier evidence is kept. Stage 4 probe (scratch script, not kept): a `KeyError` raised by the caller's body inside the open `streamable_http_client` + `ClientSession` blocks came out as `ExceptionGroup(ExceptionGroup(KeyError))`, so `open_mcp_tools` re-raises the original exception after closing the session. | Probes B, C; `tests/test_mcp_tools.py::test_connection_lost_mid_run_gives_platform_unavailable` |
+| A5.8 | **Connection refused** (`http://127.0.0.1:1/mcp`): both forms fail in ~0.01 s with `builtins.ExceptionGroup` ("unhandled errors in a TaskGroup (1 sub-exception)") whose sub-exception is `httpx2.ConnectError: All connection attempts failed`. Impact: catch `ExceptionGroup` (or `except* httpx2.ConnectError`), not `ConnectionRefusedError` or `httpx.ConnectError`. **Connection lost mid-run** (stage 4, local TCP proxy in front of mock-data-mcp, all connections aborted after one successful call): the next `call_tool` does not raise an `Exception`; the transport's task group fails (`httpx2.ConnectError`), **cancels** the caller (`CancelledError`, a `BaseException`) and raises an `ExceptionGroup` when the session blocks exit. `open_mcp_tools` therefore maps an exit failure of a cancelled body to `PlatformUnavailable` and sets `state.stop_reason`; earlier evidence is kept. Stage 4 probe (scratch script, not kept): a `KeyError` raised by the caller's body inside the open `streamable_http_client` + `ClientSession` blocks came out as `ExceptionGroup(ExceptionGroup(KeyError))`, so `open_mcp_tools` re-raises the original exception after closing the session. | Probes B, C; `tests/test_mcp_tools.py::test_connection_lost_mid_run_gives_platform_unavailable` |
 | A5.9 | Calling MCP from inside the framework's event loop (A5 in SPEC): **unknown** until stage 2. | — |
 | A5.10 | A `CallToolResult` can be built directly with keyword arguments, e.g. `CallToolResult(content=[], structured_content={...}, is_error=False)`; `CallToolResult(content=[TextContent(type="text", text="bad")], is_error=True)` gives `structured_content=None`. `tests/test_orchestrator.py` uses this for its fake MCP session. | `.venv/bin/python -I -c "from mcp.types import CallToolResult; ..."` (stage 6) |
 
@@ -122,7 +122,7 @@ Proof: `.venv/bin/python -c "import importlib.metadata as m; ..."` and `.venv/bi
 
 ## Part B: behaviour on Lehmus (stage 2)
 
-> **What:** results of `scripts/spike_lehmus.py` against the real Lehmus API and the running final-sub. **Why:** Part A proves what the framework sends; only a real run proves what Lehmus and each model accept. **Result:** with `store: False`, `Qwen3.8-27B` passed all 7 checks; `Gemma4 31B` passed checks 1–4 and failed check 5; `Qwen3.6-35B-A3B` failed check 2. The human chooses the model (PROMPTS step 2).
+> **What:** results of `scripts/spike_lehmus.py` against the real Lehmus API and the running mock-data-mcp. **Why:** Part A proves what the framework sends; only a real run proves what Lehmus and each model accept. **Result:** with `store: False`, `Qwen3.8-27B` passed all 7 checks; `Gemma4 31B` passed checks 1–4 and failed check 5; `Qwen3.6-35B-A3B` failed check 2. The human chooses the model (PROMPTS step 2).
 
 ### B.0 Runs
 
@@ -249,7 +249,7 @@ oa = AsyncOpenAI(api_key="dummy-key", base_url="https://example.invalid/v1", tim
 client = OpenAIChatClient(model="fake-model", async_client=oa, middleware=[CountCalls()])
 ```
 
-`SCRIPT` holds the outputs the fake server returns in order (a `function_call` item, then a `message` item with `output_text`), each with `usage = {input_tokens: 10, output_tokens: 5, total_tokens: 15}`. MCP probes A–C used the real final-sub container at `http://127.0.0.1:8000/mcp` (read-only `SELECT COUNT(*)` and a schema call with a missing argument) and the closed port `http://127.0.0.1:1/mcp`.
+`SCRIPT` holds the outputs the fake server returns in order (a `function_call` item, then a `message` item with `output_text`), each with `usage = {input_tokens: 10, output_tokens: 5, total_tokens: 15}`. MCP probes A–C used the real mock-data-mcp container at `http://127.0.0.1:8000/mcp` (read-only `SELECT COUNT(*)` and a schema call with a missing argument) and the closed port `http://127.0.0.1:1/mcp`.
 
 | Probe | What it ran | Key output |
 | --- | --- | --- |
@@ -264,7 +264,7 @@ client = OpenAIChatClient(model="fake-model", async_client=oa, middleware=[Count
 | 10–11 | fake HTTP 500 / `httpx2.ConnectError` | `ChatClientException`, `__cause__` `InternalServerError` / `APIConnectionError` |
 | 12 | `max_retries=1`, 500 then 200 | 2 HTTP requests, 1 middleware call |
 | 13 | same agent run twice without session | 2nd request has only `q2` |
-| A | real final-sub via `ClientSession` | tool list, `COUNT(*)=289`, missing-arg `is_error=True` |
+| A | real mock-data-mcp via `ClientSession` | tool list, `COUNT(*)=289`, missing-arg `is_error=True` |
 | B, C | closed port via `ClientSession` / `Client` | `ExceptionGroup` → `httpx2.ConnectError` |
 | 14 | (stage 6) outer agent with a plain async tool running an inner agent and a tool that sets a stop flag; agent-level chat middleware raises a custom exception before `call_next()` once the flag is set | exception propagated out of the outer `agent.run` unchanged; 3 HTTP requests (outer, inner, outer), the guarded 4th request not sent |
 | 15 | (stage 6) agent with one tool `ping` and `CountLlmCalls`; fake server script: call `ping`, then text | `llm_call` events: `requested_tools=['ping']`, then `[]`; `usage` present in both |

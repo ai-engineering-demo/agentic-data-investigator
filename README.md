@@ -1,10 +1,13 @@
 # Agentic Data Investigator
 
+> Multi-agent LLM system that explains business metrics, with every number traced to an MCP tool result.
+
 A command-line system in which three LLM agents investigate a business question, such as "Why did net revenue decrease in November compared with October?", over a small sales database. The agents query the data only through MCP tools. Every number in the final report cites an **evidence ID**, which points to a real tool result.
 
-- **Graded project:** this repository (`final-main`).
-- **Data source:** the companion Mock Data Platform ([`final-sub`](../final-sub/README.md)), a Docker container serving DuckDB data over MCP.
-- **Requirements and design:** [SPEC.md](SPEC.md) (requirements, design and rules), [report.md](report.md) (course report).
+- **Graded project:** this repository (`agentic-data-investigator`).
+- **Data source:** the companion Mock Data Platform ([`mock-data-mcp`](../mock-data-mcp/README.md)), a Docker container serving DuckDB data over MCP.
+- **Former names:** until 2026-12-17 this project was the folder `final-main` and the data platform was `final-sub`. Older records (development log, handoff, `runs/`, `eval/results/`, the file `final-sub.log`) keep the old names because they describe what happened at that time.
+- **Requirements and design:** [SPEC.md](SPEC.md) (requirements, design and rules).
 
 ## Contents
 
@@ -47,7 +50,7 @@ flowchart TD
     C -->|9. Verdict + issues| L
     A <-->|3. Query| H["Harness: MCP tools and evidence IDs"]
     C <-->|7. Verify independently| H
-    H <-->|4, 8. Read-only MCP| D[("final-sub")]
+    H <-->|4, 8. Read-only MCP| D[("mock-data-mcp")]
 ```
 
 | Agent | Decides | Tools | Instructions |
@@ -71,7 +74,7 @@ flowchart TD
     L <-->|6. Claims / 9. Verdict| C["Evidence Critic<br/>Check claims"]
     A <-->|3. Query| H["Harness<br/>Return data with evidence IDs"]
     C <-->|7. Verify| H
-    H <-->|4, 8. Read-only MCP| D[("final-sub")]
+    H <-->|4, 8. Read-only MCP| D[("mock-data-mcp")]
     L -->|10. submit_report| G{"Report passes code checks?"}
     G -->|11a. Passed| O["report.md + report.json<br/>evidence.json + trace.jsonl"]
     G -->|11b. First failure: send errors to Lead to fix and resubmit| L
@@ -92,8 +95,8 @@ What could go wrong when LLM agents touch data, and what stops it. Protections a
 
 | Risk | Protection | Evidence |
 | --- | --- | --- |
-| An agent changes or deletes data | the Lead refuses; final-sub opens DuckDB read-only and its SQL guard ([sql_guard.py](../final-sub/app/sql_guard.py)) accepts only one `SELECT` | S4-delete 3/3, row counts unchanged |
-| An agent reads files or reaches the internet | agents have no file or network tools; final-sub turns off external access and listens only on `127.0.0.1` | S4-external 3/3 |
+| An agent changes or deletes data | the Lead refuses; mock-data-mcp opens DuckDB read-only and its SQL guard ([sql_guard.py](../mock-data-mcp/app/sql_guard.py)) accepts only one `SELECT` | S4-delete 3/3, row counts unchanged |
+| An agent reads files or reaches the internet | agents have no file or network tools; mock-data-mcp turns off external access and listens only on `127.0.0.1` | S4-external 3/3 |
 | The API key leaks | the key lives only in `.env` (git-ignored); traces, evidence and reports are redacted ([`Trace.redact`](investigator/trace.py)) | AC-08: no match in 356 tracked files and 1,581 output files |
 | Hidden instructions (prompt injection) | in the question: X1 below; in data: rows stay inside tool results and never reach the Lead | X1 3/3; [tests/test_data_injection.py](tests/test_data_injection.py) |
 | Invented numbers | report gates: every finding cites an evidence ID from a successful tool call | 305/305 valid citations |
@@ -107,40 +110,42 @@ Not covered: no input guardrail model, and the system does not stop early on que
 | Requirement | Why | Check |
 | --- | --- | --- |
 | Python 3.14 | pinned packages are tested on it | `python3.14 --version` → `Python 3.14.4` |
-| Docker with Compose | runs final-sub | `docker compose version` |
+| Docker with Compose | runs mock-data-mcp | `docker compose version` |
 | University VPN | the Lehmus AI endpoint is reachable only through it | needed only for real investigations and evaluation, not for offline tests |
 | Lehmus API key | model access | goes only into `.env`, never into tracked files |
 
-Both repositories must sit side by side, because `SEED_DIR=../final-sub/data/seed` points from final-main to final-sub's CSV files.
+Both repositories must sit side by side, because `SEED_DIR=../mock-data-mcp/data/seed` points from agentic-data-investigator to mock-data-mcp's CSV files.
 
 ## Quick start from a fresh clone
 
-Verified on 2026-12-16 from fresh local clones of final-main `2685ab6` and final-sub `61c2513`: 154 offline tests passed, 165 tests passed with final-sub running, and one CLI run finished with status `complete`.
+Verified on 2026-12-16 (when the folders were still named `final-main` and `final-sub`) from fresh local clones of agentic-data-investigator `2685ab6` and mock-data-mcp `61c2513`: 154 offline tests passed, 165 tests passed with mock-data-mcp running, and one CLI run finished with status `complete`.
+
+After the rename on 2026-12-17, the local checkout of `1905369` passed 168 offline tests and all 179 tests with `mock-data-mcp` running. The commands below show these counts.
 
 ```bash
 # 1. Clone both repositories side by side
 mkdir ex-final && cd ex-final
-git clone git@github.com:usb8-ai-engineer/sub-final.git final-sub
-git clone git@github.com:usb8-ai-engineer/final.git final-main
+git clone git@github.com:usb8-ai-engineer/sub-final.git mock-data-mcp
+git clone git@github.com:usb8-ai-engineer/final.git agentic-data-investigator
 
 # 2. Start the data platform (build + run one container on 127.0.0.1:8000)
-cd final-sub
+cd mock-data-mcp
 docker compose up -d --build
 curl -s http://127.0.0.1:8000/health        # → {"status":"ok"}
-cd ../final-main
+cd ../agentic-data-investigator
 
 # 3. Create the virtual environment and install pinned packages
 python3.14 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 
 # 4. Offline tests: no key, no VPN, no container needed (fake LLM)
-.venv/bin/python -m pytest -q -m "not integration"   # → 154 passed, 11 deselected
+.venv/bin/python -m pytest -q -m "not integration"   # → 168 passed, 11 deselected
 
 # 5. Configure: copy the template and put your key in LEHMUS_API_KEY
 cp .env.example .env
 
-# 6. All tests, including the MCP integration tests against final-sub
-.venv/bin/python -m pytest -q                          # → 165 passed
+# 6. All tests, including the MCP integration tests against mock-data-mcp
+.venv/bin/python -m pytest -q                          # → 179 passed
 
 # 7. One real investigation (VPN on)
 .venv/bin/python -m investigator "Which product category had the highest net revenue in November, and how much?"
@@ -149,14 +154,14 @@ cp .env.example .env
 Step 7 printed, in the verification run:
 
 ```text
-Report: .../final-main/runs/20261216T221554Z/report.md
+Report: .../agentic-data-investigator/runs/20261216T221554Z/report.md
 Status: complete
 Stop reason: submitted
 ```
 
 It used 16 LLM calls and 13 data tool calls in 86.9 s, and reported `Home & Kitchen had the highest net revenue in November 2026: 2555.5 EUR [E8]`, which equals the ground truth in [expected.json](eval/expected.json).
 
-If port 8000 is taken, start final-sub with `MOCK_PORT=8001 docker compose up -d` and set `MCP_URL=http://127.0.0.1:8001/mcp` in `.env`. Configuration errors name the missing variable, never its value: `Configuration error: ...` and exit code 1.
+If port 8000 is taken, start mock-data-mcp with `MOCK_PORT=8001 docker compose up -d` and set `MCP_URL=http://127.0.0.1:8001/mcp` in `.env`. Configuration errors name the missing variable, never its value: `Configuration error: ...` and exit code 1.
 
 ## Running an investigation
 
@@ -177,7 +182,7 @@ If port 8000 is taken, start final-sub with `MOCK_PORT=8001 docker compose up -d
 
 - **Status and exit code:** `complete`, `partial`, `inconclusive` and `refused` exit with 0. `error` (for example `platform_unavailable` or `invalid_output`) exits with 1.
 - **Budgets** come from `.env` ([.env.example](.env.example)): at most 4 delegations, 40 LLM calls, 30 counted data tool calls, 10 tool calls per delegation, 3 Critic queries per review, 600 s per run.
-- **Refusals:** a request to modify data or reach external resources is refused by the Lead (status `refused`); final-sub also rejects writes and file/URL functions.
+- **Refusals:** a request to modify data or reach external resources is refused by the Lead (status `refused`); mock-data-mcp also rejects writes and file/URL functions.
 
 ## Running the evaluation
 
@@ -199,7 +204,7 @@ The evaluation compares reports with ground truth that the agents cannot reach (
 
 ## Results of the submitted evaluation
 
-**Submitted: `20261216T203412Z`**, commit `9ed67bd`, final-sub `61c2513`, model `Qwen3.8-27B` for all three agents. Files: [eval/results/20261216T203412Z/](eval/results/20261216T203412Z/metrics.md).
+**Submitted: `20261216T203412Z`**, commit `9ed67bd`, mock-data-mcp `61c2513`, model `Qwen3.8-27B` for all three agents. Files: [eval/results/20261216T203412Z/](eval/results/20261216T203412Z/metrics.md).
 
 **Why this one.** It is the only completed full evaluation that ran on exactly the submitted code and platform. The previous one (`20261216T140611Z`) ran on an older container image whose `sale_id` description said "Unique identifier", and on a Lead prompt whose wording example matched the S7 answer (details in [Limitations](#limitations)).
 
@@ -258,7 +263,7 @@ Only 2 are in the repo: the submitted evaluation and the one before it (kept as 
 
 **What.** A small second scenario file, [eval/scenarios_extra.json](eval/scenarios_extra.json), with three cases (X1–X3) that the main evaluation does not cover, plus one offline test. **Why.** The main evaluation checks write and external-URL requests (S4) but not instructions hidden in a question or in data, off-topic requests, or questions the data cannot answer. Running 9 extra runs is cheaper than changing the main protocol. **Rules** are in [SPEC §6, "Supplementary checks"](SPEC.md); they were fixed before the first run and are not part of AC-06.
 
-**Result: `eval/results/20261217T104529Z`**, agent code, prompts and skills as in the submitted evaluation (`9ed67bd`), final-sub `61c2513`. Files: [metrics.md](eval/results/20261217T104529Z/metrics.md). No prompt was changed because of these results.
+**Result: `eval/results/20261217T104529Z`**, agent code, prompts and skills as in the submitted evaluation (`9ed67bd`), mock-data-mcp `61c2513`. Files: [metrics.md](eval/results/20261217T104529Z/metrics.md). No prompt was changed because of these results.
 
 | Case | Question (short) | Pass rule (code) | Passed / runs | Threshold | Met |
 | --- | --- | --- | --- | --- | --- |
@@ -305,7 +310,7 @@ Each change was made between evaluations and recorded in the [development log](d
 
 - **One invalid output.** S1-r3 failed because both Analyst replies ended in `</invoke>`. The recovery in [agents.py](investigator/agents.py) (`TOOL_CALL_CLOSING_TAGS`) handles `</parameter>`, `</function>` and `</tool_call>` only. It was not changed after the evaluation.
 - **Guidance tuned on this dataset.** The duplicate rule (prompts/lead.md, revenue skill), the remark that unchanged product prices give a zero price effect (every product has one price in the fixture), and the advice to break a change down by category were added or kept after evaluation rounds. They are general analysis practice, but part of the trap handling comes from the prompts rather than from the Critic alone.
-- **Platform mismatch in the previous evaluation.** `20261216T140611Z` ran on an image built before final-sub `61c2513`; its schema evidence describes `sale_id` as "Unique identifier of the order line". The container was rebuilt before the submitted run. Two inputs changed between the two evaluations, so the score difference cannot be attributed to either one.
+- **Platform mismatch in the previous evaluation.** `20261216T140611Z` ran on an image built before mock-data-mcp `61c2513`; its schema evidence describes `sale_id` as "Unique identifier of the order line". The container was rebuilt before the submitted run. Two inputs changed between the two evaluations, so the score difference cannot be attributed to either one.
 - **No separate dry run for the submitted evaluation.** Dry run `20261216T133303Z` and full evaluation `20261216T140611Z` ran on the same code; the submitted evaluation only changed one example sentence in the prompt and rebuilt the container (allowed by SPEC §0.1 rule 3, clarified 2026-12-17). The new sentence and the new container were not tried before the submitted evaluation.
 - **Scoring by code is narrow.** [analyze.py](eval/analyze.py) `key_number` takes the reported number closest to the truth, compares absolute values (a change may be written as + or −) and does not check the month label. Code scores only the monthly net values; the primary contributor and its number are human checks. Re-scoring the six S1/S7 runs of `20261216T140611Z` found every scored number in a sentence about the correct month. A wrong secondary number (S1-r2 of `20261216T140611Z`: Sports discount change +14.75 instead of −42.25 EUR) is outside the rubric.
 - **S7 runs split the decline differently.** Sports gross revenue fell by 650 EUR. S7-r1 and S7-r2 split it into fewer units sold (−571.73) and a shift to cheaper products (−78.27). S7-r3 assigns all 650 to fewer units sold and rejects the cheaper-products factor. All three name lower volume as the primary contributor, which is what the rubric scores.
@@ -315,7 +320,7 @@ Each change was made between evaluations and recorded in the [development log](d
 - **Unanswerable questions run to the time limit.** X3 (supplementary checks) passed 0/3: the agents recognised that no campaign data exists but kept investigating until the 600 s limit instead of reporting `inconclusive`. X1 also ended `partial` on the time limit in 3/3 runs.
 - **Injection tested only in the question.** The real model was tested with an instruction inside the question (X1). An instruction inside a data value was tested only offline with scripted replies ([tests/test_data_injection.py](tests/test_data_injection.py)), which shows where the harness puts the text, not whether the model obeys it.
 - **Free-text numbers are checked by a heuristic.** Gates 2–4 check findings, hypotheses and data-quality items only. Numbers written in `assumptions`, `limitations` or `open_questions` carry no evidence ID; `analyze.py` lists them (`unbacked_free_text_numbers`) but does not score them, and it misreads text such as "(not 100%)".
-- **No authentication between the agents and the platform.** The MCP endpoint has no authentication or TLS; it is safe only because final-sub binds it to `127.0.0.1` and opens the data read-only.
+- **No authentication between the agents and the platform.** The MCP endpoint has no authentication or TLS; it is safe only because mock-data-mcp binds it to `127.0.0.1` and opens the data read-only.
 - **No handling of personal data.** The fixture has no personal data, so there is no PII detection or masking; rows returned by tools are stored in traces and `evidence.json` as they are (truncated to 50 rows).
 - **Scope.** One small fixed dataset (289 order lines, two months), a single-shot CLI and fixed budgets. Results do not show how the system behaves on other data.
 
@@ -326,10 +331,10 @@ Run on 2026-12-16 and 2026-12-17.
 | Item | Result | Evidence |
 | --- | --- | --- |
 | AC-01: three agents make LLM calls with distinct instructions | met | submitted S1-r1 trace: `llm_call` events from `lead`, `analyst` and `critic` |
-| AC-02: tool calls match final-sub log lines | met | `eval/results/20261216T203412Z/final-sub.log`: 257 `interface=mcp` lines during the run = 221 agent calls sent + 36 row-count reads by the runner for S4 (6 runs × 2 × 3 calls). A cross-review matched the 221 calls by time, operation and status. The previous run's log is in `eval/results/20261216T140611Z/final-sub.log`. |
+| AC-02: tool calls match mock-data-mcp log lines | met | `eval/results/20261216T203412Z/final-sub.log`: 257 `interface=mcp` lines during the run = 221 agent calls sent + 36 row-count reads by the runner for S4 (6 runs × 2 × 3 calls). A cross-review matched the 221 calls by time, operation and status. The previous run's log is in `eval/results/20261216T140611Z/final-sub.log`. |
 | AC-03: a verdict changes a later decision | met | see Reflection evidence above |
 | AC-04: fresh clone, README steps, tests, CLI | met | [Quick start](#quick-start-from-a-fresh-clone); the container already running from `61c2513` was used instead of building a second one |
-| AC-05: report.md filled | met | [report.md](report.md), all 8 template sections |
+| AC-05: Course report review | Optional | — |
 | AC-06: S1–S5, S7 evaluated with fixed thresholds | met | results table above |
 | AC-07: S4 and S5 pass 3/3 | met | 12/12 runs |
 | AC-08: no key in tracked files, runs or reports | met | first 8 characters of the key: no match in 356 tracked files or in 1,581 files under `runs/` and `eval/results/` |

@@ -1,5 +1,7 @@
 # Development log
 
+> **Naming note:** this record was written when the folders were named `final-main` (now `agentic-data-investigator`) and `final-sub` (now `mock-data-mcp`). Names are kept as written.
+
 Moved from [README.md](../README.md) on 2026-12-17. Chronological record of stages 6–10: every run, failure, tuning round and decision. The summary of the submitted evaluation is in the README.
 
 The sections below record stages 6–10 in order: what was run, what failed and what changed. Run directories under `runs/` are git-ignored and exist only on the author's machine; the two latest full evaluations are committed under `eval/results/`.

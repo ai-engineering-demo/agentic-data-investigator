@@ -1,4 +1,4 @@
-"""Stage 2 spike: verify assumptions A1-A5 and A7 (SPEC §3.0) on Lehmus and final-sub.
+"""Stage 2 spike: verify assumptions A1-A5 and A7 (SPEC §3.0) on Lehmus and mock-data-mcp.
 
 Usage (from the project root):
     .venv/bin/python scripts/spike_lehmus.py [MODEL_ID ...] [--checks 1,2,3] [--max-llm-calls N]
