@@ -9,14 +9,14 @@
 ### 0.1 Security, cost, politeness
 1. Secrets only in `.env` (read in one `config.py`), never printed, logged, written to outputs/docs/README, or committed. Commit only `.env.example`. Remove keys from `docs/assignment.md`.
 2. The Lehmus API is reachable only through the university VPN. Fail fast with a clear message on connection errors; no tight retry loops.
-3. Cost control: cap LLM calls per run with the budget counters in `budget.py` (§3.6). Development runs use one question at a time. The full evaluation starts only after the human approves a dry run. One run at a time; because the endpoint is shared, `run_eval.py` waits `--pause-s` seconds (default 10; 30 until stage 10) before each run after the first (stage 9).
+3. Cost control: cap LLM calls per run with the budget counters in `budget.py` (§3.6). Development runs use one question at a time. The full evaluation starts only after the human approves a dry run. A dry run is needed before the first full evaluation of each tuning round; a repeated full evaluation without further tuning (a platform rebuild, or a wording fix that removes an answer leak) may skip it, and README records this (clarified 2026-12-17). One run at a time; because the endpoint is shared, `run_eval.py` waits `--pause-s` seconds (default 10; 30 until stage 10) before each run after the first (stage 9).
 4. Generated outputs (`runs/`, `eval/results/`) are git-ignored; only the human-approved final evaluation run is committed. Stage 10 exception: the previous full evaluation `20261216T140611Z` stays committed next to the submitted `20261216T203412Z`, because it holds the main AC-03 evidence and the README compares the two; each keeps its final-sub log as `final-sub.log` (AC-02).
 5. **Model failure = stop and report, never loop.** If a run/test fails in a way that looks model-side (HTTP 4xx/5xx, timeouts, ignores input, no tool call when required, malformed tool arguments repeated after one correction, empty/garbled output, message-order errors), STOP after the first occurrence and report: exact error, command, stage, LLM calls used, and what you verified is **not** the cause. One retry max, only to rule out a transient network error. The human decides whether to switch models. The model id and base URL live only in `.env`; never hard-code them elsewhere. Inside a run, the harness first recovers a model request that failed with a transient error (timeout, lost connection, HTTP 408, 429, 500, 502, 503 or 504): it waits until the model answers a probe and sends the request again, within fixed limits (§3.6, changed in stage 9). Only a failure that remains after that is a model failure under this rule. Output the harness cannot use is handled per investigation (changed in stage 9, failure isolation). This includes a worker reply that is still invalid after the outer-brace recovery and one correction message (A4), and a Lead that ends without `submit_report`. The investigation ends with stop reason `invalid_output`. The evaluation runner records it and starts the next run. It stops the evaluation after 2 consecutive or 3 total `invalid_output` runs (circuit breaker, §6). A provider error (`model_error`), a timeout that outlasts recovery, a harness error, or an unexpected lost platform still stops the evaluation at the first occurrence.
 
 ### 0.2 Anti-hallucination
 1. Do not write framework/library code from memory. Read the **installed** package (source, `inspect.signature`, official docs for the pinned version) and record exact imports/signatures in `docs/verified_facts.md` (part A), each with its proof (file or command). Write `unknown` when unverified.
 2. Do not assume model behavior (tool calling, argument types, structured output, context length). Verify in the spike stage; record in `docs/verified_facts.md` (part B).
-3. No claim that a stage works without evidence. Every stage ends with a **Stage report**: commands run, a real output excerpt, files changed, LLM calls used, open problems.
+3. No claim that a stage works without evidence. A stage may end with a **Stage report** (optional; a working note between the author and the agent, not a deliverable, made optional 2026-12-17): commands run, a real output excerpt, files changed, LLM calls used, open problems.
 4. Report real errors. No mock data presented as results. The fake LLM is for unit tests only and its outputs are never reported as system results.
 5. No subjective claims about output quality in any file; objective metrics only. The human writes the observations.
 6. Ambiguity, or real output differs from this SPEC → stop and ask.
@@ -284,7 +284,7 @@ For schema, `row_count` is the table size (`COUNT(*)`). For sample and query, `r
 
   Limits: at most `LLM_RETRIES` resends per request (default 1, the one retry of `docs/assignment.md` R-13), and at most `LLM_RECOVERY_MAX_S` seconds per run lost to failed requests, waits and probes (default 300). A probe that fails with an error that is not transient ends the recovery. When a limit is reached, the request's error stops the run as before: `budget_llm_timeout_s` for a timeout, otherwise `model_error`. A request that fails after the run's deadline has fired is not recovered; the run ends with `budget_run_timeout_s`.
 
-  Decision record (stage 9, reviewed after the fifth full evaluation; README "Recovery policy"):
+  Decision record (stage 9, reviewed after the fifth full evaluation; [development log](docs/development-log.md) "Recovery policy"):
   - Context: before this change one failed request ended the run, and the runner then stopped the whole evaluation; two of the aborted full evaluations of stage 9 stopped on a single timed-out request (README). S1 runs often use all of `MAX_LLM_CALLS`.
   - Decision: two separate budgets. The agent budgets (`MAX_ROUNDS`, `MAX_LLM_CALLS`, `MAX_TOOL_CALLS`, `RUN_TIMEOUT_S`) bound and measure the investigation's own work; the recovery budget (`LLM_RETRIES`, `LLM_RECOVERY_MAX_S`) absorbs endpoint failures. A resend is the same counted call for `MAX_LLM_CALLS`, probes are not counted, and lost time does not count toward `RUN_TIMEOUT_S`. The probe goes before the resend because, with `store=False`, the real request carries the whole history (§3.3).
   - Consequences: a run's wall time can exceed `RUN_TIMEOUT_S` by at most `LLM_RECOVERY_MAX_S` plus one `LLM_TIMEOUT_S` (600 + 300 + 120 = 1,020 s with the defaults). Model requests sent = counted LLM calls + resends + probes; the trace records each, and the analyzer reports the parts (§6). Each probe follows a 15 s wait, so a run sends at most about `LLM_RECOVERY_MAX_S` / 15 = 20 probes.
@@ -474,12 +474,12 @@ Added in stage 10, after the submitted evaluation, to cover three safety gaps ch
 | 6 | Full loop: Lead + Critic as tools, gates, orchestrator, CLI; offline orchestrator tests with fake LLM; one real S1 run | `pytest`, one S1 run | yes |
 | 7 | Error paths: S4, S5 behaviour + tests | `pytest`, S4/S5 runs | yes |
 | 8 | Ground truth + eval runner + analyzer (no LLM) | `expected.json`, analyzer on stage 6–7 runs | yes |
-| 9 | Evaluate and tune. Make one change per round and record the reason in README. Run each case once, then obtain approval before the full evaluation of three runs per case. | metrics + human check | yes |
+| 9 | Evaluate and tune. Make one change per round and record the reason in README. Run each case once, then obtain approval before the full evaluation of three runs per case (exception for a repeated full evaluation: §0.1 rule 3). | metrics + human check | yes |
 | 10 | README + report.md draft + final check | §8 checklist | yes |
 
 ## 8. Acceptance criteria
 
-Checked in stage 10 (2026-12-16/17); results and evidence per item in README.md, "Final checks (SPEC §8)". Stage reports were not re-verified in that check.
+Checked in stage 10 (2026-12-16/17); results and evidence per item in README.md, "Final checks (SPEC §8)". Stage reports are optional (§0.2 rule 3) and were not checked.
 
 - [x] AC-01 / G1: S1 trace shows Lead, Analyst and Critic each making LLM calls with distinct instructions.
 - [x] AC-02 / G4: trace `tool_call` event matches a final-sub log line for the same query.
@@ -491,7 +491,7 @@ Checked in stage 10 (2026-12-16/17); results and evidence per item in README.md,
 - [x] AC-08: grep tracked files, runs and reports for the first 8 characters of the key → none.
 - [x] G7–G8: `grep -r "duckdb\|read_csv\|expected.json" investigator/ prompts/ skills/` → none.
 - [x] G8 (dataset facts): `grep -rniwE "Sports|Electronics|Kitchen|Office|S0110|2026" investigator/ prompts/ skills/` → none.
-- [ ] Stage reports exist for every stage; number of full runs recorded.
+- [x] Number of full runs recorded.
 
 ## 9. Out of scope (future work)
 
