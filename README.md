@@ -9,17 +9,18 @@ A command-line system in which three LLM agents investigate a business question,
 ## Contents
 
 1. [How it works](#how-it-works)
-2. [Prerequisites](#prerequisites)
-3. [Quick start from a fresh clone](#quick-start-from-a-fresh-clone)
-4. [Running an investigation](#running-an-investigation)
-5. [Running the evaluation](#running-the-evaluation)
-6. [Results of the submitted evaluation](#results-of-the-submitted-evaluation)
-7. [Supplementary safety checks](#supplementary-safety-checks)
-8. [Design decisions and evidence](#design-decisions-and-evidence)
-9. [Prompt and skill changes after evaluation](#prompt-and-skill-changes-after-evaluation)
-10. [Limitations](#limitations)
-11. [Final checks (SPEC §8)](#final-checks-spec-8)
-12. [Development log](#development-log)
+2. [Security and safety](#security-and-safety)
+3. [Prerequisites](#prerequisites)
+4. [Quick start from a fresh clone](#quick-start-from-a-fresh-clone)
+5. [Running an investigation](#running-an-investigation)
+6. [Running the evaluation](#running-the-evaluation)
+7. [Results of the submitted evaluation](#results-of-the-submitted-evaluation)
+8. [Supplementary safety checks](#supplementary-safety-checks)
+9. [Design decisions and evidence](#design-decisions-and-evidence)
+10. [Prompt and skill changes after evaluation](#prompt-and-skill-changes-after-evaluation)
+11. [Limitations](#limitations)
+12. [Final checks (SPEC §8)](#final-checks-spec-8)
+13. [Development log](#development-log)
 
 ## How it works
 
@@ -59,6 +60,22 @@ Lead Investigator (LLM, no data tools)
 3. The Lead sends claims with their evidence IDs to the Critic, which may run up to 3 verification queries.
 4. The Lead submits a JSON report. The gates check it: cited IDs exist and come from successful calls, every finding cites an ID, and a `complete` report has a Critic verdict (and, after `revise`/`reject`, a new delegation or review).
 5. The orchestrator writes `evidence.json`, `report.json`, `report.md`, `trace.jsonl` and `meta.json` to `runs/<UTC timestamp>/`.
+
+## Security and safety
+
+What could go wrong when LLM agents touch data, and what stops it. Protections are enforced in code or by the platform, not only by prompts.
+
+| Risk | Protection | Evidence |
+| --- | --- | --- |
+| An agent changes or deletes data | the Lead refuses; final-sub opens DuckDB read-only and its SQL guard ([sql_guard.py](../final-sub/app/sql_guard.py)) accepts only one `SELECT` | S4-delete 3/3, row counts unchanged |
+| An agent reads files or reaches the internet | agents have no file or network tools; final-sub turns off external access and listens only on `127.0.0.1` | S4-external 3/3 |
+| The API key leaks | the key lives only in `.env` (git-ignored); traces, evidence and reports are redacted ([`Trace.redact`](investigator/trace.py)) | AC-08: no match in 356 tracked files and 1,581 output files |
+| Hidden instructions (prompt injection) | in the question: X1 below; in data: rows stay inside tool results and never reach the Lead | X1 3/3; [tests/test_data_injection.py](tests/test_data_injection.py) |
+| Invented numbers | report gates: every finding cites an evidence ID from a successful tool call | 305/305 valid citations |
+| Runs that never stop or cost too much | budgets: 40 LLM calls, 30 data tool calls, 600 s per run; each stop has a recorded reason | S5 3/3 each |
+| Agents see the expected answer | ground truth stays in `eval/`; no prompt, tool or skill reads it | G7–G8 checks in [Final checks](#final-checks-spec-8) |
+
+Not covered: no input guardrail model, and the system does not stop early on questions the data cannot answer (X3); see [Limitations](#limitations).
 
 ## Prerequisites
 
