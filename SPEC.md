@@ -1,13 +1,13 @@
 # SPEC.md: Agentic Data Investigator (agentic-data-investigator)
 
 > Audience: AI coding agent in VS Code. Read this whole file before writing code.
-> Goal: a Python CLI where three LLM agents (Lead Investigator, Data Analyst, Evidence Critic) investigate a business question over the Mock Data Platform through MCP and produce a report whose every number cites a real tool result. `docs/assignment.md` (this project) and `../docs/assignment.md` (original university requirements, shared decisions D1–D5) define the requirements; if this SPEC conflicts with them, stop and ask the human. Both are local working files, not in this repository; the requirements this project needs are quoted in this SPEC.
+> Goal: a Python CLI where three LLM agents (Lead Investigator, Data Analyst, Evidence Critic) investigate a business question over the Mock Data Platform through MCP and produce a report whose every number cites a real tool result. If requirements conflict, stop and ask the author.
 > Keep the code simple. Do not add features, options, abstractions or dependencies that this SPEC does not ask for.
 
 ## 0. Rules
 
 ### 0.1 Security, cost, politeness
-1. Secrets only in `.env` (read in one `config.py`), never printed, logged, written to outputs/docs/README, or committed. Commit only `.env.example`. Remove keys from `docs/assignment.md`.
+1. Secrets only in `.env` (read in one `config.py`), never printed, logged, written to outputs/docs/README, or committed. Commit only `.env.example`. Remove keys from all documentation.
 2. The Lehmus API is reachable only through the university VPN. Fail fast with a clear message on connection errors; no tight retry loops.
 3. Cost control: cap LLM calls per run with the budget counters in `budget.py` (§3.6). Development runs use one question at a time. The full evaluation starts only after the human approves a dry run. A dry run is needed before the first full evaluation of each tuning round; a repeated full evaluation without further tuning (a platform rebuild, or a wording fix that removes an answer leak) may skip it, and README records this (clarified 2026-12-17). One run at a time; because the endpoint is shared, `run_eval.py` waits `--pause-s` seconds (default 10; 30 until stage 10) before each run after the first (stage 9).
 4. Generated outputs (`runs/`, `eval/results/`) are git-ignored; only the human-approved final evaluation run is committed. Stage 10 exception: the previous full evaluation `20261216T140611Z` stays committed next to the submitted `20261216T203412Z`, because it holds the main AC-03 evidence and the README compares the two; each keeps its mock-data-mcp log as `final-sub.log` (AC-02).
@@ -39,11 +39,10 @@
 
 ```text
 agentic-data-investigator/
-├── SPEC.md  PROMPTS.md  README.md
+├── SPEC.md  README.md
 ├── requirements.txt          # pinned
 ├── .env.example  .gitignore
 ├── docs/
-│   ├── assignment.md         # this project's requirements (no secrets)
 │   └── verified_facts.md     # part A (library API), part B (spike on Lehmus)
 ├── investigator/
 │   ├── __init__.py
@@ -111,7 +110,7 @@ SEED_DIR=../mock-data-mcp/data/seed
 LLM_RETRIES=1
 LLM_RECOVERY_MAX_S=300
 ```
-Budget defaults were raised in stage 6 from the initial `MAX_LLM_CALLS=25` and `MAX_TOOL_CALLS=20` (`docs/assignment.md` R-06). In the stage 6 S1 run (`20261213T232501Z`) one delegate + review cycle used 19 LLM calls (Lead 3, Analyst 10, Critic 6) and 13 counted tool calls (Analyst 10, Critic 3). A reflection loop (AC-03: a second delegate + review after `revise`/`reject`, then submit) needs about 37 LLM calls (Lead 5, Analyst 20, Critic 12) and 26 tool calls, which the initial values would stop. Raised before any evaluation run (§6).
+Budget defaults were raised in stage 6 from the initial `MAX_LLM_CALLS=25` and `MAX_TOOL_CALLS=20` (R-06). In the stage 6 S1 run (`20261213T232501Z`) one delegate + review cycle used 19 LLM calls (Lead 3, Analyst 10, Critic 6) and 13 counted tool calls (Analyst 10, Critic 3). A reflection loop (AC-03: a second delegate + review after `revise`/`reject`, then submit) needs about 37 LLM calls (Lead 5, Analyst 20, Critic 12) and 26 tool calls, which the initial values would stop. Raised before any evaluation run (§6).
 
 `config.py`: load once; validate presence and types; `LEHMUS_BASE_URL` must be https; `MCP_URL` must be http(s); fail with a clear message naming the missing variable (never its value). `repr`/`str` of the settings object masks the key. A value still equal to a `<...>` placeholder from `.env.example` is rejected. `LEHMUS_MODEL_LEAD`, `LEHMUS_MODEL_ANALYST`, `LEHMUS_MODEL_CRITIC` are optional; empty means `LEHMUS_MODEL`. `LLM_RETRIES` (an integer of 0 or more, default 1) and `LLM_RECOVERY_MAX_S` (a positive number, default 300) are optional too; empty means the default (§3.6). `LEHMUS_BASE_URL` includes `/v1`: the client appends `/responses` (`docs/verified_facts.md` A1.4). `SEED_DIR` is used only by `eval/compute_ground_truth.py`.
 
@@ -134,7 +133,7 @@ Budget defaults were raised in stage 6 from the initial `MAX_LLM_CALLS=25` and `
 | # | Assumption | Verified in stage | Fallback |
 | --- | --- | --- | --- |
 | A1 | The framework's OpenAI Responses client works with `LEHMUS_BASE_URL` and the key, including a tool loop. **Stage 2 result:** Lehmus rejects the default `previous_response_id` (HTTP 501), so every agent **must** use `default_options={"store": False}` (full history each request); with it the tool loop works (`docs/verified_facts.md` B2, B3). Not verified on real prompts: if `Qwen3.8-27B` returns a reasoning item that cannot be replayed, the run fails as in B6; stage 5 checks the trace for this error. | 2, 5 | If B6 occurs: stop and report (§0.1 rule 5); the human decides. If `store: False` stops working: the framework's chat-completions client if Lehmus serves it; else ADK + LiteLLM; else stop and ask. |
-| A2 | The chosen model makes correct function calls with typed arguments and continues after tool results, over ≥3 steps. **Stage 2 result:** Qwen3.8 27B `Qwen3.8-27B` passed all spike checks and is used for all three agents (B4, B.4). | 2 | Try the next candidate model, for all agents or only the failing one: Gemma4 31B `jwwqblcgkizlhxjjbkcp` (passed the tool checks, failed strict JSON, B7) → Qwen3.8-Flash-Next-NVFP4 `Qwen3.8-Flash-Next-NVFP4` (not tested). Excluded: Qwen3.6-35B-A3B `ctraxdkjuwfrlivzrhgt` (no tool loop possible: Lehmus has no `previous_response_id`, and with `store: False` the framework cannot replay its reasoning items, B6); GPT OSS 120B `azsydsttjnlbfjbgqnwd` (not listed by `GET /v1/models`, B8). API ids from `../docs/assignment.md`. |
+| A2 | The chosen model makes correct function calls with typed arguments and continues after tool results, over ≥3 steps. **Stage 2 result:** Qwen3.8 27B `Qwen3.8-27B` passed all spike checks and is used for all three agents (B4, B.4). | 2 | Try the next candidate model, for all agents or only the failing one: Gemma4 31B `jwwqblcgkizlhxjjbkcp` (passed the tool checks, failed strict JSON, B7) → Qwen3.8-Flash-Next-NVFP4 `Qwen3.8-Flash-Next-NVFP4` (not tested). Excluded: Qwen3.6-35B-A3B `ctraxdkjuwfrlivzrhgt` (no tool loop possible: Lehmus has no `previous_response_id`, and with `store: False` the framework cannot replay its reasoning items, B6); GPT OSS 120B `azsydsttjnlbfjbgqnwd` (not listed by `GET /v1/models`, B8). These API IDs come from the original candidate list. |
 | A3 | A worker agent can be exposed to the Lead as a tool (native API or a plain async function that runs the worker). | 1–2 | Plain async function tool that calls the worker agent. |
 | A4 | The model returns parseable JSON when asked in the instructions. The harness parses the JSON object that starts at the first `{` of the final message (models may add prose or a markdown fence), then validates it. | 2, 5 | A reply whose object lacks only its closing `}` is repaired once by code, under strict conditions (§3.4, stage 9 failure isolation). Otherwise one correction retry if no valid object is found; when the object does not parse, the correction gives the JSON error and quotes the text around it (stage 9). The correction reply gets the same one repair; the correction turn offers no tools (§3.6, answer-only mode, stage 9 phase 2). Then stop reason `invalid_output` and status `error` (§3.1); before stage 9 failure isolation this was `model_error`. |
 | A5 | `mcp` SDK client connects to mock-data-mcp over Streamable HTTP and calls tools from inside the framework's event loop. | 2 | Stop and ask. |
@@ -282,13 +281,13 @@ For schema, `row_count` is the table size (`COUNT(*)`). For sample and query, `r
   2. Every 15 s it sends a probe: a one-sentence Responses request to the same model, with `store=False` and a 30 s timeout (`llm_probe` event, A1.13).
   3. When a probe is answered, it restarts the clock and sends the same request again by calling `call_next()` once more (A4.9).
 
-  Limits: at most `LLM_RETRIES` resends per request (default 1, the one retry of `docs/assignment.md` R-13), and at most `LLM_RECOVERY_MAX_S` seconds per run lost to failed requests, waits and probes (default 300). A probe that fails with an error that is not transient ends the recovery. When a limit is reached, the request's error stops the run as before: `budget_llm_timeout_s` for a timeout, otherwise `model_error`. A request that fails after the run's deadline has fired is not recovered; the run ends with `budget_run_timeout_s`.
+  Limits: at most `LLM_RETRIES` resends per request (default 1, one retry under R-13), and at most `LLM_RECOVERY_MAX_S` seconds per run lost to failed requests, waits and probes (default 300). A probe that fails with an error that is not transient ends the recovery. When a limit is reached, the request's error stops the run as before: `budget_llm_timeout_s` for a timeout, otherwise `model_error`. A request that fails after the run's deadline has fired is not recovered; the run ends with `budget_run_timeout_s`.
 
   Decision record (stage 9, reviewed after the fifth full evaluation; [development log](docs/development-log.md) "Recovery policy"):
   - Context: before this change one failed request ended the run, and the runner then stopped the whole evaluation; two of the aborted full evaluations of stage 9 stopped on a single timed-out request (README). S1 runs often use all of `MAX_LLM_CALLS`.
   - Decision: two separate budgets. The agent budgets (`MAX_ROUNDS`, `MAX_LLM_CALLS`, `MAX_TOOL_CALLS`, `RUN_TIMEOUT_S`) bound and measure the investigation's own work; the recovery budget (`LLM_RETRIES`, `LLM_RECOVERY_MAX_S`) absorbs endpoint failures. A resend is the same counted call for `MAX_LLM_CALLS`, probes are not counted, and lost time does not count toward `RUN_TIMEOUT_S`. The probe goes before the resend because, with `store=False`, the real request carries the whole history (§3.3).
   - Consequences: a run's wall time can exceed `RUN_TIMEOUT_S` by at most `LLM_RECOVERY_MAX_S` plus one `LLM_TIMEOUT_S` (600 + 300 + 120 = 1,020 s with the defaults). Model requests sent = counted LLM calls + resends + probes; the trace records each, and the analyzer reports the parts (§6). Each probe follows a 15 s wait, so a run sends at most about `LLM_RECOVERY_MAX_S` / 15 = 20 probes.
-  - Assignment (`docs/assignment.md`): R-13 (one retry, otherwise stop and report) is met by `LLM_RETRIES=1` and the stop reasons above. R-06 gives "≤25 LLM calls incl. retries" and "≤10 min per run" as initial defaults to be tuned in SPEC. Here retries are bounded by the recovery budget and reported in the model-requests total, and the 10 min apply to the run clock.
+  - R-13 (one retry, otherwise stop and report) is met by `LLM_RETRIES=1` and the stop reasons above. R-06 gives "≤25 LLM calls incl. retries" and "≤10 min per run" as initial defaults to be tuned in SPEC. Here retries are bounded by the recovery budget and reported in the model-requests total, and the 10 min apply to the run clock.
   - Rejected: counting resends in `MAX_LLM_CALLS`, because an endpoint fault could turn a complete run into a partial one and so distort the agent metrics; counting lost time and dropping the probes, because that brings back the aborts described under Context.
 - **Report gates in `submit_report`:** gates 2 and 3 apply to every status the model submits; gates 1 and 4 apply to status `complete` only.
   1. At least one Critic verdict exists in state.
