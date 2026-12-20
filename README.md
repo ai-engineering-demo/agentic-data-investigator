@@ -147,13 +147,13 @@ python3.14 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 
 # 4. Offline tests: no key, no VPN, no container needed (fake LLM)
-.venv/bin/python -m pytest -q -m "not integration"   # → 217 passed, 11 deselected
+.venv/bin/python -m pytest -q -m "not integration"   # → 227 passed, 11 deselected
 
 # 5. Configure: copy the template and put your key in LEHMUS_API_KEY
 cp .env.example .env
 
 # 6. All tests, including the MCP integration tests against mock-data-mcp
-.venv/bin/python -m pytest -q                          # → 228 passed
+.venv/bin/python -m pytest -q                          # → 238 passed
 
 # 7. One real investigation (VPN on)
 .venv/bin/python -m investigator "Which product category had the highest net revenue in November, and how much?"
