@@ -105,3 +105,42 @@ def test_duplicate_amount_is_preserved_in_trace_but_withheld_from_lead(tmp_path:
     assert "withheld_duplicate_amounts" in context and count["claim"] in context
     assert impact["claim"] not in context
     assert of_type(events, "delegate")[-1]["findings"] == [count, impact]
+
+
+def test_attribution_limits_only_first_delegation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tests.test_orchestrator.QUESTION", "Which sales channel drove the decline?")
+    tables = VERSION | {"tables": [{"name": "sales", "description": "Order lines"}]}
+    schema = VERSION | {"table": "sales", "description": "Order lines", "row_count": 1,
+                        "columns": [{"name": "channel", "type": "VARCHAR", "description": "Sales channel"}]}
+    scripts = {
+        "lead": [delegate(), delegate(), review("E3"), submit("E3")],
+        "analyst": [call("list_tables"), call("get_table_schema", table="sales"), analyst_answer("E2"),
+                    query("SELECT count(*) FROM sales"), analyst_answer("E3")],
+        "critic": [verdict("accept", "E3")],
+    }
+    result, _, events, _ = run_case(tmp_path, scripts, open_tools=responses(tables, schema, VERSION),
+                                    INVESTIGATOR_DATA_MODE="portfolio")
+    offered = [e["offered_tools"] for e in of_type(events, "llm_call") if e["agent"] == "analyst"]
+    assert all(set(names) == {"list_tables", "get_table_schema"} for names in offered[:3])
+    assert "run_query" in offered[3]
+    assert result.status == "complete"
+
+
+def test_attribution_skips_review_after_schema_only_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tests.test_orchestrator.QUESTION", "Which sales channel drove the decline?")
+    tables = VERSION | {"tables": [{"name": "sales", "description": "Order lines"}]}
+    schema = VERSION | {"table": "sales", "description": "Order lines", "row_count": 1,
+                        "columns": [{"name": "amount", "type": "DOUBLE", "description": "Line amount"}]}
+    data = json.loads(json.loads(submit()["arguments"])["report_json"])
+    data.update(status="inconclusive", findings=[], limitations=["No channel in the sales schema (E2)."])
+    scripts = {
+        "lead": [delegate(), review("E2"), call("submit_report", report_json=json.dumps(data))],
+        "analyst": [call("list_tables"), call("get_table_schema", table="sales"),
+                    say({"findings": [], "limitations": ["No channel field in E2."]})],
+    }
+    result, _, events, _ = run_case(tmp_path, scripts, open_tools=responses(tables, schema),
+                                    INVESTIGATOR_DATA_MODE="portfolio")
+    assert result.status == "inconclusive"
+    assert [e["status"] for e in of_type(events, "review")] == ["skipped"]
+    assert not any(e["agent"] == "critic" for e in of_type(events, "llm_call"))
+    assert [e["tool"] for e in of_type(events, "tool_call")] == ["list_tables", "get_table_schema"]

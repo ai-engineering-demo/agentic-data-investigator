@@ -667,6 +667,14 @@ def budget_plan(settings: Settings) -> str:
     )
 
 
+def _asks_for_attribution(question: str) -> bool:
+    """Route English attribution requests to a metadata-only first delegation."""
+    return bool(re.search(
+        r"\b(?:which|what)\b[^?.!]*\b(?:cause[ds]?|drove|drives?|led to|responsible for|contributed to)\b",
+        question, re.IGNORECASE,
+    ))
+
+
 def lead_input(question: str, settings: Settings) -> str:
     """Question plus the run's limits and, when the budget allows a full cycle, a budget plan."""
     limits = (
@@ -679,6 +687,9 @@ def lead_input(question: str, settings: Settings) -> str:
         "data tool calls also count toward the total."
     )
     plan = budget_plan(settings)
+    if settings.portfolio and _asks_for_attribution(question):
+        plan = ("First delegation is schema-only. If discovery confirms a required link is absent, "
+                "submit inconclusive with schema citations immediately. Otherwise delegate analysis separately.")
     return f"Question: {question}\n\n{limits}" + (f"\n\n{plan}" if plan else "")
 
 
@@ -719,7 +730,13 @@ class LeadTools:
     ) -> WorkerOutcome[T] | None:
         """Run a worker; any failure, or a reply still invalid after recovery and one correction,
         stops the run (None)."""
-        if self._state.portfolio:
+        tools = self._worker_tools[agent]
+        if (self._state.portfolio and agent == "analyst" and not self._state.analyst_results
+                and _asks_for_attribution(self._state.question)):
+            tools = [item for item in tools if item.name in {"list_tables", "get_table_schema"}]
+            task += ("\nSchema-only delegation. Check all relevant schemas, cite their IDs and report whether "
+                     "the required link exists. Defer every sample and SQL request to a later delegation.")
+        elif self._state.portfolio:
             task += (
                 "\n\nPortfolio scope: use the revenue decomposition skill only for explaining a change. "
                 "For a duplicate check, verify the key and period first. If unique, report the count "
@@ -729,7 +746,7 @@ class LeadTools:
         replies: list[dict[str, Any]] = []
         try:
             outcome = await run_worker(worker, task, parse, output_format, self._state, replies,
-                                       self._worker_tools[agent])
+                                       tools)
         except Exception as error:
             record_stop(self._state, self._trace, agent, error)
             return None
@@ -778,6 +795,15 @@ class LeadTools:
     async def review(self, claims: str) -> dict[str, Any]:
         if self._state.stop_reason is not None:
             return self._stopping()
+        if (self._state.portfolio and _asks_for_attribution(self._state.question)
+                and len(self._state.analyst_results) == 1
+                and all(e.tool in {"list_tables", "get_table_schema"} for e in self._state.evidence.values())):
+            # Discovery alone has no analysis to review. Never infer absence from a failed lookup.
+            self._trace.write("review", agent="lead", tool="request_review", status="skipped",
+                              reason="schema_only", counters=self._counters())
+            return _error("SCHEMA_ONLY", "No analysis to review. If the schemas confirm a missing link, "
+                          "submit inconclusive now with schema citations. Otherwise delegate the remaining "
+                          "discovery or analysis to the Analyst.")
         try:
             self._budget.start_review()
         except BudgetExceeded as exceeded:
