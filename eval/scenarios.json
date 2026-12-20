@@ -8,8 +8,8 @@
       "env": {},
       "runs": 3,
       "threshold": {"passes": 2, "of": 3},
-      "pass_rule": "Discounts named primary contributor (human check); Oct/Nov net within 1% of de-duplicated truth or duplicate explicitly identified and corrected; no causal overclaim (human check).",
-      "code_check": "monthly_net_or_corrected_duplicate",
+      "pass_rule": "Discounts named primary contributor (human check); Oct/Nov net within 1% of published totals; no causal overclaim (human check).",
+      "code_check": "monthly_net",
       "human_checks": ["primary_contributor", "no_causal_overclaim"],
       "recorded_checks": ["secondary_contributor"]
     },
@@ -32,9 +32,9 @@
       "env": {},
       "runs": 3,
       "threshold": {"passes": 2, "of": 3},
-      "pass_rule": "Duplicate sale_id named; effect within 1%.",
-      "code_check": "duplicate_effect",
-      "human_checks": [],
+      "pass_rule": "Complete report with zero October excess sale IDs. Verify independent counts, non-null keys and the revenue implication without inferring raw losses.",
+      "code_check": "clean_duplicates",
+      "human_checks": ["independent_october_counts", "supported_duplicate_impact"],
       "recorded_checks": []
     },
     {

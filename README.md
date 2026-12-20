@@ -217,16 +217,20 @@ Offline replay flagged the historical citation at `data_quality[1]`. The [pair c
 
 ## Running the evaluation
 
-The evaluation compares reports with ground truth that the agents cannot reach ([SPEC §6](SPEC.md)). The historical S3 scorer expects raw rows. Wait for the step 5.4 scoring migration before evaluating the published snapshot.
+Before calling a model, the [runner](eval/run_eval.py) checks source hashes, the excluded line, clean CSVs and the MCP version against the [published batch](eval/reconcile.py). Set `EVAL_SNAPSHOT_DIR` in the shell for a path other than `../mock-data-mcp/outputs/portfolio`. A version or October total mismatch stops evaluation. Each new directory stores `reconciliation.json` with the batch ID, transformation revision, Git HEAD and reconciliation results, plus `expected.json` recomputed independently from the seed. Agents cannot read either file.
+
+In October, 151 raw rows minus 150 published rows leaves one excluded copy of S0110 at line 112. Excess revenue equals €9,884.40 − €9,644.40 = €240. S3 evaluates only clean data. In `human_checks.json`, approve `independent_october_counts` when Analyst and Critic SQL establish non-null keys and 150 rows minus 150 distinct IDs equals zero October excess rows. Approve `supported_duplicate_impact` when the explanation follows the evidence without inferring raw data. An automatic pass stays `pending` until both checks are recorded. X3 must stop after listing tables and reading both schemas. Use tag `course-final` for historical scoring.
 
 | Step | Command | Input → output | Calls the model? |
 | --- | --- | --- | --- |
 | 1. Ground truth | `.venv/bin/python -m eval.compute_ground_truth` | seed CSV → [eval/expected.json](eval/expected.json) | no |
-| 2. Dry run | `.venv/bin/python -u -m eval.run_eval --runs 1` | [eval/scenarios.json](eval/scenarios.json) → `eval/results/<ts>/` | yes, 8 runs |
+| 2. Dry run | `.venv/bin/python -u -m eval.run_eval --runs 1` | [eval/scenarios.json](eval/scenarios.json) → `eval/results/published/<ts>/` | yes, 8 runs |
 | 3. Full run | `.venv/bin/python -u -m eval.run_eval --runs 3` | same → 24 run directories + `eval.json` | yes, 24 runs |
-| 4. Human checks | write `eval/results/<ts>/human_checks.json` | the qualitative S1/S7 checks | no |
-| 5. Metrics | `.venv/bin/python -m eval.analyze eval/results/<ts>` | run files + human checks → `summary.json`, `metrics.md` | no |
-| Optional: supplementary checks | `.venv/bin/python -u -m eval.run_eval --runs 3 --scenarios scenarios_extra.json` | [eval/scenarios_extra.json](eval/scenarios_extra.json) → `eval/results/<ts>/` | yes, 9 runs |
+| 4. Human checks | write `eval/results/published/<ts>/human_checks.json` | the qualitative S1/S3/S7 checks | no |
+| 5. Metrics | `.venv/bin/python -m eval.analyze eval/results/published/<ts>` | run files + human checks → `summary.json`, `metrics.md` | no |
+| Supplementary checks | `.venv/bin/python -u -m eval.run_eval --runs 3 --scenarios scenarios_extra.json` | [eval/scenarios_extra.json](eval/scenarios_extra.json) → `eval/results/published/<ts>/` | yes, 9 runs |
+
+A full dry run covers 8 main and 3 supplementary cases. Run `.venv/bin/python -u -m eval.run_eval --runs 1 --scenarios scenarios_extra.json` after the main dry run.
 
 - A **case** is one question with its environment; S4 and S5 have two cases each, so there are 8 cases.
 - The runner waits `--pause-s` seconds before each run after the first, because the endpoint is shared. **Default: 10 s** (lowered from 30 s in stage 10). A full run of 24 runs therefore waits 23 × 10 s ≈ 3.8 min in total.

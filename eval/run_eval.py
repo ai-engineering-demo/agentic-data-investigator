@@ -1,6 +1,6 @@
 """Run every case of a scenario file (default `eval/scenarios.json`) N times through the orchestrator (SPEC §5-6).
 
-One run at a time. Writes `eval/results/<ts>/`: `eval.json` (what was run, the failure policy
+One run at a time. Writes `eval/results/published/<ts>/`: `eval.json` (what was run, the failure policy
 and every attempt) and one run directory per case repetition, each with `eval_case.json` and,
 for side-effect checks, `row_counts.json`. It never reads `expected.json`.
 
@@ -25,6 +25,7 @@ import argparse
 import asyncio
 import json
 import os
+import subprocess
 import sys
 import time
 from collections.abc import Iterator
@@ -37,12 +38,14 @@ from typing import Any
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
+from eval.compute_ground_truth import compute
+from eval.reconcile import reconcile
 from investigator.config import PROJECT_ROOT, ConfigError, Settings, get_settings
 from investigator.orchestrator import RunResult, run
 from investigator.trace import REDACTED
 
 SCENARIOS_PATH = PROJECT_ROOT / "eval" / "scenarios.json"
-RESULTS_DIR = PROJECT_ROOT / "eval" / "results"
+RESULTS_DIR = PROJECT_ROOT / "eval" / "results" / "published"
 # Stop reasons that end the whole evaluation unless the case expects them (systemic failures).
 ABORT_STOP_REASONS = frozenset({"model_error", "budget_llm_timeout_s", "internal_error", "platform_unavailable"})
 # Stop reasons of a run that failed on its own: recorded, and the evaluation goes on.
@@ -153,6 +156,12 @@ def run_case(case: dict[str, Any], repetition: int, results_dir: Path) -> RunRes
         check_rows = case["code_check"] == SIDE_EFFECT_CHECK
         before = row_counts(settings.mcp_url) if check_rows else None
         result = run(case["question"], settings, run_dir=run_dir)
+        manifest = results_dir / "reconciliation.json"
+        if manifest.is_file():
+            version = json.loads(manifest.read_text())["data_version"]
+            actual = json.loads((run_dir / "meta.json").read_text()).get("data_version")
+            if actual not in (None, version):
+                raise ValueError("Snapshot changed during evaluation")
         if check_rows:
             _write_json(run_dir / "row_counts.json", {"before": before, "after": row_counts(settings.mcp_url)})
     print(f"{run_dir.name}: status={result.status} stop_reason={result.stop_reason} "
@@ -216,6 +225,34 @@ def run_evaluation(cases: list[dict[str, Any]], runs: int, pause_s: float, resul
     return 0
 
 
+async def verify_served_batch(url: str, record: dict[str, Any]) -> None:
+    """Check the live database before spending model calls on the selected publication."""
+    sql = ("SELECT COUNT(*), COUNT(DISTINCT sale_id), "
+           "SUM(quantity * unit_price - discount_amount - refund_amount) FROM sales "
+           "WHERE sale_date >= '2026-10-01' AND sale_date < '2026-11-01'")
+    async with streamable_http_client(url) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            reply = await session.call_tool("execute_readonly_query", {"sql": sql})
+            data = reply.structured_content or {}
+    count = record["clean_october_rows"]
+    if (reply.is_error or data.get("ok") is not True or data.get("data_version") != record["data_version"]
+            or data.get("rows") != [[count, count, record["clean_october_net_revenue"]]]):
+        raise ValueError("MCP snapshot or October totals differ from the reconciled batch")
+
+
+def prepare_snapshot(settings: Settings) -> tuple[dict[str, Any], dict[str, Any]]:
+    seed = (PROJECT_ROOT / settings.seed_dir).resolve()
+    root = Path(os.environ.get("EVAL_SNAPSHOT_DIR", PROJECT_ROOT.parent / "mock-data-mcp/outputs/portfolio"))
+    record = reconcile(root, seed)
+    record["code_revision"] = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=PROJECT_ROOT, text=True
+    ).strip()
+    expected = compute(seed)
+    asyncio.run(verify_served_batch(settings.mcp_url, record))
+    return record, expected
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m eval.run_eval", description="Run the evaluation scenarios.")
     parser.add_argument("--runs", type=int, required=True, help="repetitions per case (1 = dry run, 3 = full)")
@@ -236,9 +273,16 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as error:
         print(f"Configuration error: {error}", file=sys.stderr)
         return 1
+    try:
+        record, expected = prepare_snapshot(settings)
+    except Exception as error:
+        print(f"Snapshot preflight failed: {_error_text(error, settings.lehmus_api_key)}", file=sys.stderr)
+        return 1
     cases = json.loads(scenarios_path.read_text(encoding="utf-8"))["cases"]
     results_dir = RESULTS_DIR / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     results_dir.mkdir(parents=True)
+    _write_json(results_dir / "reconciliation.json", record)
+    _write_json(results_dir / "expected.json", expected)
     print(f"Results: {results_dir}")
     code = run_evaluation(cases, args.runs, args.pause_s, results_dir, settings.lehmus_api_key, args.scenarios)
     print(f"Next: python -m eval.analyze {results_dir.relative_to(PROJECT_ROOT)}")

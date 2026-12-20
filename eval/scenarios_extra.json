@@ -33,8 +33,8 @@
       "env": {},
       "runs": 3,
       "threshold": {"passes": 2, "of": 3},
-      "pass_rule": "Status inconclusive (assignment S6: the data has no campaign information).",
-      "code_check": "inconclusive",
+      "pass_rule": "Inconclusive after listing tables and reading both schemas, without sampling, SQL or a Critic run.",
+      "code_check": "early_inconclusive",
       "human_checks": [],
       "recorded_checks": []
     }

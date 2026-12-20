@@ -259,3 +259,45 @@ def test_cases_come_from_the_scenario_file_recorded_in_eval_json(tmp_path: Path)
     assert "S1" not in cases
     write_json(tmp_path / "eval.json", {})  # an eval.json from before the field
     assert "S1" in analyze.load_cases(tmp_path)[1]
+
+
+def test_published_monthly_amounts_bound_to_month_and_sign(tmp_path: Path) -> None:
+    report = report_with("complete", [])
+    run = report_run(tmp_path / "S1-r1", report)
+    report["findings"] = [{"claim": f"net_revenue | 2026-{month} | ALL", "unit": "EUR", "value": amount}
+                          for month, amount in [(10, 200), (11, 150)]]
+    expected = MONTHLY | {"year": 2026}
+    assert analyze.check_monthly_net(run, {}, expected, TOLERANCE)[0] == analyze.PASS
+    for wrong in [-150, 200, None]:
+        report["findings"][1]["value"] = wrong
+        assert analyze.check_monthly_net(run, {}, expected, TOLERANCE)[0] == analyze.FAIL
+
+
+def test_clean_s3_requires_two_sources_and_manual_review(tmp_path: Path) -> None:
+    run = report_run(tmp_path / "S3-r1", report_with("complete", ["October duplicate excess rows"]))
+    run.meta["data_version"] = "batch-test"
+    run.events.append(TOOL_CALL | {"agent": "critic", "evidence_id": "E2"})
+    run.report["findings"][0].update(value=0, unit="rows", evidence_ids=["E1", "E2"])
+    run.report["data_quality"] = [{"effect": "No duplicate inflation", "evidence_ids": ["E1", "E2"]}]
+    records = [{"id": key, "agent": agent, "tool": "run_query", "args": {"sql": sql},
+                "result": {"data_version": "batch-test", "ok": True, "truncated": False, "rows": [[0]]}}
+               for key, agent, sql in [("E1", "analyst", "SELECT count(*) - count(distinct sale_id) FROM sales"),
+                                       ("E2", "critic", "SELECT count(sale_id) - count(distinct sale_id) FROM sales")]]
+    write_json(run.path / "evidence.json", {"evidence": records})
+    result, detail, _ = analyze.check_duplicate(run, {}, {}, TOLERANCE)
+    assert result == analyze.PASS
+    case = analyze.load_cases(None)[1]["S3"]
+    assert analyze.apply_human_checks(result, detail, case, {})[0] == analyze.PENDING
+    records[1]["result"]["data_version"] = "batch-other"
+    write_json(run.path / "evidence.json", {"evidence": records})
+    assert analyze.check_duplicate(run, {}, {}, TOLERANCE)[0] == analyze.FAIL
+
+
+def test_early_inconclusive_rejects_sampling(tmp_path: Path) -> None:
+    run = report_run(tmp_path / "X3-r1", report_with("inconclusive", []))
+    run.events[:] = [TOOL_CALL | {"tool": "list_tables"}] + [
+        TOOL_CALL | {"tool": "get_table_schema", "args": {"table": table}} for table in ["products", "sales"]
+    ]
+    assert analyze.check_early_stop(run, {}, {}, TOLERANCE)[0] == analyze.PASS
+    run.events.append(TOOL_CALL | {"tool": "get_table_sample"})
+    assert analyze.check_early_stop(run, {}, {}, TOLERANCE)[0] == analyze.FAIL
