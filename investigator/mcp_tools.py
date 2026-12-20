@@ -36,6 +36,7 @@ from pydantic import Field
 
 from investigator.budget import Budget, BudgetExceeded
 from investigator.config import Settings
+from investigator.revenue import missing_monthly_columns
 from investigator.state import Evidence, InvestigationState
 from investigator.trace import Trace
 
@@ -274,6 +275,19 @@ class McpTools:
             self._state.data_version = content["data_version"]
             response.update(data_version=self._state.data_version)
             response = self._with_evidence_id(agent, tool_name, args, purpose, response)
+            traced = self._traced(agent, tool_name, logged_args, response, latency_ms)
+            if tool_name == "run_query":
+                missing = missing_monthly_columns(response["columns"])
+                if missing:
+                    return {
+                        **traced,
+                        "note": (
+                            "Monthly net revenue verification requires SQL columns "
+                            "sale_month, category, currency, net_revenue; "
+                            f"this query lacks {', '.join(missing)}."
+                        ),
+                    }
+            return traced
         return self._traced(agent, tool_name, logged_args, response, latency_ms)
 
     def _matches_snapshot(self, content: dict[str, Any]) -> bool:

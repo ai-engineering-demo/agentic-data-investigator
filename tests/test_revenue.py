@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from investigator.revenue import monthly_sources, revenue_errors
+from investigator.revenue import missing_monthly_columns, monthly_sources, revenue_errors
 from investigator.state import Evidence, InvestigationState, Verdict
 
 
@@ -107,6 +107,7 @@ def test_duplicate_count_is_not_an_amount(state: InvestigationState) -> None:
     "Volume effect on gross change",
     "Price and mix effect",
     "Top product contribution changed",
+    "Gross revenue declined by 500 EUR between periods",
 ])
 def test_non_revenue_decomposition_findings_in_eur_allowed(state: InvestigationState, claim: str) -> None:
     data = report(claim=claim, value=12.5, unit="EUR", evidence_ids=["E1"])
@@ -159,6 +160,8 @@ def test_repair_requires_reviewed_matching_pair_and_keeps_rejection(state: Inves
 
 def test_monthly_sources_show_missing_columns_without_claiming_verification(state: InvestigationState) -> None:
     state.evidence["E1"].result["columns"].remove("currency")
+    assert missing_monthly_columns(state.evidence["E1"].result["columns"]) == ["currency"]
+    assert missing_monthly_columns(["category", "rows"]) == []
     assert monthly_sources(state) == {"E1": "analyst missing currency", "E2": "critic monthly columns present"}
     state.evidence["E2"].result["truncated"] = True
     assert "E2" not in monthly_sources(state)

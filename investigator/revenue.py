@@ -10,6 +10,7 @@ from investigator.state import Evidence, InvestigationState
 _MONTH = re.compile(r"(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])")
 _MONEY = re.compile(r"\beuros?\b|\b(?:eur|usd|gbp)\b|[€$£]", re.IGNORECASE)
 _REVENUE = re.compile(r"revenue|turnover", re.IGNORECASE)
+_GROSS_REVENUE = re.compile(r"\bgross\s+revenue\b", re.IGNORECASE)
 _COUNT_UNITS = {"count", "rows", "records", "lines", "duplicates", "excess_rows"}
 _COLUMNS = {"sale_month", "category", "currency", "net_revenue"}
 
@@ -70,6 +71,13 @@ def _monthly_cents(evidence: Evidence, months: list[str], category: str) -> list
     return [amounts[month] for month in months]
 
 
+def missing_monthly_columns(columns: list[str]) -> list[str]:
+    """Return required monthly-revenue aliases absent from a query that selects net_revenue."""
+    if "net_revenue" not in columns:
+        return []
+    return sorted(_COLUMNS.difference(columns))
+
+
 def monthly_sources(state: InvestigationState) -> dict[str, str]:
     """Expose column readiness before submission, without sending SQL or row values."""
     sources = {}
@@ -78,7 +86,7 @@ def monthly_sources(state: InvestigationState) -> dict[str, str]:
         columns = result.get("columns", [])
         if evidence.tool != "run_query" or "net_revenue" not in columns:
             continue
-        missing = sorted(_COLUMNS.difference(columns))
+        missing = missing_monthly_columns(columns)
         if missing:
             sources[key] = f"{evidence.agent} missing {', '.join(missing)}"
         elif (result.get("ok") and result.get("truncated") is False
@@ -146,8 +154,13 @@ def revenue_errors(report: Mapping[str, Any], state: InvestigationState) -> list
         # Describing unavailable data is not an amount. Keep malformed numeric claims fail-closed.
         qualitative = finding["value"] is None and not unit and not re.search(r"\d", claim)
         canonical = claim.startswith(("net_revenue |", "net_revenue_change |"))
+        gross_breakdown = (
+            bool(_GROSS_REVENUE.search(claim))
+            and " | " not in claim
+            and "net" not in claim.casefold()
+        )
         needs_check = canonical or duplicate_amount(finding) or (
-            bool(_REVENUE.search(claim)) and not count and not qualitative
+            bool(_REVENUE.search(claim)) and not count and not qualitative and not gross_breakdown
         )
         if not needs_check:
             continue
