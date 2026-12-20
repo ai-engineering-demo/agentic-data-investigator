@@ -70,6 +70,23 @@ def _monthly_cents(evidence: Evidence, months: list[str], category: str) -> list
     return [amounts[month] for month in months]
 
 
+def monthly_sources(state: InvestigationState) -> dict[str, str]:
+    """Expose column readiness before submission, without sending SQL or row values."""
+    sources = {}
+    for key, evidence in state.evidence.items():
+        result = evidence.result
+        columns = result.get("columns", [])
+        if evidence.tool != "run_query" or "net_revenue" not in columns:
+            continue
+        missing = sorted(_COLUMNS.difference(columns))
+        if missing:
+            sources[key] = f"{evidence.agent} missing {', '.join(missing)}"
+        elif (result.get("ok") and result.get("truncated") is False
+              and result.get("rows") and len(set(columns)) == len(columns)):
+            sources[key] = f"{evidence.agent} monthly columns present"
+    return sources
+
+
 def _verify(finding: Mapping[str, Any], state: InvestigationState) -> None:
     months, category = _scope(finding["claim"])
     if finding["unit"] != "EUR":

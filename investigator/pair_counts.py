@@ -14,9 +14,13 @@ PAIR_SQL = (
 _UNITS = {"repeated_pairs": "pairs", "pair_excess_rows": "rows"}
 
 
-def _mentions_pairs(text: str) -> bool:
+def mentions_pairs(text: str) -> bool:
     text = text.casefold()
-    return bool(re.search(r"\bpairs?\b", text) or ("order_id" in text and "product_id" in text))
+    return bool(
+        ("order_id" in text and "product_id" in text)
+        or re.search(r"\b(?:repeated|duplicate|distinct|unique|product|order|\d+)\s+pairs?\b", text)
+        or re.search(r"\bpairs?\s+(?:of|repeated|appear|occur|count)\b", text)
+    )
 
 
 def _verified(item: Mapping[str, Any], state: InvestigationState) -> bool:
@@ -42,7 +46,16 @@ def pair_errors(report: Mapping[str, Any], state: InvestigationState) -> list[st
     for section in ("findings", "data_quality"):
         for index, item in enumerate(report[section]):
             text = item["claim"] if section == "findings" else f'{item["issue"]} {item["effect"]}'
-            if text not in _UNITS and not (_mentions_pairs(text) and (
+            if (section == "findings" and "duplicat" in text.casefold()
+                    and item.get("unit") == "rows" and not mentions_pairs(text)):
+                queries = [state.evidence[k] for k in item["evidence_ids"] if k in state.evidence
+                           and state.evidence[k].tool == "run_query"]
+                if queries and all(re.search(r"\bpair_?excess|\brepeated_pairs", e.args.get("sql", ""), re.I)
+                                   and not re.search(r"\bsale_id\b", e.args.get("sql", ""), re.I)
+                                   for e in queries):
+                    errors.append(f"findings[{index}] unverified: pair counts cannot prove duplicate sale_id rows")
+                    continue
+            if text not in _UNITS and not (mentions_pairs(text) and (
                 re.search(r"\d", text) or item.get("value") is not None
             )):
                 continue

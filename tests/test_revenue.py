@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from investigator.revenue import revenue_errors
+from investigator.revenue import monthly_sources, revenue_errors
 from investigator.state import Evidence, InvestigationState, Verdict
 
 
@@ -143,3 +143,10 @@ def test_repair_requires_reviewed_matching_pair_and_keeps_rejection(state: Inves
     assert data["findings"][0]["evidence_ids"] == ["E1", "E3"]
     data["findings"][0]["value"] = 0.2
     assert "Recheck scope" not in revenue_errors(data, state)[0]
+
+
+def test_monthly_sources_show_missing_columns_without_claiming_verification(state: InvestigationState) -> None:
+    state.evidence["E1"].result["columns"].remove("currency")
+    assert monthly_sources(state) == {"E1": "analyst missing currency", "E2": "critic monthly columns present"}
+    state.evidence["E2"].result["truncated"] = True
+    assert "E2" not in monthly_sources(state)

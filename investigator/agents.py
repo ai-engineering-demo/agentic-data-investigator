@@ -31,8 +31,8 @@ from investigator.context_limits import check_context
 from investigator.llm import error_fields, is_transient, probe
 from investigator.mcp_tools import PlatformUnavailable
 from investigator.report import OBJECT_LISTS, TEXT, TEXT_LIST, _field_errors, _one_of, gate_errors, parse_report
-from investigator.pair_counts import PAIR_SQL, pair_errors
-from investigator.revenue import duplicate_amount, revenue_errors
+from investigator.pair_counts import PAIR_SQL, mentions_pairs, pair_errors
+from investigator.revenue import duplicate_amount, monthly_sources, revenue_errors
 from investigator.skills import load_skills
 from investigator.state import AnalystResult, Finding, InvestigationState, Issue, Verdict
 from investigator.trace import Trace
@@ -222,9 +222,14 @@ def build_agent(
     instructions = _instructions(agent, trace)
     extra = (PROMPTS_DIR / "portfolio" / f"{agent}.txt").read_text(encoding="utf-8")
     instructions += "\n\n# Snapshot rules (take precedence over general guidance)\n" + extra
-    instructions += (f"\nOmit incidental order/product pair counts. If requested across all sales, use exactly: {PAIR_SQL}. "
-                     "Report repeated_pairs (unit pairs) or pair_excess_rows (unit rows) as the exact claim "
-                     "in findings with one SQL ID. Keep counts out of data_quality.")
+    if mentions_pairs(state.question):
+        instructions += (f"\nFor explicitly requested whole-snapshot pair counts use: {PAIR_SQL}. "
+                         "Report repeated_pairs (pairs) or pair_excess_rows (rows) with one SQL ID.")
+    instructions += ("\nSales lines are keyed by sale_id alone. Repeated order/product combinations "
+                     "do not establish duplicate sales. Verify null keys and count excess sale IDs "
+                     "for the requested period independently.")
+    if not re.search(r"\b(?:19|20)\d{2}\b", state.question):
+        instructions += "\nNo year specified. Discover available years before choosing dates. Never guess a year."
     return Agent(
         client,
         instructions,
@@ -787,6 +792,10 @@ class LeadTools:
                 "Explain the effect in data_quality. Do not substitute monthly totals. "
                 "If an exact impact amount is required, submit partial unless verified."
             )]
+        details["delegations_remaining"] = self._settings.max_rounds - self._state.counters.rounds
+        sources = monthly_sources(self._state)
+        if sources:
+            details["monthly_sql"] = sources
         return {"ok": True, **details}  # recovery markers stay in the trace
 
     async def review(self, claims: str) -> dict[str, Any]:
@@ -819,6 +828,9 @@ class LeadTools:
         details = asdict(verdict)  # verdict, issues, checked_evidence_ids (SPEC §4.3)
         self._trace.write("review", agent="lead", tool="request_review", status="ok", **details,
                           **outcome.trace_fields(), counters=self._counters())
+        sources = monthly_sources(self._state)
+        if sources:
+            details["monthly_sql"] = sources
         return {"ok": True, **details}  # recovery markers stay in the trace
 
     async def submit(self, report_json: str) -> str:
