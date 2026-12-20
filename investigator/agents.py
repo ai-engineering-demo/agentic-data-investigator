@@ -27,9 +27,12 @@ from pydantic import Field
 
 from investigator.budget import Budget, BudgetExceeded
 from investigator.config import PROJECT_ROOT, Settings
+from investigator.context_limits import check_context
 from investigator.llm import error_fields, is_transient, probe
 from investigator.mcp_tools import PlatformUnavailable
 from investigator.report import OBJECT_LISTS, TEXT, TEXT_LIST, _field_errors, _one_of, gate_errors, parse_report
+from investigator.pair_counts import PAIR_SQL, pair_errors
+from investigator.revenue import duplicate_amount, revenue_errors
 from investigator.skills import load_skills
 from investigator.state import AnalystResult, Finding, InvestigationState, Issue, Verdict
 from investigator.trace import Trace
@@ -118,12 +121,17 @@ class CountLlmCalls(ChatMiddleware):
     async def process(self, context: ChatContext, call_next: Callable[[], Awaitable[None]]) -> None:
         if self._state.stop_reason is not None:
             raise RunStopped(self._state.stop_reason)
+        if self._state.portfolio:
+            check_context(context)
         self._budget.check_llm_call()
         resends = 0
         while True:
             start = perf_counter()
             try:
                 await call_next()
+                if (self._state.portfolio and isinstance(context.result, ChatResponse)
+                        and context.result.finish_reason == "length"):
+                    raise BudgetExceeded("reply_tokens")
             except ChatClientException as error:
                 failed_s = perf_counter() - start
                 if not (is_transient(error) and self._budget.can_resend(resends)):
@@ -212,9 +220,16 @@ def build_agent(
     trace: Trace,
 ) -> Agent:
     """One agent: its prompt + skills as instructions, its tools, and the call-counting middleware."""
+    instructions = _instructions(agent, trace)
+    if state.portfolio:
+        extra = (PROMPTS_DIR / "portfolio" / f"{agent}.txt").read_text(encoding="utf-8")
+        instructions += "\n\n# Portfolio rules (take precedence over general guidance)\n" + extra
+        instructions += (f"\nOmit incidental order/product pair counts. If requested across all sales, use exactly: {PAIR_SQL}. "
+                         "Report repeated_pairs (unit pairs) or pair_excess_rows (unit rows) as the exact claim "
+                         "in findings with one SQL ID. Keep counts out of data_quality.")
     return Agent(
         client,
-        _instructions(agent, trace),
+        instructions,
         name=agent,
         tools=tools,
         default_options={"store": False},  # Lehmus rejects previous_response_id (B2, B3)
@@ -704,6 +719,13 @@ class LeadTools:
     ) -> WorkerOutcome[T] | None:
         """Run a worker; any failure, or a reply still invalid after recovery and one correction,
         stops the run (None)."""
+        if self._state.portfolio:
+            task += (
+                "\n\nPortfolio scope: use the revenue decomposition skill only for explaining a change. "
+                "For a duplicate check, verify the key and period first. If unique, report the count "
+                "and implication without unrelated totals. For requested monthly amounts use SQL aliases "
+                "sale_month (YYYY-MM), category (ALL for total), currency (EUR), net_revenue."
+            )
         replies: list[dict[str, Any]] = []
         try:
             outcome = await run_worker(worker, task, parse, output_format, self._state, replies,
@@ -735,10 +757,22 @@ class LeadTools:
             return self._stopping()
         result = outcome.result
         self._state.analyst_results.append(result)
-        details = {"findings": [asdict(f) for f in result.findings], "limitations": result.limitations}  # SPEC §4.2
+        details: dict[str, Any] = {"findings": [asdict(f) for f in result.findings], "limitations": result.limitations}  # SPEC §4.2
         defaulted = {"defaulted_fields": result.defaulted_fields} if result.defaulted_fields else {}
         self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="ok", **details, **defaulted,
                           **outcome.trace_fields(), counters=self._counters())
+        if self._state.portfolio:
+            # Keep raw Analyst findings in state and trace, outside the Lead's usable claims.
+            usable = [item for item in details["findings"] if not duplicate_amount(item)]
+            withheld = len(details["findings"]) - len(usable)
+            if withheld:
+                details["findings"] = usable
+                details["withheld_duplicate_amounts"] = withheld
+                details["limitations"] = [*result.limitations, (
+                    "Duplicate amounts withheld. Review excess rows and coverage independently. "
+                    "Explain the effect in data_quality. Do not substitute monthly totals. "
+                    "If an exact impact amount is required, submit partial unless verified."
+                )]
         return {"ok": True, **details}  # recovery markers stay in the trace
 
     async def review(self, claims: str) -> dict[str, Any]:
@@ -771,6 +805,15 @@ class LeadTools:
         report, errors = parse_report(report_json, defaulted_fields=defaulted)
         if report is not None:
             errors = gate_errors(report, self._state)
+            if self._state.portfolio:
+                unverified = revenue_errors(report, self._state)
+                unverified.extend(pair_errors(report, self._state))
+                if report["status"] == "complete":
+                    errors.extend(unverified)
+                    if not self._state.data_version or not report["findings"]:
+                        errors.append("Complete portfolio reports require versioned data and findings.")
+                else:
+                    report["limitations"].extend(unverified)
         if not errors:
             self.report = report
             self._state.stop_reason = REFUSED if report["status"] == "refused" else SUBMITTED

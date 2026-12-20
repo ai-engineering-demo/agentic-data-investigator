@@ -233,6 +233,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--pause-s must be 0 or more")
     try:
         settings = get_settings()
+        if settings.portfolio:
+            raise ConfigError("Course scoring requires INVESTIGATOR_DATA_MODE=course.")
     except ConfigError as error:
         print(f"Configuration error: {error}", file=sys.stderr)
         return 1

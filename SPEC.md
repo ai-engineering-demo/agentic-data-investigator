@@ -2,6 +2,7 @@
 
 > Audience: AI coding agent in VS Code. Read this whole file before writing code.
 > Goal: a Python CLI where three LLM agents (Lead Investigator, Data Analyst, Evidence Critic) investigate a business question over the Mock Data Platform through MCP and produce a report whose every number cites a real tool result. If requirements conflict, stop and ask the author.
+> Sections 0–9 describe the course baseline. Section 10 defines the opt-in portfolio changes, including offline replay as the only UI exception to §§1 and 9.
 > Keep the code simple. Do not add features, options, abstractions or dependencies that this SPEC does not ask for.
 
 ## 0. Rules
@@ -495,3 +496,24 @@ README.md lists the results of the required stage 10 checks (2026-12-16/17) unde
 ## 9. Out of scope (future work)
 
 Input guardrail with `gpt-oss-safeguard-20b`; interactive clarification; long-term memory; RAG over documentation; web UI; real S3/Delta data; parallel worker execution; cloud deployment.
+
+## 10. Portfolio workflow (approved design, pending implementation)
+
+### 10.1 Data boundary
+
+Keep the course CLI, inputs, prompts, budgets and scoring unchanged by default. In portfolio mode use the same [MCP tools](investigator/mcp_tools.py) with the [platform contract](../mock-data-mcp/SPEC.md) §10. Capture `data_mode=portfolio` and the opaque `data_version` from the first successful data response before projecting its fields. Require the same pair on every subsequent success. Reject missing or inconsistent metadata before caching or citing rows. End the investigation with an explicit reason and no complete report. Record the version in run metadata, leaving it unknown if no data arrived. Keep evidence and cache local to that run. Never infer the version from user text.
+
+### 10.2 Three roles and code checks
+
+- **Lead** scopes the question. When schema discovery confirms that a required dimension is unavailable, submit `inconclusive` with the missing information. A failed lookup alone does not establish absence. For example, stop a campaign attribution request when no campaign data exists.
+- **Analyst** inspects schema, line uniqueness and product references before aggregating. Distinguish original and cleaned data using trusted context. Report unexpected duplicates in clean data. Never repair records or assume another deduction is needed.
+- **Critic** independently recomputes the decisive monthly amount or change through read-only SQL within the existing review budget. Verify period, category, units and direction. An identical cached result is not an independent recomputation. Request revision if evidence is missing or contradictory.
+- **Harness** (code enforcing the rules) keeps role permissions, existing gates and time limits. Set input and per-call token limits from measured model capacity before evaluation. Include instructions, skills, history, tools and reserved reply space. Stop explicitly on overflow. Treat questions, worker text and rows as untrusted. Keep secrets out of traces and reports.
+
+Cleaning belongs to deterministic platform code. No fourth agent is needed.
+
+### 10.3 Acceptance and replay
+
+1. For a monthly revenue finding, bind the metric, month, category or explicit total, currency and signed amount to the cited SQL row. For a change use later minus earlier, in decimal cents. Reject a mismatch even when the evidence ID exists. Mark ambiguous or insufficient evidence unverified and block `complete` for affected findings. Keep expected answers in evaluation only.
+2. Evaluate the clean duplicate question separately from original S3. Require no duplicate in clean sales and preserve the original scenario. On isolated synthetic data, check refusal of writes and external access, instructions hidden in questions and rows, and early `inconclusive` for missing campaign data. Report safety separately from completion. Distinguish scripted checks from real model observations.
+3. A local Streamlit replay reads sanitized `trace.jsonl`, `evidence.json` and `report.json` in event order. Show Lead, Analyst and Critic in linked columns. Selecting an ID opens SQL and returned rows. Label historical runs and unknown versions explicitly. Demonstrate the correction in [S7-r1](eval/results/20261216T203412Z/S7-r1/) without credentials, network calls or SQL execution. Live chat and shared hosting remain out of scope.
