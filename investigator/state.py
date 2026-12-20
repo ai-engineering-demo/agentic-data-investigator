@@ -65,9 +65,11 @@ class InvestigationState:
     rounds_at_last_verdict: int = 0
     stop_reason: str | None = None
     data_version: str | None = None
+    verified_draft: dict[str, Finding] = field(default_factory=dict)
 
     def add_verdict(self, verdict: Verdict) -> None:
         """Record a verdict and how many delegations had happened when it was given."""
+        self.verified_draft.clear()
         self.verdicts.append(verdict)
         self.rounds_at_last_verdict = self.counters.rounds
 

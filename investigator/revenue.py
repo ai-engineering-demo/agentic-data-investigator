@@ -1,12 +1,14 @@
 """Portfolio checks for monthly net revenue findings backed by two SQL results."""
 
 import re
+from collections import defaultdict
 from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
-from investigator.state import Evidence, InvestigationState
+from investigator.state import Evidence, Finding, InvestigationState
 
+MAX_MONTHLY_SUGGESTIONS = 10  # Bound the extra review context.
 _MONTH = re.compile(r"(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])")
 _MONEY = re.compile(r"\beuros?\b|\b(?:eur|usd|gbp)\b|[€$£]", re.IGNORECASE)
 _REVENUE = re.compile(r"revenue|turnover", re.IGNORECASE)
@@ -67,7 +69,11 @@ def _monthly_cents(evidence: Evidence, months: list[str], category: str) -> list
             raise ValueError("expected one EUR row per month and category")
         amounts[month] = _cents(row["net_revenue"])
     if len(amounts) != len(months):
-        raise ValueError("missing monthly revenue row for the specified category")
+        raise ValueError(
+            "missing monthly revenue row for the specified category. For a comparison, use the "
+            "same category and SQL pair as the two verified monthly totals. If the change is "
+            "optional, keep both totals and explain the main contributor in hypotheses instead."
+        )
     return [amounts[month] for month in months]
 
 
@@ -112,6 +118,98 @@ def _verify(finding: Mapping[str, Any], state: InvestigationState) -> None:
     expected = first[0] if len(months) == 1 else first[1] - first[0]
     if _cents(finding["value"]) != expected:
         raise ValueError("signed amount does not match the cited SQL results")
+
+
+def _summarized(source: Evidence, row: dict[str, Any], state: InvestigationState) -> bool:
+    """Restrict suggestions to numbers and labels already visible to the Lead."""
+    category = row["category"]
+    return any(
+        source.id in finding.evidence_ids and finding.unit == "EUR"
+        and finding.value == row["net_revenue"] and not duplicate_amount(vars(finding))
+        and (category == "ALL" or category in finding.claim)
+        for result in state.analyst_results for finding in result.findings
+    )
+
+
+def _monthly_rows(source: Evidence) -> list[dict[str, Any]]:
+    columns = source.result.get("columns", [])
+    if not _COLUMNS.issubset(columns) or len(set(columns)) != len(columns):
+        return []
+    return [dict(zip(columns, row)) for row in source.result.get("rows", []) if len(row) == len(columns)]
+
+
+def monthly_suggestions(state: InvestigationState, requested: set[str]) -> list[Finding]:
+    """Build optional report items from reviewed SQL, without handing raw rows to the Lead."""
+    if not state.data_version or not state.verdicts or state.verdicts[-1].verdict != "accept":
+        return []
+    checked = set(state.verdicts[-1].checked_evidence_ids)
+    sources = [e for e in state.evidence.values() if e.tool == "run_query"
+               and e.result.get("data_version") == state.data_version]
+    critics = [e for e in sources if e.agent == "critic" and e.id in checked]
+    suggestions: dict[str, Finding] = {}
+    conflicts: set[str] = set()
+    for source in sources:
+        if source.agent != "analyst" or source.id not in requested:
+            continue
+        for row in _monthly_rows(source):
+            category, month = row["category"], row["sale_month"]
+            if not isinstance(category, str) or not isinstance(month, str) or not _MONTH.fullmatch(month):
+                continue
+            if not _summarized(source, row, state):
+                continue
+            amount = row["net_revenue"]
+            claim = f"net_revenue | {month} | {category}"
+            for critic in critics:
+                ids = [source.id, critic.id]
+                try:
+                    _verify({"claim": claim, "value": amount, "unit": "EUR", "evidence_ids": ids}, state)
+                except ValueError:
+                    continue
+                if claim in suggestions and suggestions[claim].value != amount:
+                    conflicts.add(claim)
+                suggestions.setdefault(claim, Finding(claim, amount, "EUR", ids))
+                break
+    totals = [item for key, item in suggestions.items() if key not in conflicts]
+    return (totals + _changes(totals))[:MAX_MONTHLY_SUGGESTIONS]
+
+
+def _changes(totals: list[Finding]) -> list[Finding]:
+    """Two verified months with the same scope and SQL pair support one signed change."""
+    groups: dict[tuple[str, str, str], dict[str, int]] = defaultdict(dict)
+    for item in totals:
+        (month,), category = _scope(item.claim)
+        analyst, critic = item.evidence_ids
+        groups[category, analyst, critic][month] = _cents(item.value)
+    changes = []
+    for (category, analyst, critic), amounts in groups.items():
+        if len(amounts) == 2:
+            earlier, later = sorted(amounts)
+            delta = (amounts[later] - amounts[earlier]) / 100
+            claim = f"net_revenue_change | {earlier} | {later} | {category}"
+            changes.append(Finding(claim, delta, "EUR", [analyst, critic]))
+    return changes
+
+
+def verified_monthly_findings(report: Mapping[str, Any], state: InvestigationState) -> list[Finding]:
+    """Keep only independently verified Lead items from an otherwise rejected draft."""
+    if not state.data_version or not state.verdicts or state.verdicts[-1].verdict != "accept":
+        return []
+    if state.delegated_since_last_verdict():
+        return []
+    checked = set(state.verdicts[-1].checked_evidence_ids)
+    verified = []
+    for finding in report["findings"]:
+        if not finding["claim"].startswith(("net_revenue |", "net_revenue_change |")):
+            continue
+        try:
+            _verify(finding, state)
+        except ValueError:
+            continue
+        sources = [state.evidence[key] for key in finding["evidence_ids"]]
+        if (all(source.result.get("data_version") == state.data_version for source in sources)
+                and any(source.agent == "critic" and source.id in checked for source in sources)):
+            verified.append(Finding(**finding))
+    return verified
 
 
 def duplicate_amount(finding: Mapping[str, Any]) -> bool:

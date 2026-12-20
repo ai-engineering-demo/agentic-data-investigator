@@ -247,6 +247,18 @@ On 20 December 2026, revision `80269ee` ran once per case on `batch-_arur0l_`. L
 
 Offline review of the saved runs found an assumed year and exhausted delegations in S1, incomplete SQL columns in S2, the wrong key in S3 and misquoted evidence in S7. The Lead now receives remaining delegations and monthly column checks before submission. Column readiness alone cannot verify an amount. The pair check flagged both incorrect S3 counts and stopped flagging product names in S1 and S7. The original scores remain unchanged.
 
+### Monthly findings after review
+
+Two full evaluations on `batch-_arur0l_` exposed a reporting problem. In the later main run (`20261220T122540Z`), all three S2 fallback reports named Home & Kitchen and €2,555.50. None supplied the structured finding required by the scorer. A rejected submission previously discarded the Lead’s entire draft.
+
+After an accepted review, [monthly_suggestions](investigator/revenue.py) offers the Lead up to ten findings assembled from independent SQL results for the same published version. The Lead chooses which ones answer the question. For example, offline replay of S2-r2 paired Analyst E8 with Critic E9 to produce `net_revenue | 2026-11 | Home & Kitchen`, value `2555.5`, unit `EUR`. This checks the amount. Establishing first place still requires comparing categories.
+
+If a separate finding blocks completion, [the fallback report](investigator/orchestrator.py) can retain verified monthly findings from a rejected draft before the Analyst notes. Its status stays `partial`. The original scores and evidence remain unchanged. Live reliability after this change is unknown.
+
+Targeted run `20261220T143819Z` used automatic tool selection. S2 passed with Home & Kitchen at €2,555.50 in E9 and E11. S1 remained partial because Analyst E9 omitted category. The SQL tool now shows how to select 'ALL' AS category for totals. This last change awaits live verification.
+
+Targeted live checks on 20 December 2026 used separate prompt revisions. S2 completed and passed in `20261220T151843Z`. Analyst E7 and Critic E11 placed Home & Kitchen first at €2,555.50. After separating the monthly findings from the explanation in hypotheses, S1 completed in `20261220T152645Z`. E7 and E11 confirm €8,065.35 − €9,644.40 = −€1,579.05. Higher discounts account for €1,051.55 of the decline. The last observed sale on November 29 alone cannot establish missing data. The author scored primary contributor and causal wording as PASS. These single runs do not establish repeatability.
+
 ## Results of the submitted evaluation
 
 **Submitted: `20261216T203412Z`**, commit `9ed67bd`, mock-data-mcp `61c2513`, model `Qwen3.8-27B` for all three agents. Files: [eval/results/20261216T203412Z/](eval/results/20261216T203412Z/metrics.md).

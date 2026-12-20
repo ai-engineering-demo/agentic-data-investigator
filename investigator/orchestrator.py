@@ -229,12 +229,21 @@ def harness_report(state: InvestigationState) -> dict[str, Any]:
         "they were not necessarily reviewed by the Critic."
     ]
     limitations += [text for result in state.analyst_results for text in result.limitations]
+    findings = [asdict(finding) for result in state.analyst_results for finding in result.findings]
+    if status == "partial" and state.verified_draft:
+        verified = [asdict(item) for item in state.verified_draft.values()]
+        findings = verified + [item for item in findings if item not in verified]
+        limitations[0] = (
+            f"The run stopped before acceptance ({reason}). The first {len(verified)} monthly findings "
+            "from a rejected Lead draft matched independent Analyst and Critic SQL. Remaining findings "
+            "are Analyst notes and may be unreviewed. The report remains partial."
+        )
     return {
         "status": status,
         "question": state.question,
         "assumptions": [],
         "metric_definitions": [],
-        "findings": [asdict(finding) for result in state.analyst_results for finding in result.findings],
+        "findings": findings,
         "hypotheses": [],
         "data_quality": [],
         "limitations": limitations,

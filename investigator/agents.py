@@ -32,7 +32,9 @@ from investigator.llm import error_fields, is_transient, probe
 from investigator.mcp_tools import PlatformUnavailable
 from investigator.report import OBJECT_LISTS, TEXT, TEXT_LIST, _field_errors, _one_of, gate_errors, parse_report
 from investigator.pair_counts import PAIR_SQL, mentions_pairs, pair_errors
-from investigator.revenue import duplicate_amount, monthly_sources, revenue_errors
+from investigator.revenue import (
+    duplicate_amount, monthly_sources, monthly_suggestions, revenue_errors, verified_monthly_findings,
+)
 from investigator.skills import load_skills
 from investigator.state import AnalystResult, Finding, InvestigationState, Issue, Verdict
 from investigator.trace import Trace
@@ -461,8 +463,12 @@ def parse_verdict(text: str, state: InvestigationState, recovered: bool = False)
 
 
 def _correction(errors: list[str], output_format: str) -> str:
+    guidance = ""
+    if output_format == ANALYST_FORMAT:
+        guidance = ("Keep claims short. Cite evidence for each finding. Put unsupported points in limitations. "
+                    "Use double quotes at both ends of every JSON string, including the last limitation. ")
     return (
-        f"Your final message was not valid: {'; '.join(errors)}. "
+        f"Your final message was not valid: {'; '.join(errors)}. {guidance}"
         f"Do not call tools. Reply again with only this JSON object, every key included, no other text: {output_format}"
     )
 
@@ -539,8 +545,13 @@ async def run_worker[T](
     history = list(response.messages)
     while history and history[-1].role == "assistant":
         history.pop()
+    # The syntax error can hide a second issue exposed by the existing brace recovery.
+    recovery_errors = replies[-1].get("recovery", {}).get("errors", [])
+    feedback = errors.copy()
+    if recovery_errors:
+        feedback.append("After adding the missing closing brace: " + "; ".join(recovery_errors))
     retry = [Message("user", [task]), *history, Message("assistant", [first]),
-             Message("user", [_correction(errors, output_format)])]
+             Message("user", [_correction(feedback, output_format)])]
     response = await worker.run(retry)  # answer-only: no tools offered or executed
     second = final_text(response)
     replies.append(_reply_record(response, second))
@@ -608,7 +619,11 @@ def evidence_summary(evidence_id: str, state: InvestigationState) -> str:
 
 def analyst_input(task: str, state: InvestigationState) -> str:
     """Task from the Lead plus a compact index of existing evidence (SPEC §3.3)."""
-    index = "\n".join(f"- {evidence_summary(evidence_id, state)}" for evidence_id in state.evidence) or "none"
+    if not state.evidence:
+        return (f"Task from the Lead Investigator:\n{task}\n\n"
+                "No evidence has been collected. Call list_tables now, then read the relevant schemas. "
+                "Do not infer missing data from an empty evidence list.")
+    index = "\n".join(f"- {evidence_summary(evidence_id, state)}" for evidence_id in state.evidence)
     return (
         f"Task from the Lead Investigator:\n{task}\n\n"
         "Evidence collected earlier in this investigation (ID: tool: purpose or arguments). "
@@ -739,13 +754,6 @@ class LeadTools:
             tools = [item for item in tools if item.name in {"list_tables", "get_table_schema"}]
             task += ("\nSchema-only delegation. Check all relevant schemas, cite their IDs and report whether "
                      "the required link exists. Defer every sample and SQL request to a later delegation.")
-        else:
-            task += (
-                "\n\nSnapshot scope: use the revenue decomposition skill only for explaining a change. "
-                "For a duplicate check, verify the key and period first. If unique, report the count "
-                "and implication without unrelated totals. For requested monthly amounts use SQL aliases "
-                "sale_month (YYYY-MM), category (ALL for total), currency (EUR), net_revenue."
-            )
         replies: list[dict[str, Any]] = []
         try:
             outcome = await run_worker(worker, task, parse, output_format, self._state, replies,
@@ -767,6 +775,7 @@ class LeadTools:
         except BudgetExceeded as exceeded:
             record_stop(self._state, self._trace, "lead", exceeded)
             return self._stopping()
+        self._state.verified_draft.clear()
         self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="started",
                           args={"task": task}, counters=self._counters())
         outcome = await self._run_worker("analyst", self._analyst, analyst_input(task, self._state),
@@ -815,6 +824,7 @@ class LeadTools:
         except BudgetExceeded as exceeded:
             record_stop(self._state, self._trace, "lead", exceeded)
             return self._stopping()
+        self._state.verified_draft.clear()
         self._trace.write("review", agent="lead", tool="request_review", status="started",
                           args={"claims": claims}, counters=self._counters())
         task = critic_input(claims, self._state, self._settings.critic_max_queries)
@@ -825,9 +835,12 @@ class LeadTools:
             return self._stopping()
         verdict = outcome.result
         self._state.add_verdict(verdict)
+        suggestions = monthly_suggestions(self._state, set(EVIDENCE_ID.findall(claims)))
         details = asdict(verdict)  # verdict, issues, checked_evidence_ids (SPEC §4.3)
         self._trace.write("review", agent="lead", tool="request_review", status="ok", **details,
                           **outcome.trace_fields(), counters=self._counters())
+        if suggestions:
+            details["monthly_findings"] = [asdict(item) for item in suggestions]
         sources = monthly_sources(self._state)
         if sources:
             details["monthly_sql"] = sources
@@ -843,6 +856,10 @@ class LeadTools:
             unverified = revenue_errors(report, self._state)
             unverified.extend(pair_errors(report, self._state))
             if report["status"] == "complete":
+                if errors or unverified:
+                    # Each saved finding must independently pass even when another citation fails.
+                    for item in verified_monthly_findings(report, self._state):
+                        self._state.verified_draft[item.claim] = item
                 errors.extend(unverified)
                 if not self._state.data_version or not report["findings"]:
                     errors.append("Complete reports require versioned data and findings.")
@@ -864,7 +881,13 @@ class LeadTools:
                           counters=self._counters())
         if last:
             return f"rejected: {'; '.join(errors)}. Second rejected report: the run stops with a partial report."
-        return f"rejected: {'; '.join(errors)}. Fix the report and call submit_report again."
+        guidance = ""
+        if self._state.verified_draft:
+            guidance = "Keep the verified monthly items unchanged. "
+        if any("INVALID_CLAIM_FORMAT" in error for error in errors):
+            guidance += ("Use one monthly_findings item per required total when available. "
+                        "Remove redundant summaries. If a required result is unverified, submit partial. ")
+        return f"rejected: {'; '.join(errors)}. {guidance}Fix the report and call submit_report again."
 
     def tools(self) -> list[FunctionTool]:
         @tool

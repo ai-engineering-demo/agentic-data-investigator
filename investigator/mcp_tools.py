@@ -394,7 +394,10 @@ class McpTools:
             ctx: FunctionInvocationContext,
         ) -> str:
             """Run one read-only SQL query. Rows shown to you are capped; row_count is the full count
-            returned and truncated=true means rows were cut, so aggregate in SQL."""
+            returned and truncated=true means rows were cut, so aggregate in SQL.
+            For monthly net revenue include sale_month, category, currency and net_revenue.
+            Select 'EUR' AS currency and, only for totals across all categories, 'ALL' AS category.
+            For category breakdowns select the actual category."""
             return json.dumps(await self.call(agent, "run_query", {"sql": sql}, purpose=purpose,
                                               live_tools=ctx.tools))
 
