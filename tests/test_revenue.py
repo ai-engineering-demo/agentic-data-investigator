@@ -101,6 +101,18 @@ def test_duplicate_count_is_not_an_amount(state: InvestigationState) -> None:
     assert not revenue_errors(data, state)
 
 
+@pytest.mark.parametrize("claim", [
+    "Discounts increased between periods",
+    "Refunds increased between periods",
+    "Volume effect on gross change",
+    "Price and mix effect",
+    "Top product contribution changed",
+])
+def test_non_revenue_decomposition_findings_in_eur_allowed(state: InvestigationState, claim: str) -> None:
+    data = report(claim=claim, value=12.5, unit="EUR", evidence_ids=["E1"])
+    assert revenue_errors(data, state) == []
+
+
 def test_qualitative_revenue_statement_and_excess_rows(state: InvestigationState) -> None:
     unavailable = report(claim="No campaign field to attribute revenue.", value=None, unit="")
     assert revenue_errors(unavailable, state) == []

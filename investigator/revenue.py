@@ -138,16 +138,18 @@ def _reviewed_pair(finding: Mapping[str, Any], state: InvestigationState) -> lis
 
 
 def revenue_errors(report: Mapping[str, Any], state: InvestigationState) -> list[str]:
-    """Return explicit reasons for unverified monetary findings in a schema-valid report."""
+    """Return explicit reasons for unverified monthly revenue findings in a schema-valid report."""
     errors = []
     for index, finding in enumerate(report["findings"]):
         claim, unit = finding["claim"], finding["unit"]
-        monetary = _MONEY.search(claim) or _MONEY.search(unit)
         count = "duplicat" in claim.casefold() and unit.casefold() in _COUNT_UNITS
         # Describing unavailable data is not an amount. Keep malformed numeric claims fail-closed.
         qualitative = finding["value"] is None and not unit and not re.search(r"\d", claim)
         canonical = claim.startswith(("net_revenue |", "net_revenue_change |"))
-        if not monetary and not canonical and (not _REVENUE.search(claim) or count or qualitative):
+        needs_check = canonical or duplicate_amount(finding) or (
+            bool(_REVENUE.search(claim)) and not count and not qualitative
+        )
+        if not needs_check:
             continue
         try:
             _verify(finding, state)
