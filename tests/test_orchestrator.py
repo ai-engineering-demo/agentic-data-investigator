@@ -27,7 +27,7 @@ from tests.test_config import make_env
 
 QUESTION = "Why did the test metric change?"
 CLAIM = "The test metric is 1"
-QUERY_RESULT = {"ok": True, "columns": ["n"], "rows": [[1]], "row_count": 1, "truncated": False}
+QUERY_RESULT = {"data_version": "batch-example", "ok": True, "columns": ["n"], "rows": [[1]], "row_count": 1, "truncated": False}
 LEAD_TOOLS = ("delegate_to_analyst", "request_review", "submit_report")
 
 

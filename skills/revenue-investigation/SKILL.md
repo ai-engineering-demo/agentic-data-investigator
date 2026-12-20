@@ -13,7 +13,7 @@ Check whether discount and refund amounts are per unit or per line.
 
 **Compare equal periods.** Use explicit start (inclusive) and end (exclusive) dates. Check that both periods are fully covered by the data. If their lengths differ, say so and also give per-day values.
 
-**Avoid double counting.** Check repeated business keys before summing. When identical rows represent one record at the documented grain, keep exactly one copy for primary figures and derived comparisons. Verify that each group of n copies loses only n − 1 rows. Report how many rows you removed and the effect on totals. Investigate conflicting rows separately. Aggregate before joining when a join could multiply rows.
+**Avoid double counting.** Compare row counts with distinct business keys before summing. Flag duplicates and conflicting values on the published snapshot. Never remove lines again. Aggregate before joining when a join could multiply rows.
 
 **Decompose the change in net revenue (Δnet = later − earlier).**
 

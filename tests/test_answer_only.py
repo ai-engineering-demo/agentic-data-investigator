@@ -41,7 +41,7 @@ class Session(FakeSession):
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
         if name == "list_tables":
-            tables = {"ok": True, "tables": [{"name": "t", "description": "test table"}]}
+            tables = {"data_version": "batch-example", "ok": True, "tables": [{"name": "t", "description": "test table"}]}
             return CallToolResult(content=[], structured_content=tables, is_error=False)
         return await super().call_tool(name, arguments)
 

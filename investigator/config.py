@@ -42,7 +42,6 @@ class Settings:
     seed_dir: str
     llm_retries: int = 1  # resends of one model request after a transient error: one retry (SPEC §3.6, R-13)
     llm_recovery_max_s: float = 300.0  # most time per run lost to failed model requests and recovery
-    portfolio: bool = False
 
     def __repr__(self) -> str:
         fields = {name: getattr(self, name) for name in self.__dataclass_fields__}
@@ -119,11 +118,7 @@ def _url(env: Mapping[str, str | None], name: str, schemes: tuple[str, ...]) -> 
 def load_settings(env: Mapping[str, str | None]) -> Settings:
     """Validate a mapping of environment variables into Settings."""
     model = _require(env, "LEHMUS_MODEL")
-    mode = env.get("INVESTIGATOR_DATA_MODE", "course")
-    if mode not in ("course", "portfolio"):
-        raise ConfigError("INVESTIGATOR_DATA_MODE must be course or portfolio")
     return Settings(
-        portfolio=mode == "portfolio",
         lehmus_api_key=_require(env, "LEHMUS_API_KEY"),
         lehmus_base_url=_url(env, "LEHMUS_BASE_URL", ("https",)),
         lehmus_model=model,

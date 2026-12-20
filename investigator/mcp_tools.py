@@ -264,26 +264,22 @@ class McpTools:
         if not result.is_error and isinstance(content, dict) and content.get("ok") is True:
             if not self._matches_snapshot(content):
                 self._stop("data_version_mismatch")
-                response = _error("DATA_VERSION_MISMATCH", "Unexpected data mode or snapshot. Stopping.")
+                response = _error("DATA_VERSION_MISMATCH", "Missing or inconsistent snapshot version. Stopping.")
                 self._trace.write("error", agent=agent, tool=tool_name, stop_reason=self._state.stop_reason,
                                   message=response["error"]["message"])
                 return self._traced(agent, tool_name, logged_args, response, latency_ms)
 
         response = worker_view(tool_name, result, self._settings.max_rows_to_model)
         if response["ok"]:
-            if self._settings.portfolio:
-                self._state.data_version = content["data_version"]
-                response.update(data_mode="portfolio", data_version=self._state.data_version)
+            self._state.data_version = content["data_version"]
+            response.update(data_version=self._state.data_version)
             response = self._with_evidence_id(agent, tool_name, args, purpose, response)
         return self._traced(agent, tool_name, logged_args, response, latency_ms)
 
     def _matches_snapshot(self, content: dict[str, Any]) -> bool:
-        if not self._settings.portfolio:
-            return "data_mode" not in content and "data_version" not in content
         version = content.get("data_version")
         return (
-            content.get("data_mode") == "portfolio"
-            and isinstance(version, str)
+            isinstance(version, str)
             and re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", version) is not None
             and self._state.data_version in (None, version)
         )

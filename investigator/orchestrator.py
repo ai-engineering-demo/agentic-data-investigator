@@ -103,13 +103,12 @@ async def investigate(
     run_dir.mkdir(parents=True, exist_ok=True)
     trace = Trace(run_dir / "trace.jsonl", run_dir.name, settings.lehmus_api_key)
     input_error = None
-    if settings.portfolio:
-        try:
-            check_question(question)
-        except BudgetExceeded as exc:
-            input_error = exc
-            question = "[Question omitted: input limit exceeded]"
-    state = InvestigationState(question=question, portfolio=settings.portfolio)
+    try:
+        check_question(question)
+    except BudgetExceeded as exc:
+        input_error = exc
+        question = "[Question omitted: input limit exceeded]"
+    state = InvestigationState(question=question)
     budget = Budget(settings, state.counters)
     make_client = make_client or _lehmus_clients(settings)
     trace.write("run_start", agent="lead", args={"question": question},
@@ -123,7 +122,7 @@ async def investigate(
     if state.stop_reason is None:  # defensive: every path above sets a stop reason, so this is a harness fault
         stop_run(state, trace, "lead", INTERNAL_ERROR, "error", "The run ended without a stop reason")
     report = accepted if accepted is not None else harness_report(state)
-    if settings.portfolio and accepted is None:
+    if accepted is None:
         report["limitations"].extend(revenue_errors(report, state))
         report["limitations"].extend(pair_errors(report, state))
 
@@ -136,8 +135,7 @@ async def investigate(
     report_path.write_text(trace.redact(render_markdown(report, state)), encoding="utf-8")
     ended = datetime.now(UTC)
     meta = _meta(settings, state, report["status"], started, ended, budget.lost_s())
-    if settings.portfolio:
-        meta.update(data_mode="portfolio", data_version=state.data_version)
+    meta.update(data_version=state.data_version)
     (run_dir / "meta.json").write_text(json.dumps(trace.redact(meta), indent=2) + "\n", encoding="utf-8")
     trace.write("run_end", agent="lead", status=report["status"], stop_reason=state.stop_reason,
                 elapsed_s=meta["elapsed_s"], llm_recovery_s=meta["llm_recovery_s"], counters=asdict(state.counters))

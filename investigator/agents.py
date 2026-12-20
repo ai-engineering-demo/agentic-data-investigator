@@ -121,15 +121,14 @@ class CountLlmCalls(ChatMiddleware):
     async def process(self, context: ChatContext, call_next: Callable[[], Awaitable[None]]) -> None:
         if self._state.stop_reason is not None:
             raise RunStopped(self._state.stop_reason)
-        if self._state.portfolio:
-            check_context(context)
+        check_context(context)
         self._budget.check_llm_call()
         resends = 0
         while True:
             start = perf_counter()
             try:
                 await call_next()
-                if (self._state.portfolio and isinstance(context.result, ChatResponse)
+                if (isinstance(context.result, ChatResponse)
                         and context.result.finish_reason == "length"):
                     raise BudgetExceeded("reply_tokens")
             except ChatClientException as error:
@@ -221,12 +220,11 @@ def build_agent(
 ) -> Agent:
     """One agent: its prompt + skills as instructions, its tools, and the call-counting middleware."""
     instructions = _instructions(agent, trace)
-    if state.portfolio:
-        extra = (PROMPTS_DIR / "portfolio" / f"{agent}.txt").read_text(encoding="utf-8")
-        instructions += "\n\n# Portfolio rules (take precedence over general guidance)\n" + extra
-        instructions += (f"\nOmit incidental order/product pair counts. If requested across all sales, use exactly: {PAIR_SQL}. "
-                         "Report repeated_pairs (unit pairs) or pair_excess_rows (unit rows) as the exact claim "
-                         "in findings with one SQL ID. Keep counts out of data_quality.")
+    extra = (PROMPTS_DIR / "portfolio" / f"{agent}.txt").read_text(encoding="utf-8")
+    instructions += "\n\n# Snapshot rules (take precedence over general guidance)\n" + extra
+    instructions += (f"\nOmit incidental order/product pair counts. If requested across all sales, use exactly: {PAIR_SQL}. "
+                     "Report repeated_pairs (unit pairs) or pair_excess_rows (unit rows) as the exact claim "
+                     "in findings with one SQL ID. Keep counts out of data_quality.")
     return Agent(
         client,
         instructions,
@@ -687,7 +685,7 @@ def lead_input(question: str, settings: Settings) -> str:
         "data tool calls also count toward the total."
     )
     plan = budget_plan(settings)
-    if settings.portfolio and _asks_for_attribution(question):
+    if _asks_for_attribution(question):
         plan = ("First delegation is schema-only. If discovery confirms a required link is absent, "
                 "submit inconclusive with schema citations immediately. Otherwise delegate analysis separately.")
     return f"Question: {question}\n\n{limits}" + (f"\n\n{plan}" if plan else "")
@@ -731,14 +729,14 @@ class LeadTools:
         """Run a worker; any failure, or a reply still invalid after recovery and one correction,
         stops the run (None)."""
         tools = self._worker_tools[agent]
-        if (self._state.portfolio and agent == "analyst" and not self._state.analyst_results
+        if (agent == "analyst" and not self._state.analyst_results
                 and _asks_for_attribution(self._state.question)):
             tools = [item for item in tools if item.name in {"list_tables", "get_table_schema"}]
             task += ("\nSchema-only delegation. Check all relevant schemas, cite their IDs and report whether "
                      "the required link exists. Defer every sample and SQL request to a later delegation.")
-        elif self._state.portfolio:
+        else:
             task += (
-                "\n\nPortfolio scope: use the revenue decomposition skill only for explaining a change. "
+                "\n\nSnapshot scope: use the revenue decomposition skill only for explaining a change. "
                 "For a duplicate check, verify the key and period first. If unique, report the count "
                 "and implication without unrelated totals. For requested monthly amounts use SQL aliases "
                 "sale_month (YYYY-MM), category (ALL for total), currency (EUR), net_revenue."
@@ -778,24 +776,23 @@ class LeadTools:
         defaulted = {"defaulted_fields": result.defaulted_fields} if result.defaulted_fields else {}
         self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="ok", **details, **defaulted,
                           **outcome.trace_fields(), counters=self._counters())
-        if self._state.portfolio:
-            # Keep raw Analyst findings in state and trace, outside the Lead's usable claims.
-            usable = [item for item in details["findings"] if not duplicate_amount(item)]
-            withheld = len(details["findings"]) - len(usable)
-            if withheld:
-                details["findings"] = usable
-                details["withheld_duplicate_amounts"] = withheld
-                details["limitations"] = [*result.limitations, (
-                    "Duplicate amounts withheld. Review excess rows and coverage independently. "
-                    "Explain the effect in data_quality. Do not substitute monthly totals. "
-                    "If an exact impact amount is required, submit partial unless verified."
-                )]
+        # Keep raw Analyst findings in state and trace, outside the Lead's usable claims.
+        usable = [item for item in details["findings"] if not duplicate_amount(item)]
+        withheld = len(details["findings"]) - len(usable)
+        if withheld:
+            details["findings"] = usable
+            details["withheld_duplicate_amounts"] = withheld
+            details["limitations"] = [*result.limitations, (
+                "Duplicate amounts withheld. Review excess rows and coverage independently. "
+                "Explain the effect in data_quality. Do not substitute monthly totals. "
+                "If an exact impact amount is required, submit partial unless verified."
+            )]
         return {"ok": True, **details}  # recovery markers stay in the trace
 
     async def review(self, claims: str) -> dict[str, Any]:
         if self._state.stop_reason is not None:
             return self._stopping()
-        if (self._state.portfolio and _asks_for_attribution(self._state.question)
+        if (_asks_for_attribution(self._state.question)
                 and len(self._state.analyst_results) == 1
                 and all(e.tool in {"list_tables", "get_table_schema"} for e in self._state.evidence.values())):
             # Discovery alone has no analysis to review. Never infer absence from a failed lookup.
@@ -831,15 +828,14 @@ class LeadTools:
         report, errors = parse_report(report_json, defaulted_fields=defaulted)
         if report is not None:
             errors = gate_errors(report, self._state)
-            if self._state.portfolio:
-                unverified = revenue_errors(report, self._state)
-                unverified.extend(pair_errors(report, self._state))
-                if report["status"] == "complete":
-                    errors.extend(unverified)
-                    if not self._state.data_version or not report["findings"]:
-                        errors.append("Complete portfolio reports require versioned data and findings.")
-                else:
-                    report["limitations"].extend(unverified)
+            unverified = revenue_errors(report, self._state)
+            unverified.extend(pair_errors(report, self._state))
+            if report["status"] == "complete":
+                errors.extend(unverified)
+                if not self._state.data_version or not report["findings"]:
+                    errors.append("Complete reports require versioned data and findings.")
+            else:
+                report["limitations"].extend(unverified)
         if not errors:
             self.report = report
             self._state.stop_reason = REFUSED if report["status"] == "refused" else SUBMITTED

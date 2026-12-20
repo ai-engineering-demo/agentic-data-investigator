@@ -20,6 +20,7 @@ plan*.md
 plan*.sub.md
 docs/*.sub.md
 skills/**/*.sub.md
+prompts/*.sub.md
 # docs can include e.g., architecture.md, pipeline-reference.md
 
 CLAUDE.md

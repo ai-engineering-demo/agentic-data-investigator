@@ -60,7 +60,7 @@ class EchoSession:
             content = {"ok": True, "columns": ["n"], "rows": [[n] for n in range(MANY_ROWS)], "truncated": False}
         else:
             content = {"ok": True, "columns": ["sql"], "rows": [[sql]], "truncated": False}
-        return CallToolResult(content=[], structured_content=content, is_error=False)
+        return CallToolResult(content=[], structured_content=content | {"data_version": "batch-example"}, is_error=False)
 
 
 def echo_tools(session: EchoSession) -> orchestrator.ToolsOpener:
@@ -107,7 +107,7 @@ def test_evidence_file_holds_what_the_worker_received(tmp_path: Path) -> None:
     )
     # Exactly the result the Analyst's model received, with the row cap and its markers.
     assert tool_outputs(fake, "analyst") == [evidence["result"]]
-    assert evidence["result"] == {"ok": True, "evidence_id": "E1", "columns": ["n"], "rows": [[0], [1]],
+    assert evidence["result"] == {"data_version": "batch-example", "ok": True, "evidence_id": "E1", "columns": ["n"], "rows": [[0], [1]],
                                   "row_count": MANY_ROWS, "truncated": True}
     assert tool_outputs(fake, "critic") == [{**evidence["result"], "reused": True}]
 

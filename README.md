@@ -61,7 +61,7 @@ flowchart TD
 
 **What code decides, not the model** ([SPEC §3.2](SPEC.md)): call budgets and timeouts, evidence IDs, truncating rows to 50 before they reach a model, worker JSON validation, report gates, trace writing and the stop reason.
 
-**What the Analyst reads through MCP.** Each row in `sales` records the quantity of one product in an order. The Analyst uses `product_id` to look up its name and category in `products`. Summing the net revenue of each line in a month after removing exact duplicates gives the monthly total.
+**What the Analyst reads through MCP.** Each row in `sales` records the quantity of one product in an order. The Analyst uses `product_id` to look up its name and category in `products`. Summing the net revenue of each line in a month in the published snapshot gives the monthly total.
 
 ![Order line S0001 links to Coffee Maker through P05. Three units at EUR 80 each, less one EUR 12 discount, yield EUR 228 in net revenue.](docs/images/01-order-line.svg)
 
@@ -134,7 +134,11 @@ git clone git@github.com:usb8-ai-engineer/final.git agentic-data-investigator
 
 # 2. Start the data platform (build + run one container on 127.0.0.1:8000)
 cd mock-data-mcp
-docker compose up -d --build
+python3.14 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m scripts.publish_batch
+PORTFOLIO_VERSION=$(.venv/bin/python -c 'import json, re; v=json.load(open("outputs/portfolio/current.json"))["data_version"]; print(re.fullmatch(r"batch-[a-zA-Z0-9_-]+", v).group())') &&
+export PORTFOLIO_VERSION && docker compose up -d --build --force-recreate
 curl -s http://127.0.0.1:8000/health        # → {"status":"ok"}
 cd ../agentic-data-investigator
 
@@ -143,13 +147,13 @@ python3.14 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 
 # 4. Offline tests: no key, no VPN, no container needed (fake LLM)
-.venv/bin/python -m pytest -q -m "not integration"   # → 168 passed, 11 deselected
+.venv/bin/python -m pytest -q -m "not integration"   # → 217 passed, 11 deselected
 
 # 5. Configure: copy the template and put your key in LEHMUS_API_KEY
 cp .env.example .env
 
 # 6. All tests, including the MCP integration tests against mock-data-mcp
-.venv/bin/python -m pytest -q                          # → 179 passed
+.venv/bin/python -m pytest -q                          # → 228 passed
 
 # 7. One real investigation (VPN on)
 .venv/bin/python -m investigator "Which product category had the highest net revenue in November, and how much?"
@@ -190,13 +194,13 @@ If port 8000 is taken, start mock-data-mcp with `MOCK_PORT=8001 docker compose u
 
 ### Portfolio step 5 · Verify a clean snapshot
 
-Start the [portfolio service](../mock-data-mcp/README.md#portfolio-step-5--serve-one-read-only-version) after publishing a batch. Keep the existing VPN, model and MCP configuration. The following example calls the model. The default `course` mode still expects the original data.
+Start the [data service](../mock-data-mcp/README.md) after publishing a batch. This command calls the live model.
 
 ```bash
-INVESTIGATOR_DATA_MODE=portfolio .venv/bin/python -m investigator "Are there duplicated sales records, and how do they affect October revenue?"
+.venv/bin/python -m investigator "Are there duplicated sales records, and how do they affect October revenue?"
 ```
 
-1. The [MCP client](investigator/mcp_tools.py) checks every successful response before saving evidence. In `meta.json`, `data_mode` identifies the requested mode and `data_version` copies the first accepted snapshot ID, such as `batch-_arur0l_`. It stays null until data arrives. Missing or conflicting labels stop the run with `data_version_mismatch`. The client cannot detect a server that incorrectly reuses a version ID.
+1. The [MCP client](investigator/mcp_tools.py) checks every successful response before saving evidence. In `meta.json`, `data_version` copies the first accepted snapshot ID, such as `batch-_arur0l_`. It stays null until data arrives. Missing or conflicting labels stop the run with `data_version_mismatch`. The client cannot detect a server that incorrectly reuses a version ID.
 2. The [portfolio instructions](prompts/portfolio/) ask the Analyst to check keys and references, the Critic to recalculate amounts and the Lead to return `inconclusive` early if the schema lacks a required dimension. A failed query alone cannot establish that data is missing.
 3. The [revenue check](investigator/revenue.py) requires two distinct SQL results for a monthly EUR finding, one per worker. Each must return an unambiguous row for each requested month and category. For example, `net_revenue_change | 2026-10 | 2026-11 | ALL` means the later total minus the earlier one, €8,065.35 − €9,644.40 = **−€1,579.05**, with no denominator. A positive value fails even with valid IDs. Unverified amounts block `complete` and appear in limitations on incomplete reports. Different SQL text cannot prove logical independence. The check does not validate arbitrary prose.
 4. [Request limits](investigator/context_limits.py) allow 4,096 UTF-8 bytes per question. Each call budgets 65,536 tokens, half the smallest [measured context](docs/verified_facts.md), reserving 4,096 for output. Input is estimated at one token per serialized byte of instructions, messages and tool definitions. This can stop a run early. Inspect `stop_reason` for `budget_question_length`, `budget_context_tokens` or `budget_reply_tokens`.
@@ -213,7 +217,7 @@ Offline replay flagged the historical citation at `data_quality[1]`. The [pair c
 
 ## Running the evaluation
 
-The evaluation compares reports with ground truth that the agents cannot reach ([SPEC §6](SPEC.md)).
+The evaluation compares reports with ground truth that the agents cannot reach ([SPEC §6](SPEC.md)). The historical S3 scorer expects raw rows. Wait for the step 5.4 scoring migration before evaluating the published snapshot.
 
 | Step | Command | Input → output | Calls the model? |
 | --- | --- | --- | --- |
@@ -353,7 +357,7 @@ Each change was made between evaluations and recorded in the [development log](d
 - **Free-text numbers are checked by a heuristic.** Gates 2–4 check findings, hypotheses and data-quality items only. Numbers written in `assumptions`, `limitations` or `open_questions` carry no evidence ID; `analyze.py` lists them (`unbacked_free_text_numbers`) but does not score them, and it misreads text such as "(not 100%)".
 - **No authentication between the agents and the platform.** The MCP endpoint has no authentication or TLS; it is safe only because mock-data-mcp binds it to `127.0.0.1` and opens the data read-only.
 - **No handling of personal data.** The fixture has no personal data, so there is no PII detection or masking; rows returned by tools are stored in traces and `evidence.json` as they are (truncated to 50 rows).
-- **Scope.** One small fixed dataset (289 order lines, two months), a single-shot CLI and fixed budgets. Results do not show how the system behaves on other data.
+- **Scope.** One small fixed dataset (288 published order lines, two months), a single-shot CLI and fixed budgets. Results do not show how the system behaves on other data.
 
 ## Final checks (SPEC §8)
 

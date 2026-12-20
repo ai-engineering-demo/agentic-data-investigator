@@ -1,6 +1,5 @@
 """Portfolio context guards exercised through the real middleware and a scripted model."""
 
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -27,19 +26,18 @@ def test_question_overflow_prevents_calls(tmp_path: Path) -> None:
     with pytest.raises(BudgetExceeded, match="question_length"):
         check_question(question + "!")
     fake = FakeLlm({})
-    settings = replace(load_settings(make_env()), portfolio=True)
+    settings = load_settings(make_env())
     result = run(question + "!", settings, run_dir=tmp_path, make_client=fake.client, open_tools=fake_tools)
     assert (result.status, result.stop_reason) == ("partial", "budget_question_length")
     assert result.counters.llm_calls == 0 and not fake.requests
 
 
-@pytest.mark.parametrize("portfolio", [True, False])
-def test_reply_cap_sent_only_in_portfolio(tmp_path: Path, portfolio: bool) -> None:
+def test_reply_cap_sent(tmp_path: Path) -> None:
     fake = FakeLlm({"lead": [submit_refused()]})
-    settings = replace(load_settings(make_env()), portfolio=portfolio)
+    settings = load_settings(make_env())
     result = run(QUESTION, settings, run_dir=tmp_path, make_client=fake.client, open_tools=fake_tools)
     assert result.status == "refused"
-    assert fake.requests["lead"][0].get("max_output_tokens") == (MAX_REPLY_TOKENS if portfolio else None)
+    assert fake.requests["lead"][0].get("max_output_tokens") == MAX_REPLY_TOKENS
 
 
 def test_budget_includes_tools_instructions_history_and_reply() -> None:
