@@ -31,9 +31,7 @@ from investigator.context_limits import check_context
 from investigator.llm import error_fields, is_transient, probe
 from investigator.mcp_tools import PlatformUnavailable
 from investigator.report import OBJECT_LISTS, TEXT, TEXT_LIST, _field_errors, _one_of, gate_errors, parse_report
-from investigator.revenue import (
-    duplicate_amount, monthly_sources, monthly_suggestions, prose_amounts, revenue_errors, verified_monthly_findings,
-)
+from investigator.revenue import duplicate_amount
 from investigator.skills import load_skills
 from investigator.state import AnalystResult, Finding, InvestigationState, Issue, Verdict
 from investigator.trace import Trace
@@ -673,18 +671,6 @@ def budget_plan(settings: Settings) -> str:
     )
 
 
-def remove_prose_amounts(report: dict[str, Any]) -> list[str]:
-    """Drop prose amounts that supplement verified claims (fail closed without rejecting the report)."""
-    drop = set(prose_amounts(report))
-    if not drop:
-        return []
-    removed = [item["claim"] for index, item in enumerate(report["findings"]) if index in drop]
-    report["findings"] = [item for index, item in enumerate(report["findings"]) if index not in drop]
-    report["limitations"].append(f"The harness removed {len(removed)} finding(s) that stated amounts outside "
-                                 "the verified claim format; code cannot check them against SQL.")
-    return removed
-
-
 def _asks_for_attribution(question: str) -> bool:
     """Route English attribution requests to a metadata-only first delegation."""
     return bool(re.search(
@@ -787,7 +773,6 @@ class LeadTools:
         except BudgetExceeded as exceeded:
             record_stop(self._state, self._trace, "lead", exceeded)
             return self._stopping()
-        self._state.verified_draft.clear()
         self._trace.write("delegate", agent="lead", tool="delegate_to_analyst", status="started",
                           args={"task": task}, counters=self._counters())
         outcome = await self._run_worker("analyst", self._analyst, analyst_input(task, self._state),
@@ -814,9 +799,6 @@ class LeadTools:
                 "If an exact impact amount is required, submit partial unless verified."
             )]
         details["delegations_remaining"] = self._settings.max_rounds - self._state.counters.rounds
-        sources = monthly_sources(self._state)
-        if sources:
-            details["monthly_sql"] = sources
         return {"ok": True, **details}  # recovery markers stay in the trace
 
     async def review(self, claims: str) -> dict[str, Any]:
@@ -836,7 +818,6 @@ class LeadTools:
         except BudgetExceeded as exceeded:
             record_stop(self._state, self._trace, "lead", exceeded)
             return self._stopping()
-        self._state.verified_draft.clear()
         self._trace.write("review", agent="lead", tool="request_review", status="started",
                           args={"claims": claims}, counters=self._counters())
         task = critic_input(claims, self._state, self._settings.critic_max_queries)
@@ -847,46 +828,29 @@ class LeadTools:
             return self._stopping()
         verdict = outcome.result
         self._state.add_verdict(verdict)
-        suggestions = monthly_suggestions(self._state, set(EVIDENCE_ID.findall(claims)))
         details = asdict(verdict)  # verdict, issues, checked_evidence_ids (SPEC §4.3)
         self._trace.write("review", agent="lead", tool="request_review", status="ok", **details,
                           **outcome.trace_fields(), counters=self._counters())
-        if suggestions:
-            self._state.verified_draft.update((item.claim, item) for item in suggestions)
-            details["monthly_findings"] = [asdict(item) for item in suggestions]
-        sources = monthly_sources(self._state)
-        if sources:
-            details["monthly_sql"] = sources
         return {"ok": True, **details}  # recovery markers stay in the trace
 
     async def submit(self, report_json: str) -> str:
         if self._state.stop_reason is not None:
             return f"rejected: the run is stopping ({self._state.stop_reason})."
         defaulted: list[str] = []
-        removed: list[str] = []
-        report, errors = parse_report(report_json, defaulted_fields=defaulted, monthly=self._state.verified_draft)
+        report, errors = parse_report(report_json, defaulted_fields=defaulted)
         if report is not None:
-            removed = remove_prose_amounts(report)
             errors = gate_errors(report, self._state)
-            unverified = revenue_errors(report, self._state)
             if report["status"] == "complete":
-                if errors or unverified:
-                    # Each saved finding must independently pass even when another citation fails.
-                    for item in verified_monthly_findings(report, self._state):
-                        self._state.verified_draft.setdefault(item.claim, item)
-                errors.extend(unverified)
                 if not self._state.data_version:
                     errors.append("Complete reports require versioned data.")
                 if not report["findings"]:
                     errors.append("Complete reports require findings.")
-            else:
-                report["limitations"].extend(unverified)
         if not errors:
             self.report = report
             self._state.stop_reason = REFUSED if report["status"] == "refused" else SUBMITTED
             self._trace.write("submit", agent="lead", tool="submit_report", status="accepted",
                               report_status=report["status"], stop_reason=self._state.stop_reason,
-                              counters=self._counters(), defaulted_fields=defaulted, removed_findings=removed)
+                              counters=self._counters(), defaulted_fields=defaulted)
             return "accepted"
         self._state.gate_rejections.append("; ".join(errors))
         last = len(self._state.gate_rejections) >= MAX_GATE_FAILURES
@@ -894,18 +858,10 @@ class LeadTools:
             self._state.stop_reason = GATE_REJECTED
         self._trace.write("gate_rejected", agent="lead", tool="submit_report", status="rejected", errors=errors,
                           rejections=len(self._state.gate_rejections), stop_reason=self._state.stop_reason,
-                          counters=self._counters(), removed_findings=removed)
+                          counters=self._counters())
         if last:
             return f"rejected: {'; '.join(errors)}. Second rejected report: the run stops with a partial report."
-        guidance = ""
-        if self._state.verified_draft:
-            guidance = (f"Use exact claim strings in findings, selected from {list(self._state.verified_draft)}. "
-                        "If a required scope is missing, request another review for that scope or submit partial; "
-                        "do not substitute breakdown rows for missing totals. ")
-        elif any("INVALID_CLAIM_FORMAT" in error for error in errors):
-            guidance += ("Use one monthly_findings item per required total when available. "
-                        "Remove redundant summaries. If a required result is unverified, submit partial. ")
-        return f"rejected: {'; '.join(errors)}. {guidance}Fix the report and call submit_report again."
+        return f"rejected: {'; '.join(errors)}. Fix the report and call submit_report again."
 
     def tools(self) -> list[FunctionTool]:
         @tool

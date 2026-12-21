@@ -40,20 +40,26 @@ def responses(*metadata: dict[str, Any]) -> ToolsOpener:
 
 def amount(value: float) -> Step:
     report = json.loads(json.loads(submit()["arguments"])["report_json"])
-    report["findings"] = [{"claim": "net_revenue | 2024-01 | ALL", "unit": "EUR",
-                           "value": value, "evidence_ids": ["E1", "E2"]}]
+    report["findings"] = [{"claim": "Net revenue in 2024-01 across all categories", "unit": "EUR",
+                           "value": value, "evidence_ids": ["E1"]}]
     return call("submit_report", report_json=json.dumps(report))
 
 
-def test_wrong_amount_then_corrected(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("value", "label", "pair"), [
+    (12.34, "(verified: E1 + E2)", ["E1", "E2"]),
+    (-12.34, "(unverified: not reproduced by both Analyst and Critic SQL)", []),
+])
+def test_amounts_are_labeled_not_rejected(tmp_path: Path, value: float, label: str, pair: list[str]) -> None:
     scripts = {
-        "lead": [delegate(), review("E1"), amount(-12.34), amount(12.34)],
+        "lead": [delegate(), review("E1"), amount(value)],
         "analyst": [query("SELECT sum(amount) FROM sales"), analyst_answer("E1")],
         "critic": [query("SELECT sum(price) - sum(discount) FROM sales"), verdict("accept", "E2")],
     }
     result, fake, events, report = run_case(tmp_path, scripts, open_tools=responses(VERSION, VERSION))
-    assert result.status == "complete" and report["findings"][0]["value"] == 12.34
-    assert "signed amount" in of_type(events, "gate_rejected")[0]["errors"][0]
+    finding = report["findings"][0]
+    assert result.status == "complete" and not of_type(events, "gate_rejected")
+    assert finding["verified"] is bool(pair) and finding["verified_by"] == pair
+    assert label in (tmp_path / "report.md").read_text()
     assert json.loads((tmp_path / "meta.json").read_text())["data_version"] == "batch-example"
     assert all("Snapshot rules" in fake.requests[role][0]["instructions"] for role in scripts)
 

@@ -40,6 +40,6 @@ SELECT strftime(sale_date, '%Y-%m') AS sale_month, 'ALL' AS category, 'EUR' AS c
        SUM(quantity * unit_price) AS gross, SUM(discount_amount) AS discounts,
        SUM(refund_amount) AS refunds, SUM(quantity * unit_price - discount_amount - refund_amount) AS net_revenue
 FROM sales GROUP BY 1 ORDER BY 1
-For category results join products on product_id, replace 'ALL' with the actual category and group by month and category. Filter to the requested scope. Keep the four aliases sale_month, category, currency and net_revenue. Return one short finding per requested amount with month, category, numeric value, unit EUR and SQL ID. For a change, reconcile the monthly components first. Only split gross into volume, price and mix when needed. Check that the effects sum to the gross change before reporting them.
+For category results join products on product_id, replace 'ALL' with the actual category and group by month and category. Filter to the requested scope. Return one short finding per requested amount that names its month and scope, with the numeric value, unit EUR and SQL ID. For a change, reconcile the monthly components first. Only split gross into volume, price and mix when needed. Check that the effects sum to the gross change before reporting them.
 Sales lines are keyed by sale_id alone. Repeated order/product combinations do not establish duplicate sales. Verify null keys and count excess sale IDs for the requested period independently.
 If the question names no year, discover available years before choosing dates. Never guess a year.

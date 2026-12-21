@@ -5,11 +5,10 @@ The model writes JSON; only this module writes markdown.
 
 import json
 import math
-from dataclasses import asdict
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from investigator.state import Evidence, Finding, InvestigationState, Issue
+from investigator.state import Evidence, InvestigationState, Issue
 
 MODEL_STATUSES = ("complete", "partial", "inconclusive", "refused")  # "error" is harness-only
 HYPOTHESIS_RESULTS = ("supported", "rejected", "unresolved")
@@ -90,9 +89,8 @@ def validate_report(data: Any) -> list[str]:
 
 def parse_report(
     report_json: str, *, defaulted_fields: list[str] | None = None,
-    monthly: Mapping[str, Finding] | None = None,
 ) -> tuple[dict[str, Any] | None, list[str]]:
-    """Expand exact reviewed claims before normal report validation."""
+    """Parse and validate a report; default a missing `open_questions` to []."""
     try:
         data = json.loads(report_json)
     except json.JSONDecodeError as error:
@@ -101,21 +99,9 @@ def parse_report(
         data["open_questions"] = []
         if defaulted_fields is not None:
             defaulted_fields.append("open_questions")
-    if monthly and isinstance(data, dict) and isinstance(data.get("findings"), list):
-        data["findings"] = [asdict(monthly[item]) if isinstance(item, str) and item in monthly else item
-                            for item in data["findings"]]
     errors = validate_report(data)
     if errors:
         return None, errors
-    if monthly:
-        for index, item in enumerate(data["findings"]):
-            reviewed = monthly.get(item["claim"])
-            ids = item["evidence_ids"]
-            if (reviewed and len(ids) == 1 and ids[0] in reviewed.evidence_ids
-                    and item["value"] == reviewed.value and item["unit"] == reviewed.unit):
-                item["evidence_ids"] = reviewed.evidence_ids.copy()
-                if defaulted_fields is not None:
-                    defaulted_fields.append(f"findings[{index}].evidence_ids")
     return data, []
 
 
@@ -168,7 +154,12 @@ def _finding_line(finding: Mapping[str, Any]) -> str:
     value = ""
     if finding["value"] is not None:
         value = f": {finding['value']} {_inline(finding['unit'])}".rstrip()
-    return f"- {_inline(finding['claim'])}{value}{_cited(finding['evidence_ids'])}"
+    check = ""
+    if finding.get("verified") is True:
+        check = f" (verified: {' + '.join(finding['verified_by'])})"
+    elif finding.get("verified") is False:
+        check = " (unverified: not reproduced by both Analyst and Critic SQL)"
+    return f"- {_inline(finding['claim'])}{value}{_cited(finding['evidence_ids'])}{check}"
 
 
 def format_issue(issue: Issue) -> str:

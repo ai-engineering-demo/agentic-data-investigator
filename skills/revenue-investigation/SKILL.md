@@ -19,7 +19,7 @@ Use inclusive starts and exclusive ends. Compare period lengths and coverage. A 
 
 Δnet = Δgross − Δdiscount − Δrefund.
 
-**Monthly comparisons.** First obtain one row per month for the requested scope alone. Select sale_month (YYYY-MM), category (exact name even when filtered, literal 'ALL' for overall totals, never NULL), currency ('EUR'), net_revenue, gross, discounts, refunds and units. Cite this SQL for both months. Keep product and category breakdowns separate.
+**Monthly comparisons.** First obtain one row per month for the requested scope alone. Select the month (YYYY-MM), the category when the scope is one category, and net_revenue, gross, discounts, refunds and units. Cite this SQL for both months. Keep product and category breakdowns separate.
 
 Explain the largest signed contribution first. If gross is material, split Δgross into
 

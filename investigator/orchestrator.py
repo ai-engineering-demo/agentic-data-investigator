@@ -45,7 +45,7 @@ from investigator.context_limits import check_question
 from investigator.llm import agent_model, build_chat_client
 from investigator.mcp_tools import McpTools, PlatformUnavailable, open_mcp_tools
 from investigator.report import format_issue, render_markdown
-from investigator.revenue import revenue_errors
+from investigator.revenue import verify_amounts
 from investigator.state import Counters, InvestigationState
 from investigator.trace import Trace
 
@@ -121,8 +121,7 @@ async def investigate(
     if state.stop_reason is None:  # defensive: every path above sets a stop reason, so this is a harness fault
         stop_run(state, trace, "lead", INTERNAL_ERROR, "error", "The run ended without a stop reason")
     report = accepted if accepted is not None else harness_report(state)
-    if accepted is None:
-        report["limitations"].extend(revenue_errors(report, state))
+    verify_amounts(report, state)  # label each EUR amount against Analyst and Critic SQL (SPEC §10.3)
 
     # Every run file gets the trace's redaction: model text, SQL and data values can hold the key (SPEC §5).
     _write_evidence(run_dir, state, trace)
@@ -228,14 +227,6 @@ def harness_report(state: InvestigationState) -> dict[str, Any]:
     ]
     limitations += [text for result in state.analyst_results for text in result.limitations]
     findings = [asdict(finding) for result in state.analyst_results for finding in result.findings]
-    if status == "partial" and state.verified_draft:
-        verified = [asdict(item) for item in state.verified_draft.values()]
-        findings = verified + [item for item in findings if item not in verified]
-        limitations[0] = (
-            f"The run stopped before acceptance ({reason}). The first {len(verified)} monthly findings "
-            "matched independent Analyst and Critic SQL after review. Remaining findings "
-            "are Analyst notes and may be unreviewed. The report remains partial."
-        )
     return {
         "status": status,
         "question": state.question,

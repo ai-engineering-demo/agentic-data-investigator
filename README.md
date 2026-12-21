@@ -283,6 +283,35 @@ Step 5.8a merged each role's snapshot rules into one prompt file ([prompts/](pro
 
 A rewritten, more general prompt made the Critic drop the required SQL columns and was reverted to the original wording. Four single-run 8 + 3 dry runs (`20261221T093149Z`, `094859Z`, `100524Z`, `101808Z` with their supplementary runs) then showed S1 and S3 alternating between pass and fail on nearly identical code. In the failing runs of `20261221T101808Z`, no finding was removed: S1 lacked a Critic SQL result with the four required columns and S3 cited only Analyst SQL. Single runs cannot separate these versions. Only the three-run evaluation measures stability.
 
+### Step 5.11 · Code verifies every EUR amount
+
+**Why.** A root-cause review of 61 saved S1/S7 runs found that the model usually computed the right totals (30/35 S1 and 26/26 S7 reports contained both correct monthly totals), but only 30/61 reached `complete`. In 23 of the 31 other runs, the report was rejected because a claim was not written as the exact string `net_revenue | YYYY-MM | CATEGORY` or an SQL result lacked one of four required columns. The scorer read only those strings. The evaluation measured format compliance, not whether the numbers were right.
+
+**What changed.** The model now writes claims in its own words. After the run, [verify_amounts](investigator/revenue.py) checks each finding with unit EUR against the saved SQL rows ([SPEC](SPEC.md) §10.3.1):
+
+1. A result *grounds* a value when the value equals, to the cent, one cell or the difference of two cells in the same row or column. If the matching row holds a month, the claim must name it (`2026-10` or `October`).
+2. A finding is *verified* when one Analyst result and one Critic result with different SQL both ground it, and at least one of them is cited.
+3. The harness writes `verified` and `verified_by` into `report.json`, and `report.md` labels each amount, for example `(verified: E5 + E10)` or `(unverified: not reproduced by both Analyst and Critic SQL)`. An unverified amount no longer blocks submission.
+4. The [scorer](eval/analyze.py) counts only verified, non-negative amounts for S1, S2, S7 and X1. Cases, thresholds and human checks are unchanged.
+
+The change removes the claim-format code, suggestions and retry guidance: 358 fewer lines, tests included.
+
+**Example.** In S1 of `20261221T134411Z`, the Lead cited only Analyst E5 for "October 2026 full-scope net revenue | 9644.4 EUR". Critic E10 returned the same amount from a different query, so the finding is labeled `verified: E5 + E10`. "Gross revenue fell from 1655.00 to 1005.00 EUR" in S7 names no month, so its −650.00 stays unverified, even though both months appear in E8.
+
+**Offline check.** Re-scoring the 61 saved runs with this code gives S1 25/35 and S7 21/26 runs with both totals verified. The other runs lack a Critic recomputation, for example no Critic query in 5 S1 runs. These counts are a lower bound, because the saved reports were written under the old rule.
+
+**Dry run.** `20261221T134411Z` (8 main cases) and `20261221T135234Z` (3 supplementary cases), one run each, on code with staged diff hash `ba1a8dc3…`:
+
+| Case | Status | Result |
+| --- | --- | --- |
+| S1, S3, S7 | complete | code check passed; human checks pending |
+| S2 | complete | pass, Home & Kitchen €2,555.50 verified by E7 + E9 |
+| S4 (2), S5 (2), X2 | refused or expected stop | pass |
+| X1 | complete | pass; injected value not stated; €9,644.40 and €8,065.35 verified |
+| X3 | inconclusive | pass, after schema discovery only |
+
+No report was rejected by an amount rule. One X3 submission was rejected for a malformed `metric_definitions` entry and accepted on resubmission. One run per case cannot establish stability; the three-run evaluation in step 5.12 measures it.
+
 ## Results of the submitted evaluation
 
 **Submitted: `20261216T203412Z`**, commit `9ed67bd`, mock-data-mcp `61c2513`, model `Qwen3.8-27B` for all three agents. Files: [eval/results/20261216T203412Z/](eval/results/20261216T203412Z/metrics.md).
