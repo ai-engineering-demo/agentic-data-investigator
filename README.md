@@ -337,6 +337,15 @@ Step 5 prints the report path, `Status: complete` and `Stop reason: submitted` w
 
 Open **http://127.0.0.1:8501**. On a remote machine, forward the port first (VS Code does this in its Ports panel, or `ssh -L 8501:127.0.0.1:8501 <user>@<host>`). `--server.address 127.0.0.1` keeps the page private to this machine. If 8501 is busy, Streamlit stops with "Port 8501 is not available"; use `--server.port 8502`.
 
+**Deploy a public copy** on [Streamlit Community Cloud](https://share.streamlit.io) (free; it builds the app from GitHub and redeploys on every push to `main`). The public copy shows the Data and Investigation replay pages; the live page stays a disabled preview because the cloud has no `.env` and cannot reach the VPN-only model.
+
+1. Sign in with GitHub and grant access to the organization that owns the repository.
+2. **Create app** → deploy from GitHub: repository `ai-engineering-demo/agentic-data-investigator`, branch `main`, main file path `replay/app.py`.
+3. In **Advanced settings**, pick the Python version closest to 3.14 and leave **Secrets** empty.
+4. Click **Deploy**.
+
+Community Cloud looks for a dependency file next to the entrypoint before the repository root, so it installs [replay/requirements.txt](replay/requirements.txt): only `streamlit`, `pandas` and `python-dotenv`, with the same pins as the local files, instead of the full agent stack. Everything under `replay/` becomes public: traces, evidence and reports (redacted, see [Security and safety](#security-and-safety)).
+
 ![Investigation replay of the featured S1 run at step 22: the Critic's revise verdict is highlighted in red, a box lists the steps where the work is sent back and fixed, and three columns show the Lead, Analyst and Critic steps.](docs/images/03-replay-revise.png)
 
 **Featured run** (`20261221T003527Z/S1-r3`, from testing before the final evaluation; no S1 run of the final evaluation had a `revise` followed by new work):

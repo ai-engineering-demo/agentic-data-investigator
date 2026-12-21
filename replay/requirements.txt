@@ -1,0 +1,6 @@
+# Streamlit Community Cloud installs this file, found next to the entrypoint replay/app.py,
+# instead of the root requirements.txt. Only the replay import chain; keep pins equal to
+# requirements.txt and requirements-replay.txt.
+streamlit==1.68.0
+pandas==3.1.2
+python-dotenv==1.2.4
