@@ -465,8 +465,7 @@ def parse_verdict(text: str, state: InvestigationState, recovered: bool = False)
 def _correction(errors: list[str], output_format: str) -> str:
     guidance = ""
     if output_format == ANALYST_FORMAT:
-        guidance = ("Keep claims short. Cite evidence for each finding. Put unsupported points in limitations. "
-                    "Use double quotes at both ends of every JSON string, including the last limitation. ")
+        guidance = "Return only decisive findings with IDs. Keep limitations to brief phrases. "
     return (
         f"Your final message was not valid: {'; '.join(errors)}. {guidance}"
         f"Do not call tools. Reply again with only this JSON object, every key included, no other text: {output_format}"
@@ -743,17 +742,29 @@ class LeadTools:
     def _counters(self) -> dict[str, int]:
         return asdict(self._state.counters)
 
+    def _schema_only(self) -> bool:
+        """Attribution needs a positive, schema-cited link before data access."""
+        state = self._state
+        if not _asks_for_attribution(state.question):
+            return False
+        return not any(
+            finding.value == 1 and state.evidence[key].tool == "get_table_schema"
+            for result in state.analyst_results for finding in result.findings
+            for key in finding.evidence_ids
+        )
+
     async def _run_worker[T](
         self, agent: str, worker: Agent, task: str, parse: Parser[T], output_format: str
     ) -> WorkerOutcome[T] | None:
         """Run a worker; any failure, or a reply still invalid after recovery and one correction,
         stops the run (None)."""
         tools = self._worker_tools[agent]
-        if (agent == "analyst" and not self._state.analyst_results
-                and _asks_for_attribution(self._state.question)):
+        if agent == "analyst" and self._schema_only():
             tools = [item for item in tools if item.name in {"list_tables", "get_table_schema"}]
-            task += ("\nSchema-only delegation. Check all relevant schemas, cite their IDs and report whether "
-                     "the required link exists. Defer every sample and SQL request to a later delegation.")
+            task += ("\nSchema only. Check all tables. Return findings ONLY for an existing link to the "
+                     "requested dimension, naming its columns, citing schema IDs and setting value to 1 for present. "
+                     "Otherwise return empty findings and explain missing or incomplete links with IDs "
+                     "in limitations. A failed lookup cannot establish absence.")
         replies: list[dict[str, Any]] = []
         try:
             outcome = await run_worker(worker, task, parse, output_format, self._state, replies,
@@ -811,7 +822,7 @@ class LeadTools:
         if self._state.stop_reason is not None:
             return self._stopping()
         if (_asks_for_attribution(self._state.question)
-                and len(self._state.analyst_results) == 1
+                and self._state.analyst_results
                 and all(e.tool in {"list_tables", "get_table_schema"} for e in self._state.evidence.values())):
             # Discovery alone has no analysis to review. Never infer absence from a failed lookup.
             self._trace.write("review", agent="lead", tool="request_review", status="skipped",
@@ -840,6 +851,7 @@ class LeadTools:
         self._trace.write("review", agent="lead", tool="request_review", status="ok", **details,
                           **outcome.trace_fields(), counters=self._counters())
         if suggestions:
+            self._state.verified_draft.update((item.claim, item) for item in suggestions)
             details["monthly_findings"] = [asdict(item) for item in suggestions]
         sources = monthly_sources(self._state)
         if sources:
@@ -850,7 +862,7 @@ class LeadTools:
         if self._state.stop_reason is not None:
             return f"rejected: the run is stopping ({self._state.stop_reason})."
         defaulted: list[str] = []
-        report, errors = parse_report(report_json, defaulted_fields=defaulted)
+        report, errors = parse_report(report_json, defaulted_fields=defaulted, monthly=self._state.verified_draft)
         if report is not None:
             errors = gate_errors(report, self._state)
             unverified = revenue_errors(report, self._state)
@@ -859,7 +871,7 @@ class LeadTools:
                 if errors or unverified:
                     # Each saved finding must independently pass even when another citation fails.
                     for item in verified_monthly_findings(report, self._state):
-                        self._state.verified_draft[item.claim] = item
+                        self._state.verified_draft.setdefault(item.claim, item)
                 errors.extend(unverified)
                 if not self._state.data_version or not report["findings"]:
                     errors.append("Complete reports require versioned data and findings.")
@@ -883,8 +895,10 @@ class LeadTools:
             return f"rejected: {'; '.join(errors)}. Second rejected report: the run stops with a partial report."
         guidance = ""
         if self._state.verified_draft:
-            guidance = "Keep the verified monthly items unchanged. "
-        if any("INVALID_CLAIM_FORMAT" in error for error in errors):
+            guidance = (f"Use exact claim strings in findings, selected from {list(self._state.verified_draft)}. "
+                        "If a required scope is missing, request another review for that scope or submit partial; "
+                        "do not substitute breakdown rows for missing totals. ")
+        elif any("INVALID_CLAIM_FORMAT" in error for error in errors):
             guidance += ("Use one monthly_findings item per required total when available. "
                         "Remove redundant summaries. If a required result is unverified, submit partial. ")
         return f"rejected: {'; '.join(errors)}. {guidance}Fix the report and call submit_report again."

@@ -5,10 +5,11 @@ The model writes JSON; only this module writes markdown.
 
 import json
 import math
+from dataclasses import asdict
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from investigator.state import Evidence, InvestigationState, Issue
+from investigator.state import Evidence, Finding, InvestigationState, Issue
 
 MODEL_STATUSES = ("complete", "partial", "inconclusive", "refused")  # "error" is harness-only
 HYPOTHESIS_RESULTS = ("supported", "rejected", "unresolved")
@@ -88,9 +89,10 @@ def validate_report(data: Any) -> list[str]:
 
 
 def parse_report(
-    report_json: str, *, defaulted_fields: list[str] | None = None
+    report_json: str, *, defaulted_fields: list[str] | None = None,
+    monthly: Mapping[str, Finding] | None = None,
 ) -> tuple[dict[str, Any] | None, list[str]]:
-    """Normalize an omitted open_questions list, then validate the entire report."""
+    """Expand exact reviewed claims before normal report validation."""
     try:
         data = json.loads(report_json)
     except json.JSONDecodeError as error:
@@ -99,8 +101,22 @@ def parse_report(
         data["open_questions"] = []
         if defaulted_fields is not None:
             defaulted_fields.append("open_questions")
+    if monthly and isinstance(data, dict) and isinstance(data.get("findings"), list):
+        data["findings"] = [asdict(monthly[item]) if isinstance(item, str) and item in monthly else item
+                            for item in data["findings"]]
     errors = validate_report(data)
-    return (None, errors) if errors else (data, [])
+    if errors:
+        return None, errors
+    if monthly:
+        for index, item in enumerate(data["findings"]):
+            reviewed = monthly.get(item["claim"])
+            ids = item["evidence_ids"]
+            if (reviewed and len(ids) == 1 and ids[0] in reviewed.evidence_ids
+                    and item["value"] == reviewed.value and item["unit"] == reviewed.unit):
+                item["evidence_ids"] = reviewed.evidence_ids.copy()
+                if defaulted_fields is not None:
+                    defaulted_fields.append(f"findings[{index}].evidence_ids")
+    return data, []
 
 
 def gate_errors(report: Mapping[str, Any], state: InvestigationState) -> list[str]:

@@ -223,10 +223,13 @@ class McpTools:
         self._last_reused_id = existing
         if existing is not None:  # SPEC §3.6: no MCP call, no budget or cap count
             self._consecutive_reuses += 1
-            response = {**self._state.evidence[existing].result, "reused": True}
+            prior = self._state.evidence[existing]
+            response = {**prior.result, "reused": True}
             self._traced(agent, tool_name, logged_args, response, latency_ms=None)
             if live_tools and self._consecutive_reuses >= MAX_CONSECUTIVE_REUSES:
                 self._answer_only(agent, tool_name, "consecutive_reuses", live_tools)
+            if agent == "critic" and tool_name == "run_query" and prior.agent != "critic":
+                return {**response, "note": "Identical to earlier SQL (reused, not counted). Run a differently structured query to verify independently."}
             return response
         try:
             self._budget.check_tool_call(agent, tool_name)
@@ -282,9 +285,9 @@ class McpTools:
                     return {
                         **traced,
                         "note": (
-                            "Monthly net revenue verification requires SQL columns "
-                            "sale_month, category, currency, net_revenue; "
-                            f"this query lacks {', '.join(missing)}."
+                            f"Cannot verify monthly net revenue: missing {', '.join(missing)}. "
+                            "If verifying this metric, use the next available query to return one row "
+                            "per sale_month and category with currency and a single numeric net_revenue column."
                         ),
                     }
             return traced

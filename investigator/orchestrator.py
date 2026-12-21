@@ -235,7 +235,7 @@ def harness_report(state: InvestigationState) -> dict[str, Any]:
         findings = verified + [item for item in findings if item not in verified]
         limitations[0] = (
             f"The run stopped before acceptance ({reason}). The first {len(verified)} monthly findings "
-            "from a rejected Lead draft matched independent Analyst and Critic SQL. Remaining findings "
+            "matched independent Analyst and Critic SQL after review. Remaining findings "
             "are Analyst notes and may be unreviewed. The report remains partial."
         )
     return {

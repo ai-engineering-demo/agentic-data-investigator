@@ -78,10 +78,11 @@ def _monthly_cents(evidence: Evidence, months: list[str], category: str) -> list
 
 
 def missing_monthly_columns(columns: list[str]) -> list[str]:
-    """Return required monthly-revenue aliases absent from a query that selects net_revenue."""
-    if "net_revenue" not in columns:
+    """Recognize the metric or its complete monthly scope, even when the amount is missing."""
+    missing = _COLUMNS.difference(columns)
+    if "net_revenue" in missing and len(missing) > 1:
         return []
-    return sorted(_COLUMNS.difference(columns))
+    return sorted(missing)
 
 
 def monthly_sources(state: InvestigationState) -> dict[str, str]:
@@ -115,17 +116,29 @@ def _verify(finding: Mapping[str, Any], state: InvestigationState) -> None:
     first, second = (_monthly_cents(source, months, category) for source in sources)
     if first != second:
         raise ValueError("the two queries disagree on monthly amounts")
+    if state.verdicts and state.verdicts[-1].verdict == "accept":
+        for key in set(state.verdicts[-1].checked_evidence_ids).difference(ids):
+            other = state.evidence.get(key)
+            if other is None or other.tool != "run_query":
+                continue
+            for month, cents in zip(months, first, strict=True):
+                try:
+                    amount, = _monthly_cents(other, [month], category)
+                except ValueError:
+                    continue
+                if amount != cents:
+                    raise ValueError(f"reviewed SQL {key} disagrees for {month} and {category}")
     expected = first[0] if len(months) == 1 else first[1] - first[0]
     if _cents(finding["value"]) != expected:
         raise ValueError("signed amount does not match the cited SQL results")
 
 
 def _summarized(source: Evidence, row: dict[str, Any], state: InvestigationState) -> bool:
-    """Restrict suggestions to numbers and labels already visible to the Lead."""
+    """Use only cited sources and category labels already visible to the Lead."""
     category = row["category"]
     return any(
         source.id in finding.evidence_ids and finding.unit == "EUR"
-        and finding.value == row["net_revenue"] and not duplicate_amount(vars(finding))
+        and not duplicate_amount(vars(finding))
         and (category == "ALL" or category in finding.claim)
         for result in state.analyst_results for finding in result.findings
     )
@@ -170,7 +183,9 @@ def monthly_suggestions(state: InvestigationState, requested: set[str]) -> list[
                 suggestions.setdefault(claim, Finding(claim, amount, "EUR", ids))
                 break
     totals = [item for key, item in suggestions.items() if key not in conflicts]
-    return (totals + _changes(totals))[:MAX_MONTHLY_SUGGESTIONS]
+    items = totals + _changes(totals)
+    items.sort(key=lambda item: not item.claim.endswith(" | ALL"))
+    return items[:MAX_MONTHLY_SUGGESTIONS]
 
 
 def _changes(totals: list[Finding]) -> list[Finding]:
