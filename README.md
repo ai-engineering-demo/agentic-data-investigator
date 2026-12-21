@@ -11,6 +11,8 @@ This is a portfolio project covering **data engineering** (validate, de-duplicat
 - **Data platform:** [mock-data-mcp](https://github.com/ai-engineering-demo/mock-data-mcp/blob/main/README.md), a Docker container that publishes DuckDB batches and serves them over MCP.
 - **Specification:** [SPEC.md](SPEC.md) holds the requirements, acceptance criteria and design rules.
 
+**Live demo:** **https://agentic-data-investigator.streamlit.app/**: the replay hosted on Streamlit Community Cloud (it may take a few seconds to wake up after a quiet period).
+
 **Try it without a key, VPN or container.** The saved replay shows the published data and all 33 runs of the final evaluation, step by step:
 
 ```bash
