@@ -1,0 +1,128 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue for the Sports category decrease in November compared with October?",
+  "assumptions": [
+    "The months in scope are 2026-10 and 2026-11, the only October/November covered by the data (sale_date observed 2026-10-01 to 2026-11-29); the year 2026 was taken from the data, not assumed.",
+    "Month boundaries use inclusive start / exclusive end (sale_date >= first-of-month AND < first-of-next-month).",
+    "Sports category scope only; net revenue = gross (quantity x unit_price) - discounts - refunds, with discounts/refunds applied per line."
+  ],
+  "metric_definitions": [
+    {
+      "name": "gross_revenue",
+      "definition": "sum of quantity x unit_price per sales line, before deductions"
+    },
+    {
+      "name": "net_revenue",
+      "definition": "gross_revenue - discounts - refunds; discounts and refunds are per line (whole line), not per unit"
+    },
+    {
+      "name": "delta_net decomposition",
+      "definition": "delta_net = delta_gross - delta_discount - delta_refund; delta_gross split into volume (delta_units x earlier blended price), price (sum of per-product price change x later units) and mix (delta_gross - volume - price)"
+    },
+    {
+      "name": "excess duplicate rows",
+      "definition": "row_count - distinct sale_id for the period, per cleaned snapshot"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Sports category net revenue in October 2026 was 1591.00 EUR.",
+      "value": 1591.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "Sports category net revenue in November 2026 was 955.75 EUR.",
+      "value": 955.75,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "Net revenue decreased by 635.25 EUR from October to November 2026 (Nov - Oct = -635.25).",
+      "value": -635.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "The -635.25 EUR change reconciles as delta_gross (-650.00) - delta_discount (-42.25) - delta_refund (-27.50), i.e. gross, discount and refund movements all point the same (negative) direction.",
+      "value": null,
+      "unit": "",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified_amounts": []
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "A fall in sales volume (fewer units) contributed to the decline: 19 fewer units sold in November (36 vs 55) gave a volume effect of -571.73 EUR on gross, the largest signed contribution to the net-revenue drop.",
+      "result": "supported",
+      "evidence_ids": [
+        "E7",
+        "E8",
+        "E10"
+      ]
+    },
+    {
+      "text": "A change in product pricing contributed to the decline.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E8",
+        "E10"
+      ]
+    },
+    {
+      "text": "A shift in the product mix (toward lower-priced items) contributed to the decline: mix effect was -78.27 EUR on gross.",
+      "result": "supported",
+      "evidence_ids": [
+        "E8",
+        "E10"
+      ]
+    },
+    {
+      "text": "Discounts and refunds contributed to the net (vs gross) shortfall: refunds of 27.50 EUR appeared in November (0 in October) and discounts fell by 42.25 EUR, together offsetting part of the gross decline in net terms.",
+      "result": "supported",
+      "evidence_ids": [
+        "E7"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No duplicate business keys: excess sale_id count was 0 in both October and November 2026 for the Sports category (30 and 20 distinct sale_id rows respectively).",
+      "effect": "No double-counting; sums over the cleaned snapshot are valid as published.",
+      "evidence_ids": [
+        "E7"
+      ]
+    },
+    {
+      "issue": "Mix component (-78.27 EUR) was derived arithmetically from the product-level values (delta_gross - volume - price) because the Analyst's final confirmation query was not returned before its tool-call limit.",
+      "effect": "Mix is exact by construction from cited inputs and the Critic recomputed and accepted it; no effect on the totals, which reconcile exactly.",
+      "evidence_ids": [
+        "E8",
+        "E10"
+      ]
+    }
+  ],
+  "limitations": [
+    "November 2026 has no records after 2026-11-29 (max sale_date), so the November month is covered only to 29 Nov; a day without records is not treated as missing data and is not asserted as a contributor.",
+    "These are contributing factors in observational data, not proven causes of the change.",
+    "Price effect is zero because all three Sports products (P07, P08, P09) kept identical per-unit prices across the two months, so any average-price change is fully attributed to mix."
+  ],
+  "open_questions": []
+}

@@ -1,0 +1,183 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue for the Sports category decrease in November compared with October?",
+  "assumptions": [
+    "The question names no year; the data covers only October-November 2026 (2026-10-01 to 2026-11-29), so October and November 2026 are compared.",
+    "Net revenue = gross revenue - discounts - refunds; gross = quantity x unit price; discounts and refunds are per line and summed directly (per schema)."
+  ],
+  "metric_definitions": [
+    {
+      "name": "net_revenue",
+      "definition": "gross revenue - discounts - refunds for the Sports category in the month, inclusive boundaries"
+    },
+    {
+      "name": "gross_revenue",
+      "definition": "sum of quantity x unit price per sale line for Sports in the month"
+    },
+    {
+      "name": "volume_effect",
+      "definition": "change in units (Nov units - Oct units) valued at October's per-product average prices"
+    },
+    {
+      "name": "price_effect",
+      "definition": "sum over products of (Nov unit price - Oct unit price) x Nov units"
+    },
+    {
+      "name": "mix_effect",
+      "definition": "change in gross revenue - volume effect - price effect (residual)"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Net revenue for the Sports category in October 2026 was 1591.00 EUR (gross 1655.00, discounts 64.00, refunds 0.00, 55 units, 30 order lines).",
+      "value": 1591.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E10"
+      ],
+      "verified_amounts": [
+        1591.0,
+        1655.0,
+        64.0,
+        0.0
+      ]
+    },
+    {
+      "claim": "Net revenue for the Sports category in November 2026 was 955.75 EUR (gross 1005.00, discounts 21.75, refunds 27.50, 36 units, 20 order lines).",
+      "value": 955.75,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E10"
+      ],
+      "verified_amounts": [
+        955.75,
+        1005.0,
+        21.75,
+        27.5
+      ]
+    },
+    {
+      "claim": "Net revenue for the Sports category decreased by 635.25 EUR in November 2026 versus October 2026.",
+      "value": -635.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E10"
+      ],
+      "verified_amounts": [
+        -635.25,
+        635.25
+      ]
+    },
+    {
+      "claim": "The decrease was driven by gross revenue falling 650.00 EUR (1655.00 to 1005.00), the largest signed contributor, partially offset by discounts falling 42.25 EUR (64.00 to 21.75), with refunds of 27.50 EUR appearing in November (0 in October).",
+      "value": -650.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E10"
+      ],
+      "verified_amounts": [
+        -650.0,
+        650.0,
+        1655.0,
+        1005.0,
+        42.25,
+        64.0,
+        21.75,
+        27.5
+      ]
+    },
+    {
+      "claim": "The 650.00 EUR gross-revenue decline was entirely a volume effect: units fell from 55 to 36, valued at October's per-product prices; price effect was 0.00 EUR (unit prices unchanged) and mix effect 0.00 EUR, reconciling exactly to the -650.00 EUR gross change.",
+      "value": -650.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8",
+        "E9"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": [
+        0.0
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "A drop in sales volume (units sold) for Sports products contributed to the gross-revenue decline: units fell from 55 in October to 36 in November, giving a volume effect of -650.00 EUR at October prices.",
+      "result": "supported",
+      "evidence_ids": [
+        "E8",
+        "E9"
+      ]
+    },
+    {
+      "text": "A change in unit prices contributed to the gross-revenue decline.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E9"
+      ]
+    },
+    {
+      "text": "A shift in product mix contributed to the gross-revenue decline.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E8",
+        "E9"
+      ]
+    },
+    {
+      "text": "Discounts and refunds were the primary driver of the net-revenue decrease.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E8"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No duplicate or null sale_id keys found (288 rows, 0 excess, 0 nulls); all product references valid.",
+      "effect": "No double counting; monthly figures are not inflated.",
+      "evidence_ids": [
+        "E3",
+        "E6"
+      ]
+    },
+    {
+      "issue": "Observed date range is 2026-10-01 to 2026-11-29 (November not a full month in the snapshot).",
+      "effect": "Coverage statement only; no missing records evidenced, so not treated as a contributor.",
+      "evidence_ids": [
+        "E3",
+        "E6"
+      ]
+    }
+  ],
+  "limitations": [
+    "Data covers only October-November 2026; no earlier periods available for trend context.",
+    "Unit prices were constant across both months for all three Sports products (P07=30, P08=55, P09=15), so price and mix effects are exactly zero and the gross change is purely volume.",
+    "The volume/price/mix decomposition was computed from the per-product values in E9 (reconciliation exact: -650 + 0 + 0 = -650); the dedicated decomposition query hit the Analyst's tool-call limit.",
+    "Discounts and refunds are per line (not per unit) per schema, so they are summed directly."
+  ],
+  "open_questions": [
+    "Why units sold for Sports fell from 55 to 36 (e.g., demand, promotions, or catalog availability) cannot be determined from this data."
+  ]
+}

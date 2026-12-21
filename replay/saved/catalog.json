@@ -1,0 +1,25 @@
+{
+  "default": {
+    "evaluation": "20261221T003527Z",
+    "run": "S1-r3"
+  },
+  "data": {
+    "version": "batch-_arur0l_",
+    "reconciliation_from": "20261221T161142Z"
+  },
+  "evaluations": {
+    "20261221T161142Z": {
+      "label": "Final evaluation (step 5.13, commit e5bd872), main cases",
+      "short": "final evaluation"
+    },
+    "20261221T164449Z": {
+      "label": "Final evaluation (step 5.13, commit e5bd872), supplementary cases",
+      "short": "final evaluation"
+    },
+    "20261221T003527Z": {
+      "label": "Step 5.9 check, scored with the analyzer of its own commit; kept as the Critic revise example",
+      "short": "step 5.9 check, Critic revise example",
+      "recompute_labels": true
+    }
+  }
+}

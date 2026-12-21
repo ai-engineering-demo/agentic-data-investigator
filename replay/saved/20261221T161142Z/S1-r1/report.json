@@ -1,0 +1,178 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue decrease in November compared with October?",
+  "assumptions": [
+    "Calendar months YYYY-MM, inclusive start, exclusive end, across ALL categories.",
+    "Data covers 2026; the months compared are October 2026 and November 2026.",
+    "Net revenue = gross - discounts - refunds; gross = quantity*unit_price.",
+    "Discount and refund amounts are per line (per schema); refunds are attributed to the original sale_date."
+  ],
+  "metric_definitions": [
+    {
+      "name": "net_revenue",
+      "definition": "gross_revenue - discounts - refunds, summed over the month's sales lines"
+    },
+    {
+      "name": "gross_revenue",
+      "definition": "quantity * unit_price summed over the month's sales lines"
+    },
+    {
+      "name": "Δnet decomposition",
+      "definition": "Δnet (Nov-Oct) = Δgross - Δdiscount - Δrefund"
+    },
+    {
+      "name": "volume/price/mix split of Δgross",
+      "definition": "Volume = Δunits valued at earlier-month average price; Price = Σ product price change × later units; Mix = Δgross - volume - price"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Net revenue fell from 9644.40 EUR (October 2026) to 8065.35 EUR (November 2026), a decrease of 1579.05 EUR.",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7",
+        "E12",
+        "E13"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E12"
+      ],
+      "verified_amounts": [
+        -1579.05,
+        9644.4,
+        8065.35,
+        1579.05
+      ]
+    },
+    {
+      "claim": "The largest signed contributor to the decrease was the rise in discounts, from 406.60 EUR in October to 1458.15 EUR in November (+1051.55 EUR).",
+      "value": 1051.55,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7",
+        "E12"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E12"
+      ],
+      "verified_amounts": [
+        406.6,
+        1458.15,
+        1051.55
+      ]
+    },
+    {
+      "claim": "Gross revenue fell from 10287.00 EUR to 9787.00 EUR (-500.00 EUR); this was fully volume-driven (units 280→263) with no per-product price change.",
+      "value": -500,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7",
+        "E8",
+        "E9",
+        "E12"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "Refunds rose from 236.00 EUR to 263.50 EUR (+27.50 EUR), a minor contribution to the decrease.",
+      "value": 27.5,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7",
+        "E12"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "At category level the gross-revenue change was volume-driven with Sports the largest signed contributor (-650.00 EUR), offset by Home & Kitchen +165.00, Office +35.00, Electronics -50.00 (sums to -500.00 EUR).",
+      "value": -650,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8",
+        "E9"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E13"
+      ],
+      "verified_amounts": [
+        -650.0,
+        165.0,
+        35.0,
+        -50.0
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "A higher share of discounted sales in November contributed to most of the net-revenue decline (contributing factor, not a cause).",
+      "result": "supported",
+      "evidence_ids": [
+        "E7",
+        "E12"
+      ]
+    },
+    {
+      "text": "A decline in sold units (lower volume) at unchanged prices contributed to the lower gross revenue.",
+      "result": "supported",
+      "evidence_ids": [
+        "E7",
+        "E8",
+        "E9"
+      ]
+    },
+    {
+      "text": "A change in per-product prices contributed to the gross-revenue change.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E8",
+        "E9"
+      ]
+    },
+    {
+      "text": "Higher refunds contributed to the net-revenue decline.",
+      "result": "supported",
+      "evidence_ids": [
+        "E7",
+        "E12"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "November is a partial month: sales records end 2026-11-29 (no records for 2026-11-30).",
+      "effect": "The two months are not equal length (10/31 vs 11/30 with 11/30 absent), so the month-over-month change mixes a discount shift with a shorter observation window; a day without records does not by itself establish missing data.",
+      "evidence_ids": [
+        "E6",
+        "E12"
+      ]
+    },
+    {
+      "issue": "No duplicate-line inflation: distinct sale_id equals row count in both months (150 Oct, 138 Nov) with 0 null sale_ids.",
+      "effect": "Totals are not inflated by repeated sales lines.",
+      "evidence_ids": [
+        "E6",
+        "E12"
+      ]
+    }
+  ],
+  "limitations": [
+    "November 2026 is partial (records end 2026-11-29), so the comparison is not over complete equal-length periods.",
+    "The discount-driven decline was verified at the total level; a category-level breakdown of discounts/refunds was not produced (query budget reached after the gross breakdown).",
+    "These are contributing factors in observational data; none is asserted to have caused customer behaviour."
+  ],
+  "open_questions": [
+    "How much of the November net-revenue decline is attributable to the missing 2026-11-30 sales versus the higher discount share?",
+    "Which categories/products drove the +1051.55 EUR rise in discounts?"
+  ]
+}

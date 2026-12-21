@@ -1,0 +1,164 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue for the Sports category decrease in November compared with October?",
+  "assumptions": [
+    "The sales snapshot covers only October and November 2026 (min date 2026-10-01, max 2026-11-29); as 2026 is the only year present, October 2026 and November 2026 are the months compared.",
+    "Discount and refund amounts are per line (not per unit), per the sales column descriptions.",
+    "The volume/price/mix decomposition of Δgross is an approximation: volume values the unit decrease at the October average line price, price uses per-product constant list prices, and mix is the residual."
+  ],
+  "metric_definitions": [
+    {
+      "name": "gross_revenue",
+      "definition": "quantity × unit_price, summed per sales line."
+    },
+    {
+      "name": "net_revenue",
+      "definition": "gross_revenue − discount_amount − refund_amount, summed per sales line."
+    },
+    {
+      "name": "Δnet decomposition",
+      "definition": "Δnet (Nov − Oct) = Δgross − Δdiscount − Δrefund; Δgross further split into volume (unit change × earlier avg price), price (Σ per-product price change × later units) and mix (residual)."
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Sports category net revenue for October 2026 was 1591.00 EUR (gross 1655.00, discounts 64.00, refunds 0.00; 55 units over 30 order lines).",
+      "value": 1591.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E9"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E9",
+        "E11"
+      ],
+      "verified_amounts": [
+        1591.0,
+        1655.0,
+        64.0,
+        0.0
+      ]
+    },
+    {
+      "claim": "Sports category net revenue for November 2026 was 955.75 EUR (gross 1005.00, discounts 21.75, refunds 27.50; 36 units over 20 order lines).",
+      "value": 955.75,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E9"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E9",
+        "E11"
+      ],
+      "verified_amounts": [
+        955.75,
+        1005.0,
+        21.75,
+        27.5
+      ]
+    },
+    {
+      "claim": "Sports net revenue fell by 635.25 EUR from October to November 2026, reconciling as Δnet = Δgross(−650.00) − Δdiscount(−42.25) − Δrefund(+27.50).",
+      "value": -635.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E9"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E9",
+        "E11"
+      ],
+      "verified_amounts": [
+        -635.25,
+        635.25,
+        -650.0,
+        -42.25,
+        27.5
+      ]
+    },
+    {
+      "claim": "The gross revenue decline of 650.00 EUR (1655.00→1005.00) was the largest signed driver of the net change; discounts and refunds together reduced the net decline by 14.75 EUR.",
+      "value": -650.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E9"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "The −650.00 EUR gross decline decomposes into a volume effect of about −571.73 EUR (19 fewer units valued at the October average line price of 30.0909 EUR/unit), a price effect of 0 EUR (no product list price changed), and a mix effect of about −78.27 EUR; the three sum to the gross change.",
+      "value": -650.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E9",
+        "E10"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": [
+        0.0
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Lower unit volume contributed to the net revenue decrease: total units fell from 55 (Oct) to 36 (Nov), a −19 unit (−571.73 EUR at October average line price) volume effect, the largest contributing factor.",
+      "result": "supported",
+      "evidence_ids": [
+        "E9",
+        "E10"
+      ]
+    },
+    {
+      "text": "A product-mix shift toward cheaper items contributed: mix effect of about −78.27 EUR as the cheaper Water Bottle share rose relative to the Dumbbell Pair; no product list price changed (price effect exactly 0).",
+      "result": "supported",
+      "evidence_ids": [
+        "E9",
+        "E10"
+      ]
+    },
+    {
+      "text": "Specific products drove the volume decline: Dumbbell Pair (P08, 55.00) fell 14→6 units (gross 770.00→330.00, net 739.75→302.50); Water Bottle (P09, 15.00) fell 23→15 units (gross 345.00→225.00); Yoga Mat (P07, 30.00) fell 18→15 units (gross 540.00→450.00).",
+      "result": "supported",
+      "evidence_ids": [
+        "E10"
+      ]
+    },
+    {
+      "text": "Discounts and refunds cushioned the decline: discounts fell 64.00→21.75 (−42.25) while refunds rose 0.00→27.50 (a single 27.50 refund on a Dumbbell Pair line appeared only in November); net effect +14.75 in favour of November.",
+      "result": "supported",
+      "evidence_ids": [
+        "E9",
+        "E10"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No duplicate-key anomalies in the published snapshot: overall 288 rows = 288 distinct sale_ids; within Sports, October has 30 rows = 30 distinct sale_ids and November 20 rows = 20 distinct sale_ids (0 excess rows in each month).",
+      "effect": "No double-counting in the reported totals; sums are reliable as published.",
+      "evidence_ids": [
+        "E7",
+        "E8"
+      ]
+    },
+    {
+      "issue": "No null values in sale_id, product_id, quantity, unit_price, discount_amount or refund_amount, and no orphan product references (0 of 288 rows).",
+      "effect": "No rows excluded or unattributable; category scoping is clean.",
+      "evidence_ids": [
+        "E7"
+      ]
+    }
+  ],
+  "limitations": [
+    "The snapshot covers only October and November 2026 (min 2026-10-01, max 2026-11-29); November data ends on 2026-11-29. A day without records does not establish missing data, so this is stated as coverage only and not treated as a contributor.",
+    "The volume/price/mix split is an approximation; because no product list price changed, the price effect is exactly 0 and the mix effect is the residual.",
+    "These are contributing factors in observational data, not causes of customer behaviour."
+  ],
+  "open_questions": []
+}

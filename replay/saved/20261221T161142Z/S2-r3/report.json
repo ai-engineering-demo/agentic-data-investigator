@@ -1,0 +1,87 @@
+{
+  "status": "complete",
+  "question": "Which product category had the highest net revenue in November, and how much?",
+  "assumptions": [
+    "The question named no year; the snapshot contains only October and November 2026, so November 2026 (the only available November) was used.",
+    "November window: inclusive start 2026-11-01, exclusive end 2026-12-01; sales data extends only to 2026-11-29 (no records on Nov 30; this does not establish missing data).",
+    "Full scope: all categories, no further filtering."
+  ],
+  "metric_definitions": [
+    {
+      "name": "Net revenue",
+      "definition": "Per sales line: quantity * unit_price - discount_amount - refund_amount. Discount and refund are applied per whole line (not per unit), per the sales table column descriptions."
+    },
+    {
+      "name": "Gross revenue",
+      "definition": "Per sales line: quantity * unit_price, before discounts and refunds."
+    }
+  ],
+  "findings": [
+    {
+      "claim": "The product category with the highest net revenue in November 2026 is Home & Kitchen, with net revenue of 2555.50 EUR.",
+      "value": 2555.5,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6",
+        "E7"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E7"
+      ],
+      "verified_amounts": [
+        2555.5
+      ]
+    },
+    {
+      "claim": "Full November 2026 category ranking by net revenue: Home & Kitchen 2555.50 EUR; Electronics 2329.50 EUR; Office 2224.60 EUR; Sports 955.75 EUR.",
+      "value": null,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6",
+        "E7"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": [
+        2555.5,
+        2329.5,
+        2224.6,
+        955.75
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Home & Kitchen led November 2026 net revenue because it had the highest gross revenue (3105.00 EUR) among categories, and moderate discounts/refunds (527.00 + 22.50 EUR) — a contributing factor, not a cause.",
+      "result": "supported",
+      "evidence_ids": [
+        "E6",
+        "E7"
+      ]
+    },
+    {
+      "text": "Runner-up Electronics had slightly higher gross (2870.00) but much larger refunds (112.50 EUR) and comparable discounts (428.00 EUR), contributing to its lower net revenue (2329.50 EUR).",
+      "result": "supported",
+      "evidence_ids": [
+        "E6",
+        "E7"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No null sale_id, no duplicate sale_id, and no null product_id in the sales table for the November 2026 period; all 288 rows joined cleanly (0 excess duplicate rows).",
+      "effect": "No duplicate inflation; category sums over the published cleaned snapshot are unaffected.",
+      "evidence_ids": [
+        "E5"
+      ]
+    }
+  ],
+  "limitations": [
+    "Snapshot covers only October and November 2026; November 2026 is the only November available, so no year ambiguity beyond that.",
+    "Sales records end at 2026-11-29; a day without sales on Nov 30 does not establish missing data and is not treated as a contributor."
+  ],
+  "open_questions": []
+}

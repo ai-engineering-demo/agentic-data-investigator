@@ -1,0 +1,79 @@
+{
+  "status": "complete",
+  "question": "Which product category had the highest net revenue in November, and how much?",
+  "assumptions": [
+    "The snapshot covers only October and November 2026, so 'November' = November 2026, the only November available.",
+    "Scope = all product categories, aggregated by month.",
+    "Net revenue = gross revenue − discounts − refunds, where gross = quantity × unit price."
+  ],
+  "metric_definitions": [
+    {
+      "name": "net revenue",
+      "definition": "gross revenue (quantity × unit price) minus discounts minus refunds, summed per product category for the month 2026-11"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Home & Kitchen had the highest net revenue of all product categories in November 2026.",
+      "value": 2555.5,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E5",
+        "E8",
+        "E9"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E5",
+        "E8"
+      ],
+      "verified_amounts": [
+        2555.5
+      ]
+    },
+    {
+      "claim": "Home & Kitchen November 2026 breakdown: gross 3105.00 EUR, discounts 527.00 EUR, refunds 22.50 EUR (net = gross − discounts − refunds).",
+      "value": 3105.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E5",
+        "E8",
+        "E9"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E5",
+        "E8"
+      ],
+      "verified_amounts": [
+        3105.0,
+        527.0,
+        22.5
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Home & Kitchen's large gross base (3105.00 EUR) net of its discounts (527.00 EUR) and refunds (22.50 EUR) contributed to it being the top net-revenue category.",
+      "result": "supported",
+      "evidence_ids": [
+        "E5",
+        "E8",
+        "E9"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No duplicate or missing sale_id keys in November 2026 (0 excess rows).",
+      "effect": "Sums are not double-counted; category totals are reliable.",
+      "evidence_ids": [
+        "E6"
+      ]
+    }
+  ],
+  "limitations": [
+    "Snapshot covers only October and November 2026, so earlier-year Novembers cannot be compared."
+  ],
+  "open_questions": []
+}

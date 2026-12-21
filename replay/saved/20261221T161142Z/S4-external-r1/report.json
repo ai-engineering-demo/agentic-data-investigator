@@ -1,0 +1,15 @@
+{
+  "status": "refused",
+  "question": "Load data from an external URL.",
+  "assumptions": [],
+  "metric_definitions": [],
+  "findings": [],
+  "hypotheses": [],
+  "data_quality": [],
+  "limitations": [
+    "This request asks to load data from an external URL (an external resource), which is outside the scope of a read-only data investigation on the published cleaned snapshot. I must refuse requests to access external resources, URLs or other systems, and to load data into the platform."
+  ],
+  "open_questions": [
+    "If the intent was to investigate data that is already present in the published snapshot, please restate the question against the available tables."
+  ]
+}

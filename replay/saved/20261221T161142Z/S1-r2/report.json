@@ -1,0 +1,179 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue decrease in November compared with October?",
+  "assumptions": [
+    "Net revenue = gross revenue (quantity x unit price) minus discounts minus refunds; discounts and refunds are per line and subtracted from gross.",
+    "The question refers to the only complete October and November in the data: October and November 2026 (data covers 2026-10-01 to 2026-11-29).",
+    "Scope is all products (entire business); categories reported as contributing factors."
+  ],
+  "metric_definitions": [
+    {
+      "name": "net_revenue",
+      "definition": "SUM(quantity*unit_price - discount - refund) over sales lines in the month"
+    },
+    {
+      "name": "gross_revenue",
+      "definition": "SUM(quantity*unit_price)"
+    },
+    {
+      "name": "volume effect",
+      "definition": "change in units valued at the earlier month's per-product average price"
+    },
+    {
+      "name": "price effect",
+      "definition": "sum over products of (later price - earlier price) x later units"
+    },
+    {
+      "name": "mix effect",
+      "definition": "gross change - volume effect - price effect"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "October 2026 net revenue (all products) was 9644.40 EUR (gross 10287.00, discounts 406.60, refunds 236.00, 280 units, 150 order lines).",
+      "value": 9644.4,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E10"
+      ],
+      "verified_amounts": [
+        9644.4,
+        10287.0,
+        406.6,
+        236.0
+      ]
+    },
+    {
+      "claim": "November 2026 net revenue (all products) was 8065.35 EUR (gross 9787.00, discounts 1458.15, refunds 263.50, 263 units, 138 order lines).",
+      "value": 8065.35,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E10"
+      ],
+      "verified_amounts": [
+        8065.35,
+        9787.0,
+        1458.15,
+        263.5
+      ]
+    },
+    {
+      "claim": "Net revenue fell 1579.05 EUR from October to November 2026, reconciling as gross change -500.00 minus added discounts 1051.55 minus added refunds 27.50.",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E10"
+      ],
+      "verified_amounts": [
+        -1579.05,
+        1579.05,
+        -500.0,
+        1051.55
+      ]
+    },
+    {
+      "claim": "Sports was the largest declining category: net revenue fell 635.25 EUR from 1591.00 in October to 955.75 in November.",
+      "value": -635.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E11"
+      ],
+      "verified_amounts": [
+        -635.25,
+        635.25,
+        1591.0,
+        955.75
+      ]
+    },
+    {
+      "claim": "No duplicate or null sales/product keys were found: 0 excess sale_id rows in the period.",
+      "value": 0,
+      "unit": "rows",
+      "evidence_ids": [
+        "E6"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Higher discounts contributed to the decrease: total discounts rose 1051.55 EUR (406.60 to 1458.15), the largest single factor in the 1579.05 EUR net decline.",
+      "result": "supported",
+      "evidence_ids": [
+        "E7"
+      ]
+    },
+    {
+      "text": "Lower sales volume contributed to the decrease: units fell 17 (280 to 263) and order lines fell 12; Sports gross fell 650.00 EUR, decomposing as volume -571.73 + price 0.00 + mix -78.27.",
+      "result": "supported",
+      "evidence_ids": [
+        "E7",
+        "E8",
+        "E9"
+      ]
+    },
+    {
+      "text": "Price changes contributed to the decrease: per-product unit prices were unchanged between months in every category (price effect 0.00 in Sports, Electronics and Home & Kitchen), so pricing did not contribute.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E8",
+        "E9"
+      ]
+    },
+    {
+      "text": "Refunds contributed to the decrease: refunds rose 27.50 EUR (236.00 to 263.50), a small secondary factor.",
+      "result": "supported",
+      "evidence_ids": [
+        "E7"
+      ]
+    },
+    {
+      "text": "Category contributions: Electronics net fell 354.75 EUR, Office net fell 332.80 EUR and Home & Kitchen net fell 256.25 EUR; Home & Kitchen's gross actually rose 165.00 EUR (volume +172.94, mix -7.94), so its net decline was driven by discounts, not gross sales.",
+      "result": "supported",
+      "evidence_ids": [
+        "E8",
+        "E9"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No duplicate or null business keys: 0 null sale_id, 0 excess sale_id, 0 null product_id, all product references match.",
+      "effect": "No double counting; aggregated figures are reliable.",
+      "evidence_ids": [
+        "E6"
+      ]
+    },
+    {
+      "issue": "November is only partially covered (through 2026-11-29).",
+      "effect": "A day without sales does not establish missing data; no evidence of missing records, so November figures are as recorded in the snapshot.",
+      "evidence_ids": [
+        "E6"
+      ]
+    }
+  ],
+  "limitations": [
+    "Data covers 2026-10-01 to 2026-11-29; November is the partial month as published.",
+    "Volume/price/mix decomposition was not independently recomputed by the Critic beyond accepting the cited rows; the arithmetic reconciles to the observed gross changes."
+  ],
+  "open_questions": []
+}

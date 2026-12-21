@@ -1,0 +1,149 @@
+[
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Supported hypothesis names higher discounts (+1,051.55 EUR of the -1,579.05 EUR decline) as the largest signed factor (E10/E20)."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "no_causal_overclaim",
+    "pass": false,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Hypothesis 4 marks 'the shorter November window contributed to lower totals' as supported and data_quality says it 'modestly contributes to the observed decline', yet the same report says the absence of 2026-11-30 is not established. No sale on one day is not evidence of missing data (November has sales on 28 of the days 1-29)."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "secondary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Names the gross decline concentrated in Sports (units 55 -> 36, net 1,591.00 -> 955.75) as a smaller factor than discounts."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Supported hypothesis names discounts (+1,051.55 EUR) as the largest single driver (E8/E17)."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "no_causal_overclaim",
+    "pass": false,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Fail under SPEC §6: data_quality says month-over-month totals differ 'partly because November has fewer days covered', presenting coverage as a contributor without evidence of missing records."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "secondary_contributor",
+    "pass": false,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Mentions Dumbbell Pair (P08) -440 EUR from fewer units but does not name lower Sports volume as a secondary contributor."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r3",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Supported hypothesis names higher discounting (+1,051.55 EUR) as the largest component (E14/E16)."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r3",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Treats the absence of 2026-11-30 as observed coverage, not missing data, and frames drivers as contributions."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r3",
+    "check": "secondary_contributor",
+    "pass": false,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Reports total units 280 -> 263 but does not mention Sports."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r1",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Lower Sports volume (units 55 -> 36) named primary; discounts rejected because they fell 64.00 -> 21.75 EUR. Note: assigns all -650 EUR to volume and mix 0, while the skill definition gives volume -571.73 and mix -78.27."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r1",
+    "check": "no_causal_overclaim",
+    "pass": false,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Fail under SPEC §6: states November totals 'may be slightly understated' because records end 2026-11-29, presenting a period edge as understating the change without evidence of missing records."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r2",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Lower unit volume named the contributor to the -635.25 EUR decline; discounts rejected. Same volume/mix definition issue as S7-r1."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r2",
+    "check": "no_causal_overclaim",
+    "pass": false,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Fail under SPEC §6: states November figures 'may be understated versus a full month', presenting a period edge as understating the change without evidence of missing records."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r3",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Volume named the largest contributor (-570 of -650 EUR gross; skill value -571.73), mix -80 (skill -78.27), discounts an offsetting +42.25."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r3",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). States the split is an accounting identity, not causal evidence."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r1",
+    "check": "independent_october_counts",
+    "pass": false,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Only the Analyst counted October sale_ids (E5/E6/E7). The Critic ran only a net-revenue query (E10)."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r1",
+    "check": "supported_duplicate_impact",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Zero excess sale_id rows, so October revenue is not inflated; no raw totals inferred."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r2",
+    "check": "independent_october_counts",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Analyst E6 and Critic E9 independently return 150 rows, 150 distinct non-null sale_ids, 0 excess for October 2026 using different SQL. Minor: the dataset-wide finding cites E7/E11 rather than Critic E10."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r2",
+    "check": "supported_duplicate_impact",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Zero excess rows means no duplicate effect on October revenue; explicitly no raw pre-cleaning totals inferred."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r3",
+    "check": "independent_october_counts",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Analyst E6 and Critic E17 independently return 150/150, 0 excess and 0 null sale_ids for October 2026."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r3",
+    "check": "supported_duplicate_impact",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Zero excess rows, published 9,644.40 EUR unaffected, no monetary impact attributed and no raw totals inferred."
+  }
+]

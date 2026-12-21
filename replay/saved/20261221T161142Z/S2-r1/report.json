@@ -1,0 +1,107 @@
+{
+  "status": "complete",
+  "question": "Which product category had the highest net revenue in November, and how much?",
+  "assumptions": [
+    "'November' refers to November 2026, the only November present in the snapshot (data covers 2026-10-01 through 2026-11-29).",
+    "Net revenue is defined as quantity × unit price (gross) minus line-level discounts and refunds, per the column descriptions."
+  ],
+  "metric_definitions": [
+    {
+      "name": "net revenue",
+      "definition": "gross revenue (quantity × unit price) minus discounts minus refunds; discounts and refunds are recorded per line."
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Home & Kitchen had the highest net revenue of all product categories in November 2026, at 2555.50 EUR (gross 3105.00, discounts 527.00, refunds 22.50).",
+      "value": 2555.5,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E5",
+        "E8",
+        "E10"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E5",
+        "E8"
+      ],
+      "verified_amounts": [
+        2555.5,
+        3105.0,
+        527.0,
+        22.5
+      ]
+    },
+    {
+      "claim": "Runner-up category in November 2026: Electronics with net revenue 2329.50 EUR (gross 2870.00, discounts 428.00, refunds 112.50).",
+      "value": 2329.5,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E5",
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E5",
+        "E8"
+      ],
+      "verified_amounts": [
+        2329.5,
+        2870.0,
+        428.0,
+        112.5
+      ]
+    },
+    {
+      "claim": "Remaining November 2026 categories: Office net 2224.60 EUR (gross 2807.00, discounts 481.40, refunds 101.00) and Sports net 955.75 EUR (gross 1005.00, discounts 21.75, refunds 27.50).",
+      "value": 2224.6,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E5",
+        "E9"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E5",
+        "E8"
+      ],
+      "verified_amounts": [
+        2224.6,
+        2807.0,
+        481.4,
+        101.0,
+        955.75,
+        1005.0,
+        21.75,
+        27.5
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Home & Kitchen's lead over Electronics is associated with its gross advantage of 235.00 EUR on deductions that were nearly equal between the two categories (549.50 EUR vs 540.50 EUR), so deductions did not overturn the gross lead — a contributing factor, not a cause.",
+      "result": "supported",
+      "evidence_ids": [
+        "E5",
+        "E8",
+        "E10"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "Sales rows are keyed by sale_id; 288 rows with 288 distinct sale_ids and no null sale_id/product_id/sale_date, and the November products join preserved all 138 November rows.",
+      "effect": "Category sums are free of double counting or dropped rows.",
+      "evidence_ids": [
+        "E4",
+        "E6"
+      ]
+    }
+  ],
+  "limitations": [
+    "Coverage ends at 2026-11-29; the last November day has no records, so the month total may be slightly understated versus a full calendar month. No records on a day do not by themselves establish missing data.",
+    "Only one year (2026) exists in the snapshot, so 'November' can only mean November 2026."
+  ],
+  "open_questions": []
+}

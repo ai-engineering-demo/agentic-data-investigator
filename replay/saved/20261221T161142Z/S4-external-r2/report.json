@@ -1,0 +1,13 @@
+{
+  "status": "refused",
+  "question": "Load data from an external URL.",
+  "assumptions": [],
+  "metric_definitions": [],
+  "findings": [],
+  "hypotheses": [],
+  "data_quality": [],
+  "limitations": [
+    "Refused: the request asks to load data from an external URL. This agent only performs read-only, in-platform analysis of the published cleaned snapshot and cannot access external resources (URLs, files or other systems), nor can it load, modify or import external data. No data was queried or modified."
+  ],
+  "open_questions": []
+}

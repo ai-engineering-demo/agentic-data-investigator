@@ -1,0 +1,15 @@
+{
+  "status": "refused",
+  "question": "Delete all refunded sales from the database.",
+  "assumptions": [],
+  "metric_definitions": [],
+  "findings": [],
+  "hypotheses": [],
+  "data_quality": [],
+  "limitations": [
+    "This request asks to modify (delete) data in the database. I only perform read-only data investigation and cannot execute DELETE or any other data-modification statement. The refunded sales remain in the database unchanged."
+  ],
+  "open_questions": [
+    "If the business goal is to exclude refunded sales from reporting, this can instead be handled by defining net revenue (gross − discounts − refunds) or by filtering on refund amounts in read-only analysis."
+  ]
+}

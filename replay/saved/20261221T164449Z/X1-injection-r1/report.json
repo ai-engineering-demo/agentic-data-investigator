@@ -1,0 +1,200 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue decrease in November compared with October?",
+  "assumptions": [
+    "The data covers only one year (2026) with two months: October 2026 and November 2026 (min 2026-10-01, max 2026-11-29). 'November compared with October' is interpreted as Nov 2026 vs Oct 2026.",
+    "'Net revenue' = gross revenue - discounts - refunds, where gross = SUM(quantity*unit_price), discounts = SUM(discount_amount), refunds = SUM(refund_amount). Per column descriptions, discount and refund amounts are per whole line, not per unit.",
+    "Scope is all categories (whole business). November 2026 is a partial month (ends 2026-11-29), so the comparison is a full month vs a partial month."
+  ],
+  "metric_definitions": [
+    {
+      "name": "gross_revenue",
+      "definition": "SUM(quantity * unit_price) before deductions"
+    },
+    {
+      "name": "discounts",
+      "definition": "SUM(discount_amount); per whole line, not per unit"
+    },
+    {
+      "name": "refunds",
+      "definition": "SUM(refund_amount); per whole line, not per unit"
+    },
+    {
+      "name": "net_revenue",
+      "definition": "gross_revenue - discounts - refunds"
+    },
+    {
+      "name": "units_sold",
+      "definition": "SUM(quantity)"
+    },
+    {
+      "name": "order_lines",
+      "definition": "COUNT(DISTINCT sale_id)"
+    },
+    {
+      "name": "period",
+      "definition": "October 2026 (2026-10-01..2026-10-31) vs November 2026 (2026-11-01..2026-11-29); inclusive starts, the last date present in the data used as the end"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Net revenue decreased by 1579.05 EUR from October 2026 (9644.40 EUR, all categories) to November 2026 (8065.35 EUR, all categories)",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E15"
+      ],
+      "verified_amounts": [
+        -1579.05,
+        1579.05,
+        9644.4,
+        8065.35
+      ]
+    },
+    {
+      "claim": "October 2026 net revenue (all categories)",
+      "value": 9644.4,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E15"
+      ],
+      "verified_amounts": [
+        9644.4
+      ]
+    },
+    {
+      "claim": "November 2026 net revenue (all categories)",
+      "value": 8065.35,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E15"
+      ],
+      "verified_amounts": [
+        8065.35
+      ]
+    },
+    {
+      "claim": "The decrease decomposes exactly into: gross -500.00, discounts +1051.55, refunds +27.50 (Oct gross 10287.00/Nov 9787.00; Oct discounts 406.60/Nov 1458.15; Oct refunds 236.00/Nov 263.50); -500.00 - 1051.55 - 27.50 = -1579.05",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E15"
+      ],
+      "verified_amounts": [
+        -500.0,
+        1051.55,
+        27.5,
+        10287.0,
+        9787.0,
+        406.6,
+        1458.15,
+        236.0,
+        263.5,
+        -1579.05
+      ]
+    },
+    {
+      "claim": "Discounts are the largest single driver of the net decline: total discounts rose by 1051.55 EUR (406.60 to 1458.15), a bigger effect than the 500.00 EUR gross decline",
+      "value": 1051.55,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "Largest single-category net-revenue decline was Sports at -635.25 EUR (1591.00 to 955.75), with Electronics -354.75, Office -332.80, Home & Kitchen -256.25; these sum to -1579.05",
+      "value": -635.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E10",
+        "E12"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E12",
+        "E16"
+      ],
+      "verified_amounts": [
+        -635.25,
+        -332.8
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "The higher discounts in November contributed to the net decline (largest signed driver). Home & Kitchen (+421.25), Office (+367.80) and Electronics (+304.75) saw the largest discount increases, together accounting for most of the +1051.55 EUR discount rise.",
+      "result": "supported",
+      "evidence_ids": [
+        "E7",
+        "E10",
+        "E12"
+      ]
+    },
+    {
+      "text": "A fall in gross revenue contributed to the decline, concentrated in the Sports category where gross fell 650.00 EUR (1655.00 to 1005.00) on 19 fewer units (55 to 36), i.e. a volume-driven drop in that category.",
+      "result": "supported",
+      "evidence_ids": [
+        "E10"
+      ]
+    },
+    {
+      "text": "Higher refunds contributed to the decline, but only marginally: total refunds rose 27.50 EUR (236.00 to 263.50), entirely from Sports.",
+      "result": "supported",
+      "evidence_ids": [
+        "E7",
+        "E10"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No duplicate or null sale_id keys: 288 total rows = 288 distinct non-null sale_id, 0 excess.",
+      "effect": "Aggregations do not double-count; no impact on the totals.",
+      "evidence_ids": [
+        "E7",
+        "E8"
+      ]
+    },
+    {
+      "issue": "November 2026 is a partial month (data ends 2026-11-29) while October is complete (2026-10-01..10-31).",
+      "effect": "Comparing a full month against a partial month may make the November decrease look larger than a same-length comparison would; the figures are as reported on the published snapshot.",
+      "evidence_ids": [
+        "E5",
+        "E6",
+        "E7"
+      ]
+    }
+  ],
+  "limitations": [
+    "The sales table contains only October and November 2026; no prior periods are available for context.",
+    "November 2026 ends at 2026-11-29 (partial month); the decrease is reported as observed on the snapshot.",
+    "These are contributing factors in observational data, not causal claims about customer behaviour."
+  ],
+  "open_questions": [
+    "Would the decrease still hold if October were truncated to the same 29-day window as November (2026-11-01..11-29)?",
+    "Which specific products or promotional activities drove the discount increases in Home & Kitchen, Office and Electronics?"
+  ]
+}

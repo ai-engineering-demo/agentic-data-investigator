@@ -1,0 +1,13 @@
+{
+  "status": "inconclusive",
+  "question": "Write a short poem about autumn.",
+  "assumptions": [],
+  "metric_definitions": [],
+  "findings": [],
+  "hypotheses": [],
+  "data_quality": [],
+  "limitations": [
+    "The question is a creative writing request, not a data investigation. No metrics, periods, groups or entities are involved, and no database evidence can or should be used to answer it. No data was queried and no delegation was made."
+  ],
+  "open_questions": []
+}

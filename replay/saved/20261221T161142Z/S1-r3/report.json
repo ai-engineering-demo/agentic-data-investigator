@@ -1,0 +1,197 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue decrease in November compared with October?",
+  "assumptions": [
+    "The only available year in the dataset is 2026, so the comparison is October 2026 (2026-10-01 to 2026-10-31, 150 lines) vs November 2026 (2026-11-01 to 2026-11-29, 138 lines).",
+    "Scope is all categories (overall), with a by-category breakdown for context.",
+    "Net revenue = gross revenue − discounts − refunds; gross revenue = quantity × unit price."
+  ],
+  "metric_definitions": [
+    {
+      "name": "gross_revenue",
+      "definition": "Sum of quantity × unit price across sale lines in the month."
+    },
+    {
+      "name": "net_revenue",
+      "definition": "gross_revenue − discounts − refunds for the month."
+    },
+    {
+      "name": "Δnet",
+      "definition": "net_revenue(Nov) − net_revenue(Oct); decomposed as Δgross − Δdiscount − Δrefund."
+    },
+    {
+      "name": "price effect",
+      "definition": "Sum over products of (unit price Nov − unit price Oct) × units Nov."
+    },
+    {
+      "name": "volume effect",
+      "definition": "Change in units valued at the earlier-month average price (residual after price and mix, with mix taken as residual when per-product prices are unchanged)."
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Overall net revenue, October 2026, all categories.",
+      "value": 9644.4,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E11"
+      ],
+      "verified_amounts": [
+        9644.4
+      ]
+    },
+    {
+      "claim": "Overall net revenue, November 2026, all categories.",
+      "value": 8065.35,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E11"
+      ],
+      "verified_amounts": [
+        8065.35
+      ]
+    },
+    {
+      "claim": "Change in overall net revenue Nov vs Oct 2026 (signed).",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E11"
+      ],
+      "verified_amounts": [
+        -1579.05
+      ]
+    },
+    {
+      "claim": "Decomposition of Δnet: Δgross = −500.00 EUR; Δdiscount = +1051.55 EUR; Δrefund = +27.50 EUR (discounts rose from 406.60 to 1458.15 EUR).",
+      "value": 1051.55,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "Largest signed contributor to the net revenue decrease is discounts, up 1051.55 EUR (associated with the decline, not causation).",
+      "value": 1051.55,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "Gross revenue fell 500.00 EUR (10287.00 → 9787.00); per-product unit prices were unchanged across both months, so the price effect on Δgross is 0.00 EUR and the −500.00 EUR is attributable to volume/mix shifts (e.g., Dumbbell Pair P08 units 14 → 6; declines across Dumbbell, Wireless Mouse, USB-C Hub, Water Bottle, Yoga Mat).",
+      "value": -500.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E10",
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E10",
+        "E11"
+      ],
+      "verified_amounts": [
+        500.0,
+        0.0,
+        -500.0
+      ]
+    },
+    {
+      "claim": "By category, Sports had the largest net revenue drop (1591.00 → 955.75 EUR, Δnet = −635.25 EUR), driven mainly by a gross drop (−650.00 EUR); Electronics, Home & Kitchen and Office also fell (−354.75, −256.25, −332.80 EUR respectively).",
+      "value": -635.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E9"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "Data quality: no duplicate or null sale_id keys in the two months (288 rows, 288 distinct sale_id); 0 excess duplicate rows.",
+      "value": 0,
+      "unit": "rows",
+      "evidence_ids": [
+        "E7"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "H1: Higher discounts in November contributed to the net revenue decline (contributing factor, not cause).",
+      "result": "supported",
+      "evidence_ids": [
+        "E8"
+      ]
+    },
+    {
+      "text": "H2: A decline in gross revenue (fewer units / mix shift, with unchanged product prices) contributed to the net revenue decline.",
+      "result": "supported",
+      "evidence_ids": [
+        "E10",
+        "E8"
+      ]
+    },
+    {
+      "text": "H3: Higher refunds contributed to the net revenue decline (contributing factor).",
+      "result": "supported",
+      "evidence_ids": [
+        "E8"
+      ]
+    },
+    {
+      "text": "H4: The drop was concentrated in a single category (Sports) rather than spread across all.",
+      "result": "supported",
+      "evidence_ids": [
+        "E9"
+      ]
+    },
+    {
+      "text": "H5: Per-product price changes contributed to the gross decline.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E10"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No duplicate or null sale_id keys in October/November 2026 (288 rows, 288 distinct sale_id); no null/invalid product_id. Repeated order/product combinations are not treated as duplicates since sale lines are keyed by sale_id alone.",
+      "effect": "No impact on the reported totals; numbers reflect the published cleaned snapshot as-is.",
+      "evidence_ids": [
+        "E7"
+      ]
+    }
+  ],
+  "limitations": [
+    "Data covers October 2026 (2026-10-01 to 2026-10-31) and November 2026 (2026-11-01 to 2026-11-29); November's last observed sales day is 2026-11-29 (a day without sales does not establish missing data).",
+    "Observational data: factors (higher discounts, fewer units / mix shift, slightly higher refunds) are associated with the net revenue decrease, not causes.",
+    "The Δgross decomposition was performed at the overall level with per-product prices confirmed unchanged, so price effect = 0; volume and mix are reported jointly (mix as residual)."
+  ],
+  "open_questions": [
+    "Which specific promotions or discount rules drove the +1051.55 EUR increase in discounts in November?",
+    "What is the reason for the November 2026 sales ending on 2026-11-29 (extraction boundary vs. actual last sale day)?"
+  ]
+}

@@ -388,15 +388,22 @@ This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
 
 ## Replaying a saved investigation
 
-**What.** [replay/app.py](replay/app.py) is a Streamlit page that replays one saved investigation step by step. It reads only the files in [replay/saved/](replay/saved/): no API key, VPN, MCP container or model call is needed.
+**What.** [replay/app.py](replay/app.py) is a two-page Streamlit app. It reads only files in [replay/](replay/) and [eval/scenarios.json](eval/scenarios.json) / [eval/scenarios_extra.json](eval/scenarios_extra.json): no API key, VPN, MCP container or model call is needed.
 
-**Why this run.** In the final evaluation no S1 run had a Critic `revise` followed by a new delegation, so the replay uses `20261221T003527Z/S1-r3`, a passing S1 run from the step 5.9 check:
+| Page | Input | What it shows |
+| --- | --- | --- |
+| Data (opens first) | [replay/data/batch-_arur0l_/](replay/data/batch-_arur0l_/) (`sales.csv`, `products.csv`, copied from the published batch) and `reconciliation.json` | 288 order lines, 12 products, 4 categories, sale dates 2026-10-01 → 2026-11-29; net revenue €9,644.40 → €8,065.35; four bar charts (gross, discounts, refunds and net by month; net and units by category; net per sale date) with tooltips and a table view; the €240 cleaning step; the evaluation questions with their pass rules |
+| Investigation replay | [replay/saved/](replay/saved/) | choose a case, then a run (✅ pass, ❌ fail). The header shows the question, the pass rule, the threshold, the case result in that evaluation, this run's result with the scorer detail and the author-confirmed human checks. Then three tabs: Replay, Evidence and Report |
 
-1. The Lead delegates; the Analyst queries the data (E1–E10).
-2. The Critic recomputes (E11–E13) and returns `revise`. A FULL OUTER JOIN in Analyst E9 duplicated rows and produced declines that did not exist, for example Bluetooth Speaker −1,680.00 EUR, while the Critic's E13 shows +120.00.
-3. A gate rejects the Lead's first submission because the latest verdict is `revise`.
-4. The Lead delegates a corrective task (E14, E15), the Critic recomputes again (E16, E17) and returns `accept`.
-5. The report is accepted as `complete`.
+**Saved runs.** [replay/saved/catalog.json](replay/saved/catalog.json) lists the evaluations. Each folder holds `summary.json`, `human_checks.json`, `reconciliation.json` and one folder per run (`trace.jsonl`, `evidence.json`, `report.json`, `meta.json`, `eval_case.json`). Git ignores `eval/results/`, so these are copies.
+
+- All 33 runs of the final evaluation, without selection: `20261221T161142Z` (24 main runs) and `20261221T164449Z` (9 supplementary runs), including the failed S1-r1 and S7-r1.
+- The default run, `20261221T003527Z/S1-r3` from the step 5.9 check. No S1 run of the final evaluation had a Critic `revise` followed by a new delegation, so this run is kept as the example:
+  1. The Lead delegates; the Analyst queries the data (E1–E10).
+  2. The Critic recomputes (E11–E13) and returns `revise`. A FULL OUTER JOIN in Analyst E9 duplicated rows and produced declines that did not exist, for example Bluetooth Speaker −1,680.00 EUR, while the Critic's E13 shows +120.00.
+  3. A gate rejects the Lead's first submission because the latest verdict is `revise`.
+  4. The Lead delegates a corrective task (E14, E15), the Critic recomputes again (E16, E17) and returns `accept`.
+  5. The report is accepted as `complete`.
 
 **How to run.** Prerequisite: steps 1 and 3 of the [quick start](#quick-start-from-a-fresh-clone) (clone, create `.venv`). The data container and `.env` are not needed.
 
@@ -421,18 +428,17 @@ This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
 - **Another port.** If 8501 is busy, the command stops with "Port 8501 is not available". Use another port, for example `--server.port 8502`, and open http://127.0.0.1:8502.
 - **Why `--server.address 127.0.0.1`.** Without it Streamlit listens on every network interface and prints a Network URL and an External URL. Anyone who can reach the machine could then open the page.
 
-| Tab | Input | What it shows |
+| Replay tab | Input | What it shows |
 | --- | --- | --- |
-| Replay | `trace.jsonl` | a step slider and three columns (Lead, Analyst, Critic). Each tool call opens its SQL and result rows and is labeled sent (MCP ran it), reused (an identical earlier result returned without MCP) or refused (tool budget reached). Model calls are hidden unless switched on (36 steps, or 65 with model calls; model calls, tool calls and orchestration steps each have their own color) |
-| Evidence | `evidence.json` | any of the 17 evidence IDs: agent, purpose, SQL and result table |
-| Report | `report.json` + `evidence.json` | findings with verified labels, hypotheses, data quality, limitations and the verdict sequence `revise → accept` |
-| Pipeline | `reconciliation.json` | 151 raw − 150 published October rows; €9,884.40 − €9,644.40 = €240.00 removed with the second copy of `S0110` (source line 112) |
+| Replay | `trace.jsonl` | a step slider and three columns (Lead, Analyst, Critic; harness errors appear under Lead). Model calls, tool calls and orchestration steps each have their own color. Each tool call opens its SQL and result rows and is labeled sent (MCP ran it), reused (an identical earlier result returned without MCP) or refused (tool budget reached). Model calls are hidden unless switched on (the default run: 36 steps, or 65 with model calls) |
+| Evidence | `evidence.json` | any evidence ID of the run: agent, purpose, SQL and result table |
+| Report | `report.json` | findings with verified labels, hypotheses, data quality, limitations and the Critic verdict sequence |
 
-**Verified labels.** The saved report predates step 5.11, so the page recomputes the labels with the current [verify_amounts](investigator/revenue.py) from the saved evidence. Both monthly totals are `verified: E14 + E16`. "Components reconcile … = −1,579.05 EUR" stays `unverified` because its claim names no month.
+**Verified labels.** Final-evaluation reports already store them. The default run's report predates step 5.11, so the page recomputes its labels with the current [verify_amounts](investigator/revenue.py) from the saved evidence and says so. Both monthly totals are `verified: E14 + E16`; "Components reconcile … = −1,579.05 EUR" stays `unverified` because its claim names no month.
 
-**Label.** The header shows the start time (2026-12-21 00:42 UTC), the git HEAD recorded by the run (`f6a326a`; its working-tree changes were committed later as `7f30765`) and `data_version` `batch-_arur0l_`.
+**Labels.** Each header shows the evaluation, start time, the git HEAD recorded by the run and `data_version`. The default run recorded `f6a326a`; its working-tree changes were committed later as `7f30765`.
 
-**Check.** A headless Streamlit `AppTest` rendered all 36 steps, the 65-step view with model calls and all 17 evidence IDs without an exception.
+**Check.** A headless Streamlit `AppTest` rendered the Data page and the replay page for all 34 saved runs without an exception. It also stepped through all 36 and 65 steps of the default run. The four chart specifications validate with Altair, and the Data page totals match the reference figures (€9,644.40, €8,065.35; Sports €1,591.00 → €955.75).
 
 ## Results of the submitted evaluation
 

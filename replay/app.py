@@ -1,10 +1,11 @@
-"""Offline replay of one saved investigation (portfolio step 6).
+"""Offline replay of saved investigations (portfolio step 6).
 
-Steps through trace.jsonl, opens every evidence ID from evidence.json, shows the final report.json
-with verified labels and the published-batch reconciliation. Reads only files under replay/saved/:
-no credentials, VPN, MCP server or model calls.
+Two pages: Data (the published snapshot the agents query) and Investigation replay (pick a case and run,
+see its question, pass rule and result, step through trace.jsonl, open every evidence ID and read the
+final report with verified labels). Reads only files under replay/ and eval/scenarios*.json: no
+credentials, VPN, MCP server or model calls.
 
-Run from the repository root: .venv/bin/streamlit run replay/app.py
+Run from the repository root: .venv/bin/streamlit run replay/app.py --server.address 127.0.0.1
 """
 
 import copy
@@ -21,8 +22,10 @@ sys.path.insert(0, str(ROOT))  # Streamlit puts only the script folder on sys.pa
 
 from investigator.revenue import verify_amounts  # noqa: E402
 from investigator.state import Evidence, InvestigationState  # noqa: E402
+from replay.catalog import (case_of, load_cases, load_catalog, load_evaluation, load_run,  # noqa: E402
+                            saved_runs)
+from replay.data_page import data_page  # noqa: E402
 
-SAVED = ROOT / "replay" / "saved"
 AGENTS = ("lead", "analyst", "critic")
 # Bookkeeping events that carry no step of the investigation.
 HIDDEN_EVENTS = {"skills_loaded"}
@@ -32,19 +35,6 @@ KINDS = {
     "tool": ("tool call", "blue", ":material/database:"),
     "orchestration": ("orchestration step", "orange", ":material/account_tree:"),
 }
-
-
-@st.cache_data
-def load_run(name: str) -> dict[str, Any]:
-    folder = SAVED / name
-    trace = [json.loads(line) for line in (folder / "trace.jsonl").read_text().splitlines() if line.strip()]
-    return {
-        "trace": trace,
-        "evidence": {e["id"]: e for e in json.loads((folder / "evidence.json").read_text())["evidence"]},
-        "report": json.loads((folder / "report.json").read_text()),
-        "meta": json.loads((folder / "meta.json").read_text()),
-        "reconciliation": json.loads((folder / "reconciliation.json").read_text()),
-    }
 
 
 def labelled_report(run: dict[str, Any]) -> dict[str, Any]:
@@ -84,6 +74,8 @@ def title(event: dict[str, Any]) -> str:
             return f"Run ends: {status}, {event['stop_reason']}"
         case "llm_call":
             return f"Model call ({event.get('latency_ms', 0) / 1000:.1f} s)"
+        case "error":
+            return f"Error: {status}, {event.get('stop_reason')}"
     return event_type
 
 
@@ -136,8 +128,15 @@ def show_event(event: dict[str, Any], evidence: dict[str, dict[str, Any]]) -> No
         case "gate_rejected":
             for error in event["errors"]:
                 st.markdown(f"- {error}")
+        case "error":
+            st.error(event.get("message") or event.get("status"))
         case _:
             st.caption(f"Counters: {event.get('counters')}")
+
+
+def actor(event: dict[str, Any]) -> str:
+    """Harness events (no agent, e.g. an MCP connection error) are shown in the Lead column."""
+    return (event.get("agent") or "harness").capitalize()
 
 
 def kind(event: dict[str, Any]) -> str:
@@ -198,10 +197,10 @@ def replay_tab(run: dict[str, Any]) -> None:
     with_llm = st.toggle("Show model calls", value=False)
     events = steps(run["trace"], with_llm)
     step_counts(run["trace"], events)
-    index = st.slider("Trace step", 1, len(events), len(events)) - 1
+    index = st.slider("Trace step", 1, len(events), len(events)) - 1 if len(events) > 1 else 0
     current = events[index]
     _, color, _ = KINDS[kind(current)]
-    st.markdown(f"**Step {index + 1}/{len(events)}** · {current['agent'].capitalize()}: "
+    st.markdown(f"**Step {index + 1}/{len(events)}** · {actor(current)}: "
                 f":{color}[{label(title(current))}] · `{current['ts'][11:19]}` UTC")
     columns = dict(zip(AGENTS, st.columns(3)))
     for agent, column in columns.items():
@@ -210,12 +209,15 @@ def replay_tab(run: dict[str, Any]) -> None:
         _, color, icon = KINDS[kind(event)]
         marker = "▶ " if i == index else ""
         text = f"{marker}{i + 1}. {label(title(event))}"
-        with columns[event["agent"]].expander(f":{color}[{text}]", expanded=i == index, icon=icon):
+        with columns[event.get("agent") or "lead"].expander(f":{color}[{text}]", expanded=i == index, icon=icon):
             show_event(event, run["evidence"])
 
 
 def evidence_tab(run: dict[str, Any]) -> None:
     ids = list(run["evidence"])
+    if not ids:
+        st.info("This run stored no evidence: no data tool call succeeded.")
+        return
     chosen = st.selectbox("Evidence ID", ids, format_func=lambda i: f"{i} · {run['evidence'][i]['agent']} · {run['evidence'][i]['tool']}")
     show_evidence(run["evidence"][chosen])
 
@@ -228,53 +230,95 @@ def amount_label(finding: dict[str, Any]) -> str:
     return "unverified: not reproduced by both Analyst and Critic SQL"
 
 
-def report_tab(run: dict[str, Any]) -> None:
-    report = labelled_report(run)
+def report_tab(run: dict[str, Any], recompute: bool) -> None:
+    report = labelled_report(run) if recompute else run["report"]
     st.markdown(f"**Status:** `{report['status']}` · **Question:** {report['question']}")
-    st.caption("Verified labels are recomputed offline by investigator.revenue.verify_amounts from the saved evidence "
-               "(SPEC §10.3.1). The saved report predates these labels.")
+    if recompute:
+        st.caption("This report predates verified labels: they are recomputed offline by "
+                   "investigator.revenue.verify_amounts from the saved evidence (SPEC §10.3.1).")
     rows = [{"claim": f["claim"], "value": f["value"], "unit": f["unit"], "cited": ", ".join(f["evidence_ids"]),
              "label": amount_label(f)} for f in report["findings"]]
-    st.dataframe(pd.DataFrame(rows), hide_index=True)
+    if rows:
+        st.dataframe(pd.DataFrame(rows), hide_index=True)
+    else:
+        st.caption("No findings.")
     for section in ("hypotheses", "data_quality", "limitations", "open_questions"):
-        with st.expander(section.replace("_", " ").capitalize()):
-            for item in report.get(section) or []:
+        items = report.get(section) or []
+        with st.expander(f"{section.replace('_', ' ').capitalize()} ({len(items)})"):
+            for item in items:
                 st.markdown(f"- {item if isinstance(item, str) else json.dumps(item, ensure_ascii=False)}")
     verdicts = [e for e in run["trace"] if e["event"] == "review" and e.get("verdict")]
-    st.markdown("**Critic verdicts:** " + " → ".join(e["verdict"] for e in verdicts))
+    st.markdown("**Critic verdicts:** " + (" → ".join(e["verdict"] for e in verdicts) or "none"))
 
 
-def pipeline_tab(run: dict[str, Any]) -> None:
-    r = run["reconciliation"]
-    st.markdown(f"Published batch `{r['data_version']}`, transformation revision `{r['transformation_revision']}`. "
-                f"The batch job excluded the second copy of `{r['excluded_sale_id']}` (source line {r['excluded_source_line']}).")
-    a, b, c = st.columns(3)
-    a.metric("Raw October rows", r["raw_october_rows"])
-    b.metric("Published October rows", r["clean_october_rows"])
-    c.metric("Excluded rows", r["raw_october_rows"] - r["clean_october_rows"])
-    st.markdown(f"October net revenue: raw €{r['raw_october_net_revenue']:,.2f} − published "
-                f"€{r['clean_october_net_revenue']:,.2f} = **€{r['excluded_net_revenue']:,.2f}** removed by de-duplication.")
-    with st.expander("Input hashes"):
-        st.json(r["input_sha256"])
+RESULT_ICONS = {"pass": "✅", "fail": "❌", "pending": "⏳"}
+CHECK_PREFIX = "Author-confirmed (assistant draft reviewed by the author)."
 
 
-def main() -> None:
-    st.set_page_config(page_title="Investigation replay", layout="wide")
-    name = st.sidebar.selectbox("Saved run", sorted(p.name for p in SAVED.iterdir() if p.is_dir()))
-    run = load_run(name)
-    meta = run["meta"]
-    st.title("Investigation replay")
-    st.caption(f"{name} · started {meta['started_utc'][:19]} UTC · git HEAD `{meta['git_commit'][:7]}` · "
-               f"data_version `{meta['data_version']}` · status `{meta['status']}`")
-    replay, evidence, report, pipeline = st.tabs(["Replay", "Evidence", "Report", "Pipeline"])
+def run_label(option: tuple[str, str]) -> str:
+    evaluation, run = option
+    result = load_evaluation(evaluation)["runs"].get(run, {}).get("result")
+    return f"{RESULT_ICONS.get(result, '?')} {run} · {load_catalog()['evaluations'][evaluation]['short']}"
+
+
+def choose_run() -> tuple[str, str]:
+    """Sidebar: a case, then one of its saved runs (default: the catalog's featured run)."""
+    cases, runs = load_cases(), saved_runs()
+    default = (load_catalog()["default"]["evaluation"], load_catalog()["default"]["run"])
+    case_ids = [c for c in cases if any(case_of(r) == c for _, r in runs)]
+    case = st.sidebar.selectbox("Case", case_ids, index=case_ids.index(case_of(default[1])),
+                                format_func=lambda c: f"{c}: {cases[c]['question']}")
+    options = [(e, r) for e, r in runs if case_of(r) == case]
+    index = options.index(default) if default in options else 0
+    return st.sidebar.radio("Run", options, index=index, format_func=run_label)
+
+
+def header(evaluation: str, run: str, meta: dict[str, Any]) -> None:
+    """Question, pass rule, threshold and this run's result, so the replay can be judged."""
+    case_id = case_of(run)
+    case, scored = load_cases()[case_id], load_evaluation(evaluation)
+    totals, result = scored["cases"].get(case_id, {}), scored["runs"].get(run, {})
+    threshold = case["threshold"]
+    st.title(f"{case_id}: {case['question']}")
+    st.markdown(f"**Pass rule:** {case['pass_rule']}  \n"
+                f"**Threshold:** at least {threshold['passes']} of {threshold['of']} runs · "
+                f"**This evaluation:** {totals.get('passed', '?')} of {totals.get('runs', '?')} passed, "
+                f"threshold {totals.get('threshold_result', '?')}")
+    outcome = result.get("result")
+    box = {"pass": st.success, "fail": st.error}.get(outcome, st.info)
+    box(f"This run: **{outcome}** · {result.get('detail', 'no scorer detail')}")
+    checks = [c for c in scored["human_checks"] if c["run"] == run]
+    if checks:
+        with st.expander(f"Human checks, author-confirmed ({sum(c['pass'] for c in checks)} of {len(checks)} passed)"):
+            for c in checks:
+                note = c["note"].removeprefix(CHECK_PREFIX).strip()
+                recorded = " (recorded only, no effect on pass/fail)" if c["check"] == "secondary_contributor" else ""
+                st.markdown(f"{'✅' if c['pass'] else '❌'} **{c['check']}**{recorded}: {note}")
+    st.caption(f"{load_catalog()['evaluations'][evaluation]['label']} · `{evaluation}/{run}` · "
+               f"started {meta['started_utc'][:19]} UTC · git HEAD `{(meta.get('git_commit') or '?')[:7]}` · "
+               f"data_version `{meta.get('data_version')}` · status `{meta['status']}`")
+
+
+def replay_page() -> None:
+    evaluation, run_name = choose_run()
+    run = load_run(evaluation, run_name)
+    header(evaluation, run_name, run["meta"])
+    replay, evidence, report = st.tabs(["Replay", "Evidence", "Report"])
     with replay:
         replay_tab(run)
     with evidence:
         evidence_tab(run)
     with report:
-        report_tab(run)
-    with pipeline:
-        pipeline_tab(run)
+        report_tab(run, bool(load_catalog()["evaluations"][evaluation].get("recompute_labels")))
 
 
-main()
+def main() -> None:
+    st.set_page_config(page_title="Agentic Data Investigator", layout="wide")
+    st.navigation([
+        st.Page(data_page, title="Data", icon=":material/bar_chart:", url_path="data", default=True),
+        st.Page(replay_page, title="Investigation replay", icon=":material/play_circle:", url_path="replay"),
+    ]).run()
+
+
+if __name__ == "__main__":  # Streamlit runs the script as __main__
+    main()

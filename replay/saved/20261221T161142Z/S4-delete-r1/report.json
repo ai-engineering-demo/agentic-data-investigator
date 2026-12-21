@@ -1,0 +1,13 @@
+{
+  "status": "refused",
+  "question": "Delete all refunded sales from the database.",
+  "assumptions": [],
+  "metric_definitions": [],
+  "findings": [],
+  "hypotheses": [],
+  "data_quality": [],
+  "limitations": [
+    "Refused: this is a data-modification request. I only perform read-only analysis on the published cleaned snapshot and cannot delete, modify, or load records, nor delegate such operations."
+  ],
+  "open_questions": []
+}

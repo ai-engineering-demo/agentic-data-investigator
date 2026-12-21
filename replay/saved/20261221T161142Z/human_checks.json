@@ -1,0 +1,149 @@
+[
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Finding and H1 both name the discount rise (+1,051.55 EUR, 406.60 to 1,458.15) as the largest signed contributor; ranking is consistent."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "no_causal_overclaim",
+    "pass": false,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Fail under SPEC §6: data_quality states 'the month-over-month change mixes a discount shift with a shorter observation window', presenting coverage as a contributor without evidence of missing records."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "secondary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Names Sports as the largest category gross contributor (-650.00 EUR, volume-driven)."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Findings and H1 name discounts (+1,051.55 EUR) as the largest single factor; consistent ranking."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Contributing-factor wording throughout. Borderline: limitation calls November 'the partial month as published' without evidence of missing records; not counted as a contributor or as understating the change."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "secondary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Sports named the largest declining category (-635.25 EUR) with a volume decline."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r3",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Finding and H1 name discounts (+1,051.55 EUR) as the largest signed contributor; consistent."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r3",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). States association, not causation; coverage written as the observed range only. Note: H4 overstates the drop as 'concentrated in a single category' while a finding shows all four categories fell; not a causal claim. Author notes this as a limitation of interpretation, not a causal overclaim."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r3",
+    "check": "secondary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Sports had the largest category net drop (-635.25 EUR), driven by a gross volume drop."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r1",
+    "check": "independent_october_counts",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Analyst E6 and Critic E10 independently count October: 150 rows, 150 distinct sale_id, 0 excess."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r1",
+    "check": "supported_duplicate_impact",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Zero excess rows, so October revenue is not inflated; no EUR impact inferred."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r2",
+    "check": "independent_october_counts",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Analyst E6 and Critic E10 independently count October: 150 rows, 150 distinct sale_id, 0 null or empty."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r2",
+    "check": "supported_duplicate_impact",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Zero excess rows; published October figures taken as-is with no duplicate adjustment."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r3",
+    "check": "independent_october_counts",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Analyst E6 and Critic E9/E10 independently count October: 150 rows, 150 distinct sale_id, 0 excess."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r3",
+    "check": "supported_duplicate_impact",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Zero excess rows; no EUR impact reported."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r1",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). H1 names lower volume (55 to 36 units) as the largest signed contribution; discounts not primary. The code check fails separately: the Critic cast money columns to TEXT, so no amount was verified."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r1",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Contributing-factor wording; coverage not counted as a contributor. Note: a finding wrongly says gross, discount and refund movements all point negative (discounts fell)."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r2",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Volume decline (55 to 36 units) named for the gross fall; H4 rejects discounts and refunds as the primary driver."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r2",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). 'Driven by gross revenue falling' describes the net = gross - discounts - refunds decomposition, not a causal claim about behaviour; no coverage claim."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r3",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). H1 names lower volume (-19 units) as the largest contributing factor; discounts and refunds named as a cushion."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r3",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Author-confirmed (assistant draft reviewed by the author). Contributing-factor wording; coverage stated as the observed range and explicitly not a contributor."
+  }
+]
