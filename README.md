@@ -1,5 +1,7 @@
 # Agentic Data Investigator
 
+[![Offline tests](https://github.com/ai-engineering-demo/agentic-data-investigator/actions/workflows/tests.yml/badge.svg)](https://github.com/ai-engineering-demo/agentic-data-investigator/actions/workflows/tests.yml)
+
 > Three LLM agents explain a business metric from a versioned, read-only data platform, and code checks the EUR amounts in their findings against the SQL they ran.
 
 Ask *"Why did net revenue decrease in November compared with October?"*. A Lead agent plans the investigation, an Analyst queries the data through MCP tools and a Critic recomputes the claims independently. The report cites an **evidence ID** for every number, and the harness labels each EUR amount in the findings `verified` or `unverified`.
