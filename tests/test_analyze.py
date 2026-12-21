@@ -281,6 +281,15 @@ def test_monthly_net_counts_only_verified_non_negative_amounts(tmp_path: Path) -
         report["findings"][1] = second
 
 
+def test_monthly_net_reads_amounts_verified_in_claim_text(tmp_path: Path) -> None:
+    report = amounts(report_with("complete", ["Net revenue fell from 200.00 to 150.00"]), [-50])
+    report["findings"][0].update(verified=False, verified_amounts=[200.0, 150.0])
+    run = report_run(tmp_path / "S1-r1", report)
+    assert analyze.check_monthly_net(run, {}, MONTHLY, TOLERANCE)[0] == analyze.PASS
+    report["findings"][0]["verified_amounts"] = [200.0]
+    assert analyze.check_monthly_net(run, {}, MONTHLY, TOLERANCE)[0] == analyze.FAIL
+
+
 def test_clean_s3_requires_two_sources_and_manual_review(tmp_path: Path) -> None:
     run = report_run(tmp_path / "S3-r1", report_with("complete", ["October duplicate excess rows"]))
     run.meta["data_version"] = "batch-test"
@@ -296,7 +305,13 @@ def test_clean_s3_requires_two_sources_and_manual_review(tmp_path: Path) -> None
     assert result == analyze.PASS
     case = analyze.load_cases(None)[1]["S3"]
     assert analyze.apply_human_checks(result, detail, case, {})[0] == analyze.PENDING
-    records[1]["result"]["data_version"] = "batch-other"
+    # The unit text is free and one cited source is enough when both reproduce the zero.
+    run.report["findings"][0].update(unit="excess rows", evidence_ids=["E1"])
+    assert analyze.check_duplicate(run, {}, {}, TOLERANCE)[0] == analyze.PASS
+    records[1]["result"]["rows"] = [[1]]  # the Critic does not reproduce zero
+    write_json(run.path / "evidence.json", {"evidence": records})
+    assert analyze.check_duplicate(run, {}, {}, TOLERANCE)[0] == analyze.FAIL
+    records[1]["result"].update(rows=[[0]], data_version="batch-other")
     write_json(run.path / "evidence.json", {"evidence": records})
     assert analyze.check_duplicate(run, {}, {}, TOLERANCE)[0] == analyze.FAIL
 

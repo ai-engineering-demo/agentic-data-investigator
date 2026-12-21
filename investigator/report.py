@@ -159,6 +159,9 @@ def _finding_line(finding: Mapping[str, Any]) -> str:
         check = f" (verified: {' + '.join(finding['verified_by'])})"
     elif finding.get("verified") is False:
         check = " (unverified: not reproduced by both Analyst and Critic SQL)"
+    in_text = [amount for amount in finding.get("verified_amounts", []) if amount != finding["value"]]
+    if in_text:
+        check += f" (verified in text: {', '.join(f'{amount:,.2f}' for amount in in_text)})"
     return f"- {_inline(finding['claim'])}{value}{_cited(finding['evidence_ids'])}{check}"
 
 

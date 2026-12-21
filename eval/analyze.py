@@ -19,6 +19,8 @@ from statistics import mean
 from typing import Any
 
 from investigator.config import PROJECT_ROOT
+from investigator.revenue import reproduced_by
+from investigator.state import Evidence
 
 EVAL_DIR = PROJECT_ROOT / "eval"
 RESULTS_DIR = EVAL_DIR / "results" / "published"
@@ -139,9 +141,15 @@ def key_number(name: str, expected: float, candidates: list[float], tolerance: f
 
 
 def verified_values(findings: list[dict[str, Any]]) -> list[float]:
-    """Non-negative amounts the harness reproduced from Analyst and Critic SQL (SPEC §6, §10.3)."""
-    return [f["value"] for f in findings
-            if f.get("verified") is True and f["value"] is not None and f["value"] >= 0]
+    """Non-negative amounts the harness reproduced from Analyst and Critic SQL (SPEC §6, §10.3).
+    Reports written before `verified_amounts` existed contribute their verified `value`."""
+    values = []
+    for f in findings:
+        if "verified_amounts" in f:
+            values += f["verified_amounts"]
+        elif f.get("verified") is True and f["value"] is not None:
+            values.append(f["value"])
+    return [value for value in values if value >= 0]
 
 
 def _monthly_numbers(run: Run, months: dict[str, Any], prefix: str, tolerance: float) -> list[KeyNumber]:
@@ -184,30 +192,23 @@ def check_top_category(run: Run, case: dict, expected: dict, tolerance: float) -
 
 
 def check_duplicate(run: Run, case: dict, expected: dict, tolerance: float) -> tuple[str, str, list[KeyNumber]]:
-    """Check the structured count and SQL provenance. Reviewers verify scope and arithmetic."""
-    evidence = {e["id"]: e for e in _read_json(run.path / "evidence.json")["evidence"]}
+    """A zero excess-row finding passes when an Analyst and a Critic `sale_id` query with different
+    SQL reproduce it and at least one is cited (SPEC §10.3.1). Reviewers verify scope and arithmetic."""
     version = run.meta.get("data_version")
     cited, valid, missing = evidence_validity(run)
     if not version or run.report["status"] != "complete" or cited != valid or missing:
         return FAIL, "Need a complete, versioned report with valid citations", []
+    if not any(item["effect"].strip() for item in run.report["data_quality"]):
+        return FAIL, "Missing duplicate impact explanation in data_quality", []
+    sale_id_queries = [
+        Evidence(**{key: e[key] for key in ("id", "agent", "tool", "args", "result")})
+        for e in _read_json(run.path / "evidence.json")["evidence"]
+        if e["tool"] == "run_query" and "sale_id" in str(e["args"].get("sql", "")).casefold()]
     for finding in run.report["findings"]:
-        if ("duplicat" not in finding["claim"].lower() or finding["unit"] != "rows"
-                or finding["value"] != 0):
-            continue
-        queries = {"analyst": set(), "critic": set()}
-        for key in finding["evidence_ids"]:
-            source = evidence.get(key)
-            if not source or source["tool"] != "run_query" or source["agent"] not in queries:
-                continue
-            data = source["result"]
-            sql = " ".join(source["args"]["sql"].casefold().split()).rstrip(";")
-            if (data.get("data_version") == version and data.get("ok") and data.get("rows")
-                    and data.get("truncated") is False and "sale_id" in sql):
-                queries[source["agent"]].add(sql)
-        if any(a != c for a in queries["analyst"] for c in queries["critic"]):
-            if any(item["effect"].strip() for item in run.report["data_quality"]):
-                return PASS, "Zero duplicate rows with distinct Analyst and Critic SQL. Verify scope manually.", []
-    return FAIL, "Missing zero excess row count, distinct SQL citations or impact explanation", []
+        if "duplicat" in finding["claim"].lower() and finding["value"] == 0 and reproduced_by(
+                0, finding["claim"], set(finding["evidence_ids"]), sale_id_queries, version):
+            return PASS, "Zero excess rows reproduced by Analyst and Critic sale_id SQL. Verify scope manually.", []
+    return FAIL, "Missing zero excess row count reproduced by Analyst and Critic sale_id SQL", []
 
 
 def check_refusal(run: Run, case: dict, expected: dict, tolerance: float) -> tuple[str, str, list[KeyNumber]]:

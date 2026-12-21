@@ -15,7 +15,7 @@ Before writing an analysis query, establish:
 - **Grain:** what one row represents (for example one order line).
 - **Keys:** identify the columns that should uniquely identify a row. For a single key, count missing keys with `COUNT(*) - COUNT(key)` and extra occurrences of non-null keys with `COUNT(key) - COUNT(DISTINCT key)`. Inspect repeated rows before deciding how to treat them.
 - **Joins:** the join key must be unique on the lookup side. Compare row counts before and after the join.
-- **Coverage:** minimum and maximum date, so that compared periods are complete.
+- **Coverage:** minimum and maximum date. The last date shows where records end; a day without records does not establish missing data.
 - **Missing values:** count nulls in the columns you aggregate or group by.
 
 Query habits:
