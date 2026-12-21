@@ -202,7 +202,7 @@ All 11 thresholds were met. The explanation changes with scope: across all categ
 
 ![October to November net revenue fell from EUR 9,644.40 to EUR 8,065.35 overall and from EUR 1,591.00 to EUR 955.75 in Sports.](docs/images/02-s1-s7.svg)
 
-**Metrics** (counts from each evaluation's `metrics.md`, except the unverified-amount row, which is counted from the labels in each `report.json`; main + supplementary):
+**Metrics** (counts from the `metrics.md` of the [main](replay/saved/20261221T161142Z/metrics.md) and [supplementary](replay/saved/20261221T164449Z/metrics.md) evaluations, except the unverified-amount row, which is counted from the labels in each `report.json`; main + supplementary):
 
 | Field | Meaning | Formula → denominator | Value |
 | --- | --- | --- | --- |
@@ -226,6 +226,23 @@ Worked example for task success: the main `summary.json` gives S1 2 + S7 2 + 6 o
 | `20261221T003527Z` (before amount verification) | `7f30765` | 9 (S1, S3, S7) | 1/3 | 2/3 | 1/3 | not run | S1, S7 missed |
 | `20261221T140615Z` + `143203Z` | `d15e448` | 33 | 1/3 | 2/3 | 1/3 | S2 2/3, others 3/3 | S1, S7 missed |
 | `20261221T161142Z` + `164449Z` (final) | `e5bd872` | 33 | 2/3 | 3/3 | 2/3 | all 3/3 | all met |
+
+**Re-score the final evaluation offline** (no key, VPN or container). [replay/saved/](replay/saved/) holds every file of the two final evaluations: per run the trace, evidence, reports and, for S4, the row counts; per evaluation `eval.json`, `expected.json`, `human_checks.json`, and the `summary.json` and `metrics.md` that the analyzer wrote. The [analyzer](eval/analyze.py) overwrites `summary.json` and `metrics.md` in the folder it scores, so score a copy:
+
+```bash
+mkdir -p /tmp/rescore && cp -r replay/saved/20261221T161142Z /tmp/rescore/
+.venv/bin/python -m eval.analyze /tmp/rescore/20261221T161142Z
+diff replay/saved/20261221T161142Z/metrics.md /tmp/rescore/20261221T161142Z/metrics.md
+```
+
+The scores match. The diff shows only the regression line, because the copy has no earlier evaluation beside it to compare with:
+
+```text
+120c120
+< - none (compared with 20261221T153845Z)
+---
+> - not checked: no earlier summary.json
+```
 
 **What the evaluations taught.** Pass rates of S1 and S7 varied between runs of nearly identical code. Re-scoring 61 saved runs offline showed that the model usually had the right totals (30/35 S1 and 26/26 S7 reports), but only 30 of the 61 reached `complete`. In 23 of the other 31, a report was rejected for output *format*: a fixed claim string or fixed SQL column names that the gates and scorer required. The fix moved the matching into code ([verify_amounts](investigator/revenue.py)): the model writes claims in its own words and code checks each amount against both agents' SQL. Three runs per case is a small sample: with an 85% per-run pass rate, a case still misses 2/3 about 6% of the time.
 
