@@ -9,6 +9,18 @@ This is a portfolio project covering **data engineering** (validate, de-duplicat
 - **Data platform:** [mock-data-mcp](https://github.com/ai-engineering-demo/mock-data-mcp/blob/main/README.md), a Docker container that publishes DuckDB batches and serves them over MCP.
 - **Specification:** [SPEC.md](SPEC.md) holds the requirements, acceptance criteria and design rules.
 
+**Try it without a key, VPN or container.** The saved replay shows the published data and all 33 runs of the final evaluation, step by step:
+
+```bash
+git clone https://github.com/ai-engineering-demo/agentic-data-investigator.git
+cd agentic-data-investigator
+python3.14 -m venv .venv
+.venv/bin/pip install -r requirements.txt -r requirements-replay.txt
+.venv/bin/streamlit run replay/app.py --server.address 127.0.0.1 --server.port 8501
+```
+
+Open **http://127.0.0.1:8501**. [Replay and live UI](#replay-and-live-ui) describes each page; [Quick start](#quick-start) sets up live runs.
+
 ## Contents
 
 1. [What this project shows](#what-this-project-shows)
@@ -259,8 +271,8 @@ Both repositories must sit side by side: `SEED_DIR=../mock-data-mcp/data/seed` p
 ```bash
 # 1. Clone both repositories side by side
 mkdir portfolio && cd portfolio
-git clone git@github.com:ai-engineering-demo/mock-data-mcp.git
-git clone git@github.com:ai-engineering-demo/agentic-data-investigator.git
+git clone https://github.com/ai-engineering-demo/mock-data-mcp.git
+git clone https://github.com/ai-engineering-demo/agentic-data-investigator.git
 
 # 2. Publish a batch and start the data platform on 127.0.0.1:8000
 cd mock-data-mcp
