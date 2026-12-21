@@ -54,7 +54,11 @@ def load_evaluation(evaluation: str) -> dict[str, Any]:
 
 @st.cache_data
 def load_run(evaluation: str, run: str) -> dict[str, Any]:
-    folder = SAVED / evaluation / run
+    return load_run_dir(SAVED / evaluation / run)
+
+
+def load_run_dir(folder: Path) -> dict[str, Any]:
+    """Trace, evidence, report and meta of one run folder; files a run did not write come back empty."""
     lines = (folder / "trace.jsonl").read_text().splitlines()
     return {
         "trace": [json.loads(line) for line in lines if line.strip()],

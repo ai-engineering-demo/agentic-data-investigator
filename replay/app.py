@@ -1,9 +1,10 @@
-"""Offline replay of saved investigations (portfolio step 6).
+"""Replay of saved investigations (portfolio step 6), plus an optional live page.
 
-Two pages: Data (the published snapshot the agents query) and Investigation replay (pick a case and run,
+Three pages: Data (the published snapshot the agents query), Investigation replay (pick a case and run,
 see its question, pass rule and result, step through trace.jsonl, open every evidence ID and read the
-final report with verified labels). Reads only files under replay/ and eval/scenarios*.json: no
-credentials, VPN, MCP server or model calls.
+final report with verified labels) and Ask a question (live). The first two read only files under
+replay/ and eval/scenarios*.json: no credentials, VPN, MCP server or model calls. The live page runs the
+investigator CLI and needs .env, the VPN and the MCP server (see replay/live_page.py).
 
 Run from the repository root: .venv/bin/streamlit run replay/app.py --server.address 127.0.0.1
 """
@@ -25,6 +26,7 @@ from investigator.state import Evidence, InvestigationState  # noqa: E402
 from replay.catalog import (case_of, final_runs, load_cases, load_catalog, load_evaluation,  # noqa: E402
                             load_run)
 from replay.data_page import data_page  # noqa: E402
+from replay.live_page import live_page  # noqa: E402
 
 AGENTS = ("lead", "analyst", "critic")
 # Bookkeeping events that carry no step of the investigation.
@@ -356,13 +358,21 @@ def replay_page() -> None:
     evaluation, run_name = choose_run()
     run = load_run(evaluation, run_name)
     header(evaluation, run_name, run["meta"])
+    show_tabs(run, bool(load_catalog()["evaluations"][evaluation].get("recompute_labels")))
+
+
+def show_tabs(run: dict[str, Any], recompute: bool = False) -> None:
     replay, evidence, report = st.tabs(["Replay", "Evidence", "Report"])
     with replay:
         replay_tab(run)
     with evidence:
         evidence_tab(run)
     with report:
-        report_tab(run, bool(load_catalog()["evaluations"][evaluation].get("recompute_labels")))
+        report_tab(run, recompute)
+
+
+def ask_page() -> None:
+    live_page(show_tabs, title)
 
 
 def main() -> None:
@@ -370,6 +380,7 @@ def main() -> None:
     st.navigation([
         st.Page(data_page, title="Data", icon=":material/bar_chart:", url_path="data", default=True),
         st.Page(replay_page, title="Investigation replay", icon=":material/play_circle:", url_path="replay"),
+        st.Page(ask_page, title="Ask a question (live)", icon=":material/chat:", url_path="live"),
     ]).run()
 
 

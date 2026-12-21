@@ -388,12 +388,13 @@ This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
 
 ## Replaying a saved investigation
 
-**What.** [replay/app.py](replay/app.py) is a two-page Streamlit app. It reads only files in [replay/](replay/) and [eval/scenarios.json](eval/scenarios.json) / [eval/scenarios_extra.json](eval/scenarios_extra.json): no API key, VPN, MCP container or model call is needed.
+**What.** [replay/app.py](replay/app.py) is a three-page Streamlit app. The first two pages read only files in [replay/](replay/) and [eval/scenarios.json](eval/scenarios.json) / [eval/scenarios_extra.json](eval/scenarios_extra.json): no API key, VPN, MCP container or model call is needed. The third page runs a new investigation and needs them.
 
 | Page | Input | What it shows |
 | --- | --- | --- |
 | Data (opens first) | [replay/data/batch-_arur0l_/](replay/data/batch-_arur0l_/) (`sales.csv`, `products.csv`, copied from the published batch) and `reconciliation.json` | 288 order lines, 12 products, 4 categories, sale dates 2026-10-01 → 2026-11-29; net revenue €9,644.40 → €8,065.35; four bar charts (gross, discounts, refunds and net by month; net and units by category; net per sale date) with tooltips and a table view; the €240 cleaning step; the evaluation questions with their pass rules |
 | Investigation replay | [replay/saved/](replay/saved/) | choose a case, then a run (✅ pass, ❌ fail). Runs are labelled `S1 - Run1`, `S1 - Run2`, `S1 - Run3` (folder names `S1-r1` …). S1 also lists the featured run last as `S1 - Extra run · revise example`, in the same red as the revise step, with a caption saying that the final evaluation does not count it. The header shows the question, the pass rule, the threshold, the case result in that evaluation, this run's result with the scorer detail and the author-confirmed human checks. Then three tabs: Replay, Evidence and Report |
+| Ask a question (live) | a new question; `.env`, the VPN and the MCP container | runs `python -m investigator` on this machine into `runs/live/<UTC time>/` (git-ignored), shows progress from `trace.jsonl`, then the same Replay, Evidence and Report tabs. A note says to run it on your own machine: a public copy has no LLM key, so there the form is disabled and the page is only a preview |
 
 **Saved runs.** [replay/saved/catalog.json](replay/saved/catalog.json) lists the evaluations. Each folder holds `summary.json`, `human_checks.json`, `reconciliation.json` and one folder per run (`trace.jsonl`, `evidence.json`, `report.json`, `meta.json`, `eval_case.json`). Git ignores `eval/results/`, so these are copies.
 
@@ -405,7 +406,7 @@ This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
   4. The Lead delegates a corrective task (E14, E15), the Critic recomputes again (E16, E17) and returns `accept`.
   5. The report is accepted as `complete`.
 
-**How to run.** Prerequisite: steps 1 and 3 of the [quick start](#quick-start-from-a-fresh-clone) (clone, create `.venv`). The data container and `.env` are not needed.
+**How to run.** Prerequisite: steps 1 and 3 of the [quick start](#quick-start-from-a-fresh-clone) (clone, create `.venv`). The data container and `.env` are needed only for the live page.
 
 1. Open a terminal in the repository folder and install Streamlit once:
 
@@ -439,6 +440,8 @@ This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
 **Labels.** Each header shows the evaluation, start time, the git HEAD recorded by the run and `data_version`. The featured run recorded `f6a326a`; its working-tree changes were committed later as `7f30765`.
 
 **Check.** A headless Streamlit `AppTest` rendered the Data page and the replay page for all 34 saved runs without an exception. It also stepped through all 36 and 65 steps of the featured run. The four chart specifications validate with Altair, and the Data page totals match the reference figures (€9,644.40, €8,065.35; Sports €1,591.00 → €955.75).
+
+**Live page.** [replay/live_page.py](replay/live_page.py) starts the CLI in a child process with the question as one argument (no shell), so the page reads only the run's redacted files. Without a valid `.env` it shows the missing variable name (never a value) and disables the form; a session runs one question at a time, under the usual budgets. Checked on 2026-12-21: with the configuration error simulated, the form was disabled; one live S1 question through the form (`runs/live/20261221T204014Z`, MCP image built after mock-data-mcp `ea5f3d4`, `batch-_arur0l_`) ended `complete` / `submitted` in 97 s with 14 model calls and 13 tool calls, the Critic accepted, the October and November totals (9,644.40 and 8,065.35 EUR) were `verified`, and no run file contained the API key. A live question is not scored: it has no pass rule. Gap: two browser sessions can still start runs at the same time.
 
 ## Results of the submitted evaluation
 
