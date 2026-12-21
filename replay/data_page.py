@@ -50,11 +50,14 @@ def overview(sales: pd.DataFrame) -> None:
     a.metric("Order lines (sales rows)", len(sales))
     b.metric("Products", sales["product_id"].nunique())
     c.metric("Categories", sales["category"].nunique())
-    d.metric("Sale dates", f"{sales['sale_date'].min():%Y-%m-%d} → {sales['sale_date'].max():%Y-%m-%d}")
+    first, last = sales["sale_date"].min(), sales["sale_date"].max()
+    d.metric(f"Sale dates, {first:%Y}", f"{first:%b} {first.day} → {last:%b} {last.day}")
     net = sales.groupby("month")["net_revenue"].sum().round(2)
     a, b, _, _ = st.columns(4)
     a.metric("Net revenue 2026-10", f"€{net['2026-10']:,.2f}")
-    b.metric("Net revenue 2026-11", f"€{net['2026-11']:,.2f}", f"€{net['2026-11'] - net['2026-10']:,.2f}")
+    change = net["2026-11"] - net["2026-10"]
+    # The sign must lead the delta string, or Streamlit shows a decrease as a green up arrow.
+    b.metric("Net revenue 2026-11", f"€{net['2026-11']:,.2f}", f"{'-' if change < 0 else '+'}€{abs(change):,.2f}")
 
 
 def charts(sales: pd.DataFrame) -> None:
@@ -95,7 +98,7 @@ def questions() -> None:
     rows = [{"case": case_id, "question": case["question"], "pass rule": case["pass_rule"],
              "threshold": f"{case['threshold']['passes']}/{case['threshold']['of']}"}
             for case_id, case in load_cases().items()]
-    st.dataframe(pd.DataFrame(rows), hide_index=True)
+    st.table(pd.DataFrame(rows), hide_index=True)
     st.caption("Open the Investigation replay page to see how the agents answered each one.")
 
 

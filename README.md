@@ -393,12 +393,12 @@ This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
 | Page | Input | What it shows |
 | --- | --- | --- |
 | Data (opens first) | [replay/data/batch-_arur0l_/](replay/data/batch-_arur0l_/) (`sales.csv`, `products.csv`, copied from the published batch) and `reconciliation.json` | 288 order lines, 12 products, 4 categories, sale dates 2026-10-01 → 2026-11-29; net revenue €9,644.40 → €8,065.35; four bar charts (gross, discounts, refunds and net by month; net and units by category; net per sale date) with tooltips and a table view; the €240 cleaning step; the evaluation questions with their pass rules |
-| Investigation replay | [replay/saved/](replay/saved/) | choose a case, then a run (✅ pass, ❌ fail). The header shows the question, the pass rule, the threshold, the case result in that evaluation, this run's result with the scorer detail and the author-confirmed human checks. Then three tabs: Replay, Evidence and Report |
+| Investigation replay | [replay/saved/](replay/saved/) | choose a case, then a run (✅ pass, ❌ fail). Runs are labelled `S1 - Run1`, `S1 - Run2`, `S1 - Run3` (folder names `S1-r1` …). S1 also lists the featured run last as `S1 - Extra run · revise example`, in the same red as the revise step, with a caption saying that the final evaluation does not count it. The header shows the question, the pass rule, the threshold, the case result in that evaluation, this run's result with the scorer detail and the author-confirmed human checks. Then three tabs: Replay, Evidence and Report |
 
 **Saved runs.** [replay/saved/catalog.json](replay/saved/catalog.json) lists the evaluations. Each folder holds `summary.json`, `human_checks.json`, `reconciliation.json` and one folder per run (`trace.jsonl`, `evidence.json`, `report.json`, `meta.json`, `eval_case.json`). Git ignores `eval/results/`, so these are copies.
 
 - All 33 runs of the final evaluation, without selection: `20261221T161142Z` (24 main runs) and `20261221T164449Z` (9 supplementary runs), including the failed S1-r1 and S7-r1.
-- The default run, `20261221T003527Z/S1-r3` from the step 5.9 check. No S1 run of the final evaluation had a Critic `revise` followed by a new delegation, so this run is kept as the example:
+- The featured run (opens first, shown as the highlighted fourth S1 run), `20261221T003527Z/S1-r3`, from testing before the final evaluation. No run of the final evaluation had a Critic `revise` followed by a new delegation, so this run is kept as the example:
   1. The Lead delegates; the Analyst queries the data (E1–E10).
   2. The Critic recomputes (E11–E13) and returns `revise`. A FULL OUTER JOIN in Analyst E9 duplicated rows and produced declines that did not exist, for example Bluetooth Speaker −1,680.00 EUR, while the Critic's E13 shows +120.00.
   3. A gate rejects the Lead's first submission because the latest verdict is `revise`.
@@ -430,15 +430,15 @@ This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
 
 | Replay tab | Input | What it shows |
 | --- | --- | --- |
-| Replay | `trace.jsonl` | a step slider and three columns (Lead, Analyst, Critic; harness errors appear under Lead). Model calls, tool calls and orchestration steps each have their own color. Each tool call opens its SQL and result rows and is labeled sent (MCP ran it), reused (an identical earlier result returned without MCP) or refused (tool budget reached). Model calls are hidden unless switched on (the default run: 36 steps, or 65 with model calls) |
+| Replay | `trace.jsonl` | a step slider and three columns (Lead, Analyst, Critic; harness errors appear under Lead). Model calls, tool calls and orchestration steps each have their own color. When the Critic returns `revise` or `reject`, that step is bold red and a box above the slider lists the step numbers of the verdict, the gate rejection, the corrective delegation and the final accept (featured run: steps 22, 23, 24 and 34). Each tool call opens its SQL and result rows and is labeled sent (MCP ran it), reused (an identical earlier result returned without MCP) or refused (tool budget reached). Model calls are hidden unless switched on (the featured run: 36 steps, or 65 with model calls) |
 | Evidence | `evidence.json` | any evidence ID of the run: agent, purpose, SQL and result table |
 | Report | `report.json` | findings with verified labels, hypotheses, data quality, limitations and the Critic verdict sequence |
 
-**Verified labels.** Final-evaluation reports already store them. The default run's report predates step 5.11, so the page recomputes its labels with the current [verify_amounts](investigator/revenue.py) from the saved evidence and says so. Both monthly totals are `verified: E14 + E16`; "Components reconcile … = −1,579.05 EUR" stays `unverified` because its claim names no month.
+**Verified labels.** Final-evaluation reports already store them. The featured run's report predates step 5.11, so the page recomputes its labels with the current [verify_amounts](investigator/revenue.py) from the saved evidence and says so. Both monthly totals are `verified: E14 + E16`; "Components reconcile … = −1,579.05 EUR" stays `unverified` because its claim names no month.
 
-**Labels.** Each header shows the evaluation, start time, the git HEAD recorded by the run and `data_version`. The default run recorded `f6a326a`; its working-tree changes were committed later as `7f30765`.
+**Labels.** Each header shows the evaluation, start time, the git HEAD recorded by the run and `data_version`. The featured run recorded `f6a326a`; its working-tree changes were committed later as `7f30765`.
 
-**Check.** A headless Streamlit `AppTest` rendered the Data page and the replay page for all 34 saved runs without an exception. It also stepped through all 36 and 65 steps of the default run. The four chart specifications validate with Altair, and the Data page totals match the reference figures (€9,644.40, €8,065.35; Sports €1,591.00 → €955.75).
+**Check.** A headless Streamlit `AppTest` rendered the Data page and the replay page for all 34 saved runs without an exception. It also stepped through all 36 and 65 steps of the featured run. The four chart specifications validate with Altair, and the Data page totals match the reference figures (€9,644.40, €8,065.35; Sports €1,591.00 → €955.75).
 
 ## Results of the submitted evaluation
 

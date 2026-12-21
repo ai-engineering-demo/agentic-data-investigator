@@ -34,10 +34,10 @@ def case_of(run: str) -> str:
 
 
 @st.cache_data
-def saved_runs() -> list[tuple[str, str]]:
-    """(evaluation, run) for every saved run folder, catalog order first."""
-    return [(evaluation, folder.name) for evaluation in load_catalog()["evaluations"]
-            for folder in sorted((SAVED / evaluation).iterdir()) if folder.is_dir()]
+def final_runs() -> list[tuple[str, str]]:
+    """(evaluation, run) for every saved run of the final evaluation, catalog order."""
+    return [(evaluation, folder.name) for evaluation, entry in load_catalog()["evaluations"].items()
+            if entry.get("final") for folder in sorted((SAVED / evaluation).iterdir()) if folder.is_dir()]
 
 
 @st.cache_data

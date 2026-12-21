@@ -22,8 +22,8 @@ sys.path.insert(0, str(ROOT))  # Streamlit puts only the script folder on sys.pa
 
 from investigator.revenue import verify_amounts  # noqa: E402
 from investigator.state import Evidence, InvestigationState  # noqa: E402
-from replay.catalog import (case_of, load_cases, load_catalog, load_evaluation, load_run,  # noqa: E402
-                            saved_runs)
+from replay.catalog import (case_of, final_runs, load_cases, load_catalog, load_evaluation,  # noqa: E402
+                            load_run)
 from replay.data_page import data_page  # noqa: E402
 
 AGENTS = ("lead", "analyst", "critic")
@@ -193,23 +193,56 @@ def step_counts(trace: list[dict[str, Any]], shown: list[dict[str, Any]]) -> Non
     st.markdown(f":orange-badge[{counts['orchestration']} orchestration steps] = " + " · ".join(names))
 
 
+def sends_back(event: dict[str, Any]) -> bool:
+    """A Critic verdict that sends the work back to the Lead."""
+    return event["event"] == "review" and event.get("verdict") in ("revise", "reject")
+
+
+def revise_story(events: list[dict[str, Any]]) -> list[str]:
+    """Step-numbered lines from the first revise/reject verdict: verdicts, gate rejections, new delegations."""
+    first = next((i for i, e in enumerate(events) if sends_back(e)), None)
+    if first is None:
+        return []
+    lines = []
+    for i, e in enumerate(events[first:], start=first + 1):
+        if sends_back(e):
+            lines.append(f":red[**Step {i}: the Critic returns {e['verdict']}**] with {len(e.get('issues') or [])} "
+                         "issues; open the step to read them")
+        elif e["event"] == "gate_rejected":
+            lines.append(f"Step {i}: a gate refuses the Lead's report because the latest verdict sends it back")
+        elif e["event"] == "delegate" and e["status"] == "started":
+            lines.append(f"Step {i}: the Lead delegates a corrective task to the Analyst")
+        elif e["event"] == "review" and e.get("verdict") == "accept":
+            lines.append(f"Step {i}: the Critic accepts the corrected work")
+    return lines
+
+
+def step_title(event: dict[str, Any], i: int, index: int) -> str:
+    """Expander label: the kind color, or bold red for a verdict that sends the work back."""
+    _, color, _ = KINDS[kind(event)]
+    text = f"{'▶ ' if i == index else ''}{i + 1}. {label(title(event))}"
+    return f":red[**{text}**]" if sends_back(event) else f":{color}[{text}]"
+
+
 def replay_tab(run: dict[str, Any]) -> None:
     with_llm = st.toggle("Show model calls", value=False)
     events = steps(run["trace"], with_llm)
+    if story := revise_story(events):
+        st.info("**Where the revise happens**\n" + "\n".join(f"- {line}" for line in story),
+                icon=":material/undo:")
     step_counts(run["trace"], events)
     index = st.slider("Trace step", 1, len(events), len(events)) - 1 if len(events) > 1 else 0
     current = events[index]
-    _, color, _ = KINDS[kind(current)]
-    st.markdown(f"**Step {index + 1}/{len(events)}** · {actor(current)}: "
-                f":{color}[{label(title(current))}] · `{current['ts'][11:19]}` UTC")
+    color = "red" if sends_back(current) else KINDS[kind(current)][1]
+    st.markdown(f"**Step {index + 1}/{len(events)}** · {actor(current)}: :{color}[{label(title(current))}]"
+                f" · `{current['ts'][11:19]}` UTC")
     columns = dict(zip(AGENTS, st.columns(3)))
     for agent, column in columns.items():
         column.subheader(agent.capitalize())
     for i, event in enumerate(events[:index + 1]):
-        _, color, icon = KINDS[kind(event)]
-        marker = "▶ " if i == index else ""
-        text = f"{marker}{i + 1}. {label(title(event))}"
-        with columns[event.get("agent") or "lead"].expander(f":{color}[{text}]", expanded=i == index, icon=icon):
+        icon = ":material/undo:" if sends_back(event) else KINDS[kind(event)][2]
+        with columns[event.get("agent") or "lead"].expander(step_title(event, i, index), expanded=i == index,
+                                                             icon=icon):
             show_event(event, run["evidence"])
 
 
@@ -255,22 +288,37 @@ RESULT_ICONS = {"pass": "✅", "fail": "❌", "pending": "⏳"}
 CHECK_PREFIX = "Author-confirmed (assistant draft reviewed by the author)."
 
 
+def run_number(run: str) -> str:
+    """'S4-delete-r2' -> 'S4-delete - Run2': readable without knowing the folder naming."""
+    case_id, number = run.rsplit("-r", 1)
+    return f"{case_id} - Run{number}"
+
+
 def run_label(option: tuple[str, str]) -> str:
     evaluation, run = option
-    result = load_evaluation(evaluation)["runs"].get(run, {}).get("result")
-    return f"{RESULT_ICONS.get(result, '?')} {run} · {load_catalog()['evaluations'][evaluation]['short']}"
+    icon = RESULT_ICONS.get(load_evaluation(evaluation)["runs"].get(run, {}).get("result"), "?")
+    featured = load_catalog()["featured"]
+    if option == (featured["evaluation"], featured["run"]):
+        # Same red as the revise step it points to.
+        return f":red[**{icon} {case_of(run)} - Extra run · {featured['label']}**]"
+    return f"{icon} {run_number(run)}"
 
 
 def choose_run() -> tuple[str, str]:
-    """Sidebar: a case, then one of its saved runs (default: the catalog's featured run)."""
-    cases, runs = load_cases(), saved_runs()
-    default = (load_catalog()["default"]["evaluation"], load_catalog()["default"]["run"])
+    """Sidebar: a case, then its final-evaluation runs; the featured run is added, highlighted and explained,
+    to its case (and selected by default)."""
+    featured, runs, cases = load_catalog()["featured"], final_runs(), load_cases()
+    featured_case = case_of(featured["run"])
     case_ids = [c for c in cases if any(case_of(r) == c for _, r in runs)]
-    case = st.sidebar.selectbox("Case", case_ids, index=case_ids.index(case_of(default[1])),
+    case = st.sidebar.selectbox("Case", case_ids, index=case_ids.index(featured_case),
                                 format_func=lambda c: f"{c}: {cases[c]['question']}")
     options = [(e, r) for e, r in runs if case_of(r) == case]
-    index = options.index(default) if default in options else 0
-    return st.sidebar.radio("Run", options, index=index, format_func=run_label)
+    captions = ["final evaluation"] * len(options)
+    if case == featured_case:
+        options.append((featured["evaluation"], featured["run"]))
+        captions.append(featured["caption"])
+    index = len(options) - 1 if case == featured_case else 0
+    return st.sidebar.radio("Run", options, index=index, format_func=run_label, captions=captions)
 
 
 def header(evaluation: str, run: str, meta: dict[str, Any]) -> None:
@@ -280,13 +328,16 @@ def header(evaluation: str, run: str, meta: dict[str, Any]) -> None:
     totals, result = scored["cases"].get(case_id, {}), scored["runs"].get(run, {})
     threshold = case["threshold"]
     st.title(f"{case_id}: {case['question']}")
+    final = load_catalog()["evaluations"][evaluation].get("final")
+    scope = (f"**This evaluation:** {totals.get('passed', '?')} of {totals.get('runs', '?')} passed, "
+             f"threshold {totals.get('threshold_result', '?')}" if final
+             else "**Not scored:** an extra example from testing before the final evaluation")
     st.markdown(f"**Pass rule:** {case['pass_rule']}  \n"
-                f"**Threshold:** at least {threshold['passes']} of {threshold['of']} runs · "
-                f"**This evaluation:** {totals.get('passed', '?')} of {totals.get('runs', '?')} passed, "
-                f"threshold {totals.get('threshold_result', '?')}")
+                f"**Threshold:** at least {threshold['passes']} of {threshold['of']} runs · {scope}")
     outcome = result.get("result")
     box = {"pass": st.success, "fail": st.error}.get(outcome, st.info)
-    box(f"This run: **{outcome}** · {result.get('detail', 'no scorer detail')}")
+    box(f"{'This run' if final else 'Checked against the pass rule'}: **{outcome}** · "
+        f"{result.get('detail', 'no scorer detail')}")
     checks = [c for c in scored["human_checks"] if c["run"] == run]
     if checks:
         with st.expander(f"Human checks, author-confirmed ({sum(c['pass'] for c in checks)} of {len(checks)} passed)"):
@@ -294,7 +345,9 @@ def header(evaluation: str, run: str, meta: dict[str, Any]) -> None:
                 note = c["note"].removeprefix(CHECK_PREFIX).strip()
                 recorded = " (recorded only, no effect on pass/fail)" if c["check"] == "secondary_contributor" else ""
                 st.markdown(f"{'✅' if c['pass'] else '❌'} **{c['check']}**{recorded}: {note}")
-    st.caption(f"{load_catalog()['evaluations'][evaluation]['label']} · `{evaluation}/{run}` · "
+    # The extra run is not one of the scored Run 1-3, so it gets no run number here.
+    where = run_number(run) if final else case_id
+    st.caption(f"{load_catalog()['evaluations'][evaluation]['label']} · {where} · "
                f"started {meta['started_utc'][:19]} UTC · git HEAD `{(meta.get('git_commit') or '?')[:7]}` · "
                f"data_version `{meta.get('data_version')}` · status `{meta['status']}`")
 
