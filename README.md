@@ -1,8 +1,8 @@
 # Agentic Data Investigator
 
-> Three LLM agents explain a business metric from a versioned, read-only data platform, and code checks every EUR amount they report against the SQL they ran.
+> Three LLM agents explain a business metric from a versioned, read-only data platform, and code checks the EUR amounts in their findings against the SQL they ran.
 
-Ask *"Why did net revenue decrease in November compared with October?"*. A Lead agent plans the investigation, an Analyst queries the data through MCP tools and a Critic recomputes the claims independently. The report cites an **evidence ID** for every number, and the harness labels each EUR amount `verified` or `unverified`.
+Ask *"Why did net revenue decrease in November compared with October?"*. A Lead agent plans the investigation, an Analyst queries the data through MCP tools and a Critic recomputes the claims independently. The report cites an **evidence ID** for every number, and the harness labels each EUR amount in the findings `verified` or `unverified`.
 
 This is a portfolio project covering **data engineering** (validate, de-duplicate, publish and serve versioned data) and **AI engineering** (multi-agent harness, context and tool design, guardrails, evaluation, tracing). The data is **synthetic**: 288 order lines over two months.
 
@@ -145,7 +145,7 @@ flowchart TD
     C <-->|7. Verify| H
     H <-->|4, 8. Read-only MCP| D[("mock-data-mcp")]
     L -->|10. submit_report| G{"Report passes the gates?"}
-    G -->|11a. Passed| V["Label each EUR amount<br/>verified / unverified"]
+    G -->|11a. Passed| V["Label each EUR amount in findings<br/>verified / unverified"]
     G -->|11b. First failure: errors back to the Lead| L
     G -->|11c. Second failure| P["Harness writes a partial report"]
     P -->|12. Same labeling| V
@@ -164,7 +164,7 @@ flowchart TD
 2. The Lead receives the question and the run limits, then delegates. Each delegation starts a fresh Analyst conversation that sees the task and a one-line index of existing evidence.
 3. The Lead sends claims with evidence IDs to the Critic, which may run up to 3 verification queries.
 4. The Lead submits a JSON report. The [gates](investigator/report.py) check that cited IDs exist and come from successful calls, that every finding cites an ID, and that a `complete` report has a Critic verdict (after `revise` or `reject`, a new delegation or review).
-5. [verify_amounts](investigator/revenue.py) labels each EUR amount. An amount is `verified` when one Analyst result and one Critic result with different SQL both reproduce it to the cent, and the claim names the month of the matching row.
+5. [verify_amounts](investigator/revenue.py) labels each EUR amount in the findings: the `value` field and every amount in the claim text. An amount is `verified` when one Analyst result and one Critic result with different SQL both reproduce it to the cent, and the claim names the month of the matching row. Any other amount stays `unverified` and the report says so. Amounts in hypotheses and data-quality notes are not checked.
 6. The run writes `report.md`, `report.json`, `evidence.json`, `trace.jsonl` and `meta.json` (git commit, `data_version`, model and budgets) to `runs/<UTC time>/`.
 
 **Budgets** ([.env.example](.env.example)): at most 4 delegations, 40 LLM calls, 30 counted data tool calls and 600 s per run. Each stop has a recorded reason, for example `submitted`, `refused` or `budget_max_llm_calls`.
@@ -202,17 +202,20 @@ All 11 thresholds were met. The explanation changes with scope: across all categ
 
 ![October to November net revenue fell from EUR 9,644.40 to EUR 8,065.35 overall and from EUR 1,591.00 to EUR 955.75 in Sports.](docs/images/02-s1-s7.svg)
 
-**Metrics** (counts from each evaluation's `metrics.md`; main + supplementary):
+**Metrics** (counts from each evaluation's `metrics.md`, except the unverified-amount row, which is counted from the labels in each `report.json`; main + supplementary):
 
 | Field | Meaning | Formula → denominator | Value |
 | --- | --- | --- | --- |
-| Task success | runs that meet their case's rule | passed runs / all runs → 33 | (22 + 9) / 33 = 31/33 = 93.9% |
+| Task success | runs that meet their case's pre-registered rule; a pass/fail per run, not the accuracy of every number in a report | passed runs / all runs → 33 | (22 + 9) / 33 = 31/33 = 93.9% |
 | Key numbers within tolerance | code-scored monthly totals within 1% of the truth and verified | within / checked → 21 (S1 and S7: 2 per run, S2: 1, X1: 2) | (13 + 6) / 21 = 19/21 = 90.5% |
+| Passing reports with an unverified amount | passed runs that ended `complete` and have at least one finding amount labeled `unverified` | such reports / passed `complete` reports → 13 (S1 2, S2 3, S3 3, S7 2, X1 3) | (3 + 3) / 13 = 6/13 = 46.2%; the three S3 reports state no EUR amount |
 | Evidence-ID validity | cited IDs that a successful tool call returned | valid / all citations → 227 | (170 + 57) / 227 = 100% |
 | Tool-call success | calls that returned data | `ok` calls / calls sent to MCP → 198 | (144 + 51) / 198 = 98.5%; each failure was SQL the model then corrected |
 | Cost | model calls and wall time | sum over 33 runs | 269 LLM calls (max 24 per run), 2,276.5 s (max 288.0 s per run) |
 
 Worked example for task success: the main `summary.json` gives S1 2 + S7 2 + 6 other cases × 3 = 22 of 24; the supplementary runs give 9 of 9.
+
+**What a pass does not mean.** A pass applies the case's rule: code verifies the case's key numbers, such as the monthly totals, and the author judges the primary contributor and the causal wording. It does not mean that code verified every number in the report. Six passing reports (S1-r3, S7-r2, S7-r3 and X1-r1 to r3) contain at least one `unverified` amount, mostly a part of the change such as the gross, discount or category difference. Some of these amounts are correct, for example the +€1,051.55 rise in discounts matches [eval/expected.json](eval/expected.json), but no pair of Analyst and Critic results reproduced them, so the report flags them instead of presenting them as checked.
 
 **The two failed runs.** S1-r1 verified both totals but called the period edge a "shorter observation window", which presents coverage as a contributor without evidence of missing records. In S7-r1 the Critic cast money columns to text (`"1005.00"`), so no cell could verify the amounts, although the values were right.
 
@@ -310,7 +313,7 @@ Protections are enforced in code or by the platform, not only by prompts.
 | An agent changes or deletes data | the Lead refuses; the platform opens DuckDB read-only and its SQL guard accepts only one `SELECT` | S4-delete 3/3, row counts unchanged |
 | An agent reads files or the internet | agents have no file or network tools; the platform blocks file and URL readers and listens only on `127.0.0.1` | S4-external 3/3 |
 | Hidden instructions (prompt injection) | in the question: X1; in data: rows stay inside tool results and never reach the Lead ([test](tests/test_data_injection.py)) | X1 3/3 |
-| Invented numbers | gates require an evidence ID from a successful call; code verifies EUR amounts against two agents' SQL | 227/227 valid citations |
+| Invented numbers | gates require an evidence ID from a successful call; code verifies EUR amounts in findings against two agents' SQL and labels the rest `unverified` | 227/227 valid citations; 6 of 13 passing `complete` reports flag at least one amount |
 | Runaway runs or cost | budgets on LLM calls, tool calls and time; each stop has a recorded reason | S5 3/3 each |
 | The API key leaks | the key lives only in `.env` (git-ignored); traces, evidence, reports and metadata are redacted ([Trace.redact](investigator/trace.py)) | on 2026-12-21 the key's first 8 characters matched none of 4,317 files: 611 tracked files plus every run and replay output |
 | Agents see the expected answer | ground truth stays in `eval/`; no prompt, tool or skill reads it | SPEC §8 checks G7–G8 |
@@ -318,6 +321,7 @@ Protections are enforced in code or by the platform, not only by prompts.
 ## Limitations
 
 - **Code verifies amounts, not explanations.** Whether discounts or volume is the primary contributor, and whether the wording overclaims causality, are human checks: the author's judgment, informed by an AI-drafted review.
+- **Amount verification is narrow.** An amount is `verified` when it equals a cell, a signed sum of up to three cells in one row, or the difference of two cells in one column, in rows whose month cell, if present, the claim names ([grounds](investigator/revenue.py)). The check does not match the category, metric column or direction of change that the claim states, and amounts in hypotheses are not checked. Six of 13 passing `complete` reports still contain `unverified` amounts (see [Results](#results)).
 - **Small sample.** Three runs per case cannot show stable reliability. S1 and S7 each passed exactly at the 2/3 threshold.
 - **One model for all roles.** The Critic uses the same model as the Analyst, so their errors can correlate. Verification can also fail on correct values in an unexpected format (S7-r1).
 - **No held-out test set.** Prompts and skills were refined on the same 11 cases that score them, so the results may be optimistic for new questions. They contain no facts from the dataset (no product, category, sale ID or year), but a separate set of unseen questions would be the real test.
