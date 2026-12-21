@@ -109,7 +109,9 @@ def test_evidence_file_holds_what_the_worker_received(tmp_path: Path) -> None:
     assert tool_outputs(fake, "analyst") == [evidence["result"]]
     assert evidence["result"] == {"data_version": "batch-example", "ok": True, "evidence_id": "E1", "columns": ["n"], "rows": [[0], [1]],
                                   "row_count": MANY_ROWS, "truncated": True}
-    assert tool_outputs(fake, "critic") == [{**evidence["result"], "reused": True}]
+    reused = tool_outputs(fake, "critic")
+    assert reused == [{**evidence["result"], "reused": True, "note": reused[0]["note"]}]
+    assert "reused, not counted" in reused[0]["note"]
 
     # Same evidence IDs as the successful calls sent to MCP; writing the file sent nothing to MCP.
     sent = [e for e in of_type(events, "tool_call") if e["latency_ms"] is not None]

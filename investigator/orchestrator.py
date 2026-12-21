@@ -45,7 +45,6 @@ from investigator.context_limits import check_question
 from investigator.llm import agent_model, build_chat_client
 from investigator.mcp_tools import McpTools, PlatformUnavailable, open_mcp_tools
 from investigator.report import format_issue, render_markdown
-from investigator.pair_counts import pair_errors
 from investigator.revenue import revenue_errors
 from investigator.state import Counters, InvestigationState
 from investigator.trace import Trace
@@ -124,7 +123,6 @@ async def investigate(
     report = accepted if accepted is not None else harness_report(state)
     if accepted is None:
         report["limitations"].extend(revenue_errors(report, state))
-        report["limitations"].extend(pair_errors(report, state))
 
     # Every run file gets the trace's redaction: model text, SQL and data values can hold the key (SPEC §5).
     _write_evidence(run_dir, state, trace)

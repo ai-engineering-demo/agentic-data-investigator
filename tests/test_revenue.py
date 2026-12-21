@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from investigator.revenue import missing_monthly_columns, monthly_sources, revenue_errors
+from investigator.revenue import missing_monthly_columns, monthly_sources, prose_amounts, revenue_errors
 from investigator.state import Evidence, InvestigationState, Verdict
 
 
@@ -165,3 +165,12 @@ def test_monthly_sources_show_missing_columns_without_claiming_verification(stat
     assert monthly_sources(state) == {"E1": "analyst missing currency", "E2": "critic monthly columns present"}
     state.evidence["E2"].result["truncated"] = True
     assert "E2" not in monthly_sources(state)
+
+
+def test_prose_amounts_are_removed_only_beside_canonical_claims() -> None:
+    canonical = {"claim": "net_revenue | 2024-02 | ALL", "value": 0.8, "unit": "EUR", "evidence_ids": ["E1"]}
+    prose = {"claim": "Net revenue was 0.80 EUR in February", "value": 0.8, "unit": "EUR", "evidence_ids": ["E1"]}
+    count = {"claim": "Duplicate excess rows", "value": 0, "unit": "rows", "evidence_ids": ["E1"]}
+    assert prose_amounts({"findings": [canonical, prose, count]}) == [1]
+    # Without a canonical claim the answer would vanish, so nothing is removed and the gate rejects.
+    assert prose_amounts({"findings": [prose, count]}) == []

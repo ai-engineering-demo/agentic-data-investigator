@@ -258,25 +258,44 @@ def _reviewed_pair(finding: Mapping[str, Any], state: InvestigationState) -> lis
     return []
 
 
+def _canonical(claim: str) -> bool:
+    return claim.startswith(("net_revenue |", "net_revenue_change |"))
+
+
+def _needs_check(finding: Mapping[str, Any]) -> bool:
+    """A finding that states a revenue or duplicate amount must be verified against SQL."""
+    claim, unit = finding["claim"], finding["unit"]
+    count = "duplicat" in claim.casefold() and unit.casefold() in _COUNT_UNITS
+    # Describing unavailable data is not an amount. Keep malformed numeric claims fail-closed.
+    qualitative = finding["value"] is None and not unit and not re.search(r"\d", claim)
+    gross_breakdown = (
+        bool(_GROSS_REVENUE.search(claim))
+        and " | " not in claim
+        and "net" not in claim.casefold()
+    )
+    return _canonical(claim) or duplicate_amount(finding) or (
+        bool(_REVENUE.search(claim)) and not count and not qualitative and not gross_breakdown
+    )
+
+
+def prose_amounts(report: Mapping[str, Any]) -> list[int]:
+    """Indexes of findings that state a checked amount outside the canonical claim format.
+    Code cannot match prose to SQL, so these are removed rather than trusted. Without a canonical
+    claim nothing is returned: the gate then rejects the report instead of hiding its answer."""
+    findings = report["findings"]
+    if not any(_canonical(finding["claim"]) for finding in findings):
+        return []
+    return [index for index, finding in enumerate(findings)
+            if _needs_check(finding) and not _canonical(finding["claim"])]
+
+
 def revenue_errors(report: Mapping[str, Any], state: InvestigationState) -> list[str]:
     """Return explicit reasons for unverified monthly revenue findings in a schema-valid report."""
     errors = []
     for index, finding in enumerate(report["findings"]):
-        claim, unit = finding["claim"], finding["unit"]
-        count = "duplicat" in claim.casefold() and unit.casefold() in _COUNT_UNITS
-        # Describing unavailable data is not an amount. Keep malformed numeric claims fail-closed.
-        qualitative = finding["value"] is None and not unit and not re.search(r"\d", claim)
-        canonical = claim.startswith(("net_revenue |", "net_revenue_change |"))
-        gross_breakdown = (
-            bool(_GROSS_REVENUE.search(claim))
-            and " | " not in claim
-            and "net" not in claim.casefold()
-        )
-        needs_check = canonical or duplicate_amount(finding) or (
-            bool(_REVENUE.search(claim)) and not count and not qualitative and not gross_breakdown
-        )
-        if not needs_check:
+        if not _needs_check(finding):
             continue
+        canonical = _canonical(finding["claim"])
         try:
             _verify(finding, state)
         except ValueError as exc:

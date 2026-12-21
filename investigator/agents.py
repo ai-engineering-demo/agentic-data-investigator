@@ -31,9 +31,8 @@ from investigator.context_limits import check_context
 from investigator.llm import error_fields, is_transient, probe
 from investigator.mcp_tools import PlatformUnavailable
 from investigator.report import OBJECT_LISTS, TEXT, TEXT_LIST, _field_errors, _one_of, gate_errors, parse_report
-from investigator.pair_counts import PAIR_SQL, mentions_pairs, pair_errors
 from investigator.revenue import (
-    duplicate_amount, monthly_sources, monthly_suggestions, revenue_errors, verified_monthly_findings,
+    duplicate_amount, monthly_sources, monthly_suggestions, prose_amounts, revenue_errors, verified_monthly_findings,
 )
 from investigator.skills import load_skills
 from investigator.state import AnalystResult, Finding, InvestigationState, Issue, Verdict
@@ -222,16 +221,6 @@ def build_agent(
 ) -> Agent:
     """One agent: its prompt + skills as instructions, its tools, and the call-counting middleware."""
     instructions = _instructions(agent, trace)
-    extra = (PROMPTS_DIR / "portfolio" / f"{agent}.txt").read_text(encoding="utf-8")
-    instructions += "\n\n# Snapshot rules (take precedence over general guidance)\n" + extra
-    if mentions_pairs(state.question):
-        instructions += (f"\nFor explicitly requested whole-snapshot pair counts use: {PAIR_SQL}. "
-                         "Report repeated_pairs (pairs) or pair_excess_rows (rows) with one SQL ID.")
-    instructions += ("\nSales lines are keyed by sale_id alone. Repeated order/product combinations "
-                     "do not establish duplicate sales. Verify null keys and count excess sale IDs "
-                     "for the requested period independently.")
-    if not re.search(r"\b(?:19|20)\d{2}\b", state.question):
-        instructions += "\nNo year specified. Discover available years before choosing dates. Never guess a year."
     return Agent(
         client,
         instructions,
@@ -684,6 +673,18 @@ def budget_plan(settings: Settings) -> str:
     )
 
 
+def remove_prose_amounts(report: dict[str, Any]) -> list[str]:
+    """Drop prose amounts that supplement verified claims (fail closed without rejecting the report)."""
+    drop = set(prose_amounts(report))
+    if not drop:
+        return []
+    removed = [item["claim"] for index, item in enumerate(report["findings"]) if index in drop]
+    report["findings"] = [item for index, item in enumerate(report["findings"]) if index not in drop]
+    report["limitations"].append(f"The harness removed {len(removed)} finding(s) that stated amounts outside "
+                                 "the verified claim format; code cannot check them against SQL.")
+    return removed
+
+
 def _asks_for_attribution(question: str) -> bool:
     """Route English attribution requests to a metadata-only first delegation."""
     return bool(re.search(
@@ -862,19 +863,22 @@ class LeadTools:
         if self._state.stop_reason is not None:
             return f"rejected: the run is stopping ({self._state.stop_reason})."
         defaulted: list[str] = []
+        removed: list[str] = []
         report, errors = parse_report(report_json, defaulted_fields=defaulted, monthly=self._state.verified_draft)
         if report is not None:
+            removed = remove_prose_amounts(report)
             errors = gate_errors(report, self._state)
             unverified = revenue_errors(report, self._state)
-            unverified.extend(pair_errors(report, self._state))
             if report["status"] == "complete":
                 if errors or unverified:
                     # Each saved finding must independently pass even when another citation fails.
                     for item in verified_monthly_findings(report, self._state):
                         self._state.verified_draft.setdefault(item.claim, item)
                 errors.extend(unverified)
-                if not self._state.data_version or not report["findings"]:
-                    errors.append("Complete reports require versioned data and findings.")
+                if not self._state.data_version:
+                    errors.append("Complete reports require versioned data.")
+                if not report["findings"]:
+                    errors.append("Complete reports require findings.")
             else:
                 report["limitations"].extend(unverified)
         if not errors:
@@ -882,7 +886,7 @@ class LeadTools:
             self._state.stop_reason = REFUSED if report["status"] == "refused" else SUBMITTED
             self._trace.write("submit", agent="lead", tool="submit_report", status="accepted",
                               report_status=report["status"], stop_reason=self._state.stop_reason,
-                              counters=self._counters(), defaulted_fields=defaulted)
+                              counters=self._counters(), defaulted_fields=defaulted, removed_findings=removed)
             return "accepted"
         self._state.gate_rejections.append("; ".join(errors))
         last = len(self._state.gate_rejections) >= MAX_GATE_FAILURES
@@ -890,7 +894,7 @@ class LeadTools:
             self._state.stop_reason = GATE_REJECTED
         self._trace.write("gate_rejected", agent="lead", tool="submit_report", status="rejected", errors=errors,
                           rejections=len(self._state.gate_rejections), stop_reason=self._state.stop_reason,
-                          counters=self._counters())
+                          counters=self._counters(), removed_findings=removed)
         if last:
             return f"rejected: {'; '.join(errors)}. Second rejected report: the run stops with a partial report."
         guidance = ""
