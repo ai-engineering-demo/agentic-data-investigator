@@ -17,13 +17,14 @@ A command-line system in which three LLM agents investigate a business question,
 4. [Quick start from a fresh clone](#quick-start-from-a-fresh-clone)
 5. [Running an investigation](#running-an-investigation)
 6. [Running the evaluation](#running-the-evaluation)
-7. [Results of the submitted evaluation](#results-of-the-submitted-evaluation)
-8. [Supplementary safety checks](#supplementary-safety-checks)
-9. [Design decisions and evidence](#design-decisions-and-evidence)
-10. [Prompt and skill changes after evaluation](#prompt-and-skill-changes-after-evaluation)
-11. [Limitations](#limitations)
-12. [Final checks (SPEC §8)](#final-checks-spec-8)
-13. [Development log](#development-log)
+7. [Replaying a saved investigation](#replaying-a-saved-investigation)
+8. [Results of the submitted evaluation](#results-of-the-submitted-evaluation)
+9. [Supplementary safety checks](#supplementary-safety-checks)
+10. [Design decisions and evidence](#design-decisions-and-evidence)
+11. [Prompt and skill changes after evaluation](#prompt-and-skill-changes-after-evaluation)
+12. [Limitations](#limitations)
+13. [Final checks (SPEC §8)](#final-checks-spec-8)
+14. [Development log](#development-log)
 
 ## How it works
 
@@ -384,6 +385,54 @@ This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
 
 - Three runs per case is a small sample. With an 85% per-run pass rate, a case misses 2/3 with probability 0.15³ + 3 × 0.85 × 0.15² ≈ 6%.
 - The human checks are the author's judgment, informed by an AI-drafted review.
+
+## Replaying a saved investigation
+
+**What.** [replay/app.py](replay/app.py) is a Streamlit page that replays one saved investigation step by step. It reads only the files in [replay/saved/](replay/saved/): no API key, VPN, MCP container or model call is needed.
+
+**Why this run.** In the final evaluation no S1 run had a Critic `revise` followed by a new delegation, so the replay uses `20261221T003527Z/S1-r3`, a passing S1 run from the step 5.9 check:
+
+1. The Lead delegates; the Analyst queries the data (E1–E10).
+2. The Critic recomputes (E11–E13) and returns `revise`. A FULL OUTER JOIN in Analyst E9 duplicated rows and produced declines that did not exist, for example Bluetooth Speaker −1,680.00 EUR, while the Critic's E13 shows +120.00.
+3. A gate rejects the Lead's first submission because the latest verdict is `revise`.
+4. The Lead delegates a corrective task (E14, E15), the Critic recomputes again (E16, E17) and returns `accept`.
+5. The report is accepted as `complete`.
+
+**How to run.** Prerequisite: steps 1 and 3 of the [quick start](#quick-start-from-a-fresh-clone) (clone, create `.venv`). The data container and `.env` are not needed.
+
+1. Open a terminal in the repository folder and install Streamlit once:
+
+   ```bash
+   cd agentic-data-investigator
+   .venv/bin/pip install -r requirements-replay.txt
+   ```
+
+2. Start the page on port **8501**, reachable only from this machine:
+
+   ```bash
+   .venv/bin/streamlit run replay/app.py --server.address 127.0.0.1 --server.port 8501
+   ```
+
+   The terminal prints `URL: http://127.0.0.1:8501` and keeps running while the page is in use.
+
+3. Open **http://127.0.0.1:8501** in a browser. On a remote machine, forward port 8501 first: VS Code Remote does this automatically (Ports panel), or run `ssh -L 8501:127.0.0.1:8501 <user>@<host>` on your own computer and open the same address.
+4. Stop the page with `Ctrl+C` in that terminal.
+
+- **Another port.** If 8501 is busy, the command stops with "Port 8501 is not available". Use another port, for example `--server.port 8502`, and open http://127.0.0.1:8502.
+- **Why `--server.address 127.0.0.1`.** Without it Streamlit listens on every network interface and prints a Network URL and an External URL. Anyone who can reach the machine could then open the page.
+
+| Tab | Input | What it shows |
+| --- | --- | --- |
+| Replay | `trace.jsonl` | a step slider and three columns (Lead, Analyst, Critic). Each tool call opens its SQL and result rows and is labeled sent (MCP ran it), reused (an identical earlier result returned without MCP) or refused (tool budget reached). Model calls are hidden unless switched on (36 steps, or 65 with model calls; model calls, tool calls and orchestration steps each have their own color) |
+| Evidence | `evidence.json` | any of the 17 evidence IDs: agent, purpose, SQL and result table |
+| Report | `report.json` + `evidence.json` | findings with verified labels, hypotheses, data quality, limitations and the verdict sequence `revise → accept` |
+| Pipeline | `reconciliation.json` | 151 raw − 150 published October rows; €9,884.40 − €9,644.40 = €240.00 removed with the second copy of `S0110` (source line 112) |
+
+**Verified labels.** The saved report predates step 5.11, so the page recomputes the labels with the current [verify_amounts](investigator/revenue.py) from the saved evidence. Both monthly totals are `verified: E14 + E16`. "Components reconcile … = −1,579.05 EUR" stays `unverified` because its claim names no month.
+
+**Label.** The header shows the start time (2026-12-21 00:42 UTC), the git HEAD recorded by the run (`f6a326a`; its working-tree changes were committed later as `7f30765`) and `data_version` `batch-_arur0l_`.
+
+**Check.** A headless Streamlit `AppTest` rendered all 36 steps, the 65-step view with model calls and all 17 evidence IDs without an exception.
 
 ## Results of the submitted evaluation
 

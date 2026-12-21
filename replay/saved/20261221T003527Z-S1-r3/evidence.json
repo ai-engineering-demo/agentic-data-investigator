@@ -1,0 +1,1506 @@
+{
+  "run_id": "S1-r3",
+  "evidence": [
+    {
+      "id": "E1",
+      "agent": "analyst",
+      "tool": "list_tables",
+      "args": {},
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E1",
+        "tables": [
+          {
+            "name": "products",
+            "description": "One row per product: identifier, name and category."
+          },
+          {
+            "name": "sales",
+            "description": "One row per order line (October and November 2026); money values in EUR. Per line: gross_revenue = quantity * unit_price; net_revenue = quantity * unit_price - discount_amount - refund_amount. Totals are sums of the per-line values."
+          }
+        ],
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E2",
+      "agent": "analyst",
+      "tool": "get_table_schema",
+      "args": {
+        "table": "sales"
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E2",
+        "table": "sales",
+        "description": "One row per order line (October and November 2026); money values in EUR. Per line: gross_revenue = quantity * unit_price; net_revenue = quantity * unit_price - discount_amount - refund_amount. Totals are sums of the per-line values.",
+        "columns": [
+          {
+            "name": "sale_id",
+            "type": "VARCHAR",
+            "description": "Identifier of the order line"
+          },
+          {
+            "name": "order_id",
+            "type": "VARCHAR",
+            "description": "Order that the line belongs to"
+          },
+          {
+            "name": "product_id",
+            "type": "VARCHAR",
+            "description": "Product sold, see `products.product_id`"
+          },
+          {
+            "name": "sale_date",
+            "type": "DATE",
+            "description": "Date of the sale (`YYYY-MM-DD`)"
+          },
+          {
+            "name": "quantity",
+            "type": "INTEGER",
+            "description": "Number of units on the line"
+          },
+          {
+            "name": "unit_price",
+            "type": "DECIMAL(10,2)",
+            "description": "List price of one unit, before discount"
+          },
+          {
+            "name": "discount_amount",
+            "type": "DECIMAL(10,2)",
+            "description": "Discount for the whole line (not per unit)"
+          },
+          {
+            "name": "refund_amount",
+            "type": "DECIMAL(10,2)",
+            "description": "Amount refunded for the whole line (not per unit); attributed to the original `sale_date`"
+          }
+        ],
+        "row_count": 288,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E3",
+      "agent": "analyst",
+      "tool": "get_table_schema",
+      "args": {
+        "table": "products"
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E3",
+        "table": "products",
+        "description": "One row per product: identifier, name and category.",
+        "columns": [
+          {
+            "name": "product_id",
+            "type": "VARCHAR",
+            "description": "Product identifier; the key that `sales.product_id` refers to"
+          },
+          {
+            "name": "product_name",
+            "type": "VARCHAR",
+            "description": "Display name of the product"
+          },
+          {
+            "name": "category",
+            "type": "VARCHAR",
+            "description": "Product category"
+          }
+        ],
+        "row_count": 12,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E4",
+      "agent": "analyst",
+      "tool": "get_table_sample",
+      "args": {
+        "table": "sales",
+        "limit": 5
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E4",
+        "columns": [
+          "sale_id",
+          "order_id",
+          "product_id",
+          "sale_date",
+          "quantity",
+          "unit_price",
+          "discount_amount",
+          "refund_amount"
+        ],
+        "rows": [
+          [
+            "S0001",
+            "O0001",
+            "P05",
+            "2026-10-01",
+            3,
+            80.0,
+            12.0,
+            0.0
+          ],
+          [
+            "S0002",
+            "O0001",
+            "P03",
+            "2026-10-01",
+            3,
+            40.0,
+            12.0,
+            0.0
+          ],
+          [
+            "S0003",
+            "O0002",
+            "P11",
+            "2026-10-01",
+            1,
+            12.0,
+            0.0,
+            0.0
+          ],
+          [
+            "S0004",
+            "O0002",
+            "P07",
+            "2026-10-01",
+            2,
+            30.0,
+            6.0,
+            0.0
+          ],
+          [
+            "S0005",
+            "O0003",
+            "P12",
+            "2026-10-01",
+            1,
+            50.0,
+            0.0,
+            0.0
+          ]
+        ],
+        "row_count": 5,
+        "truncated": true,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E5",
+      "agent": "analyst",
+      "tool": "get_table_sample",
+      "args": {
+        "table": "products",
+        "limit": 12
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E5",
+        "columns": [
+          "product_id",
+          "product_name",
+          "category"
+        ],
+        "rows": [
+          [
+            "P01",
+            "Wireless Mouse",
+            "Electronics"
+          ],
+          [
+            "P02",
+            "Bluetooth Speaker",
+            "Electronics"
+          ],
+          [
+            "P03",
+            "USB-C Hub",
+            "Electronics"
+          ],
+          [
+            "P04",
+            "Chef Knife",
+            "Home & Kitchen"
+          ],
+          [
+            "P05",
+            "Coffee Maker",
+            "Home & Kitchen"
+          ],
+          [
+            "P06",
+            "Storage Jar Set",
+            "Home & Kitchen"
+          ],
+          [
+            "P07",
+            "Yoga Mat",
+            "Sports"
+          ],
+          [
+            "P08",
+            "Dumbbell Pair",
+            "Sports"
+          ],
+          [
+            "P09",
+            "Water Bottle",
+            "Sports"
+          ],
+          [
+            "P10",
+            "Desk Lamp",
+            "Office"
+          ],
+          [
+            "P11",
+            "Notebook Pack",
+            "Office"
+          ],
+          [
+            "P12",
+            "Laptop Stand",
+            "Office"
+          ]
+        ],
+        "row_count": 12,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E6",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT strftime(sale_date, '%Y-%m') AS sale_month,\n       'ALL' AS category,\n       'EUR' AS currency,\n       SUM(quantity * unit_price) AS gross_revenue,\n       SUM(discount_amount) AS discounts,\n       SUM(refund_amount) AS refunds,\n       SUM(quantity * unit_price - discount_amount - refund_amount) AS net_revenue,\n       SUM(quantity) AS units\nFROM sales\nGROUP BY 1\nORDER BY 1"
+      },
+      "purpose": "Monthly totals for overall scope (all categories, EUR): gross, discounts, refunds, net, units per month.",
+      "result": {
+        "ok": true,
+        "evidence_id": "E6",
+        "columns": [
+          "sale_month",
+          "category",
+          "currency",
+          "gross_revenue",
+          "discounts",
+          "refunds",
+          "net_revenue",
+          "units"
+        ],
+        "rows": [
+          [
+            "2026-10",
+            "ALL",
+            "EUR",
+            10287.0,
+            406.6,
+            236.0,
+            9644.4,
+            280
+          ],
+          [
+            "2026-11",
+            "ALL",
+            "EUR",
+            9787.0,
+            1458.15,
+            263.5,
+            8065.35,
+            263
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E7",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT strftime(sale_date, '%Y-%m') AS sale_month,\n       COUNT(*) AS rows,\n       COUNT(sale_id) AS non_null_sale_id,\n       COUNT(DISTINCT sale_id) AS distinct_sale_id,\n       COUNT(*) - COUNT(DISTINCT sale_id) AS excess_sale_id,\n       COUNT(sale_id) - COUNT(DISTINCT sale_id) AS extra_non_null_keys,\n       COUNT(*) - COUNT(sale_id) AS null_sale_id,\n       SUM(CASE WHEN product_id IS NULL THEN 1 ELSE 0 END) AS null_product_id,\n       MIN(sale_date) AS min_date,\n       MAX(sale_date) AS max_date\nFROM sales\nGROUP BY 1\nORDER BY 1"
+      },
+      "purpose": "Data quality per month: row count vs distinct sale_id, null keys, null product references, date range.",
+      "result": {
+        "ok": true,
+        "evidence_id": "E7",
+        "columns": [
+          "sale_month",
+          "rows",
+          "non_null_sale_id",
+          "distinct_sale_id",
+          "excess_sale_id",
+          "extra_non_null_keys",
+          "null_sale_id",
+          "null_product_id",
+          "min_date",
+          "max_date"
+        ],
+        "rows": [
+          [
+            "2026-10",
+            150,
+            150,
+            150,
+            0,
+            0,
+            0,
+            0,
+            "2026-10-01",
+            "2026-10-31"
+          ],
+          [
+            "2026-11",
+            138,
+            138,
+            138,
+            0,
+            0,
+            0,
+            0,
+            "2026-11-01",
+            "2026-11-29"
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E8",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "WITH product_month AS (\n  SELECT strftime(sale_date, '%Y-%m') AS sale_month,\n         product_id,\n         SUM(quantity) AS units,\n         SUM(quantity * unit_price) AS gross,\n         AVG(unit_price) AS avg_price,\n         COUNT(*) AS lines\n  FROM sales\n  GROUP BY 1, 2\n),\njoined AS (\n  SELECT\n    o.product_id,\n    o.units AS oct_units,\n    o.avg_price AS oct_price,\n    o.gross AS oct_gross,\n    n.units AS nov_units,\n    n.avg_price AS nov_price,\n    n.gross AS nov_gross\n  FROM (SELECT * FROM product_month WHERE sale_month = '2026-10') o\n  FULL OUTER JOIN (SELECT * FROM product_month WHERE sale_month = '2026-11') n\n    ON o.product_id = n.product_id\n)\nSELECT\n  COALESCE(SUM(nov_units), 0) - COALESCE(SUM(oct_units), 0) AS d_units,\n  COALESCE(SUM((nov_units - oct_units) * oct_price), 0) AS volume_effect,\n  COALESCE(SUM((nov_price - oct_price) * nov_units), 0) AS price_effect,\n  SUM(nov_gross) - SUM(oct_gross) AS d_gross,\n  (SUM(nov_gross) - SUM(oct_gross))\n    - COALESCE(SUM((nov_units - oct_units) * oct_price), 0)\n    - COALESCE(SUM((nov_price - oct_price) * nov_units), 0) AS mix_effect\nFROM joined"
+      },
+      "purpose": "Decompose Δgross (Nov − Oct) into volume, price and mix effects at product level, reconciled to Δgross.",
+      "result": {
+        "ok": true,
+        "evidence_id": "E8",
+        "columns": [
+          "d_units",
+          "volume_effect",
+          "price_effect",
+          "d_gross",
+          "mix_effect"
+        ],
+        "rows": [
+          [
+            -17,
+            -500.0,
+            0.0,
+            -500.0,
+            0.0
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E9",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "WITH product_month AS (\n  SELECT strftime(sale_date, '%Y-%m') AS sale_month,\n         product_id,\n         SUM(quantity) AS units,\n         SUM(quantity * unit_price) AS gross,\n         AVG(unit_price) AS avg_price\n  FROM sales\n  GROUP BY 1, 2\n)\nSELECT\n  COALESCE(o.product_id, n.product_id) AS product_id,\n  p.product_name,\n  p.category,\n  COALESCE(o.units, 0) AS oct_units,\n  COALESCE(o.avg_price, 0) AS oct_price,\n  COALESCE(o.gross, 0) AS oct_gross,\n  COALESCE(n.units, 0) AS nov_units,\n  COALESCE(n.avg_price, 0) AS nov_price,\n  COALESCE(n.gross, 0) AS nov_gross,\n  COALESCE(n.gross, 0) - COALESCE(o.gross, 0) AS d_gross\nFROM product_month o\nFULL OUTER JOIN product_month n ON o.product_id = n.product_id AND o.sale_month = '2026-10' AND n.sale_month = '2026-11'\nLEFT JOIN products p ON COALESCE(o.product_id, n.product_id) = p.product_id\nORDER BY d_gross ASC"
+      },
+      "purpose": "Per-product October vs November units, average price and gross to identify the largest signed contributors to the gross change.",
+      "result": {
+        "ok": true,
+        "evidence_id": "E9",
+        "columns": [
+          "product_id",
+          "product_name",
+          "category",
+          "oct_units",
+          "oct_price",
+          "oct_gross",
+          "nov_units",
+          "nov_price",
+          "nov_gross",
+          "d_gross"
+        ],
+        "rows": [
+          [
+            "P02",
+            "Bluetooth Speaker",
+            "Electronics",
+            28,
+            60.0,
+            1680.0,
+            0,
+            0.0,
+            0.0,
+            -1680.0
+          ],
+          [
+            "P04",
+            "Chef Knife",
+            "Home & Kitchen",
+            33,
+            45.0,
+            1485.0,
+            0,
+            0.0,
+            0.0,
+            -1485.0
+          ],
+          [
+            "P10",
+            "Desk Lamp",
+            "Office",
+            41,
+            35.0,
+            1435.0,
+            0,
+            0.0,
+            0.0,
+            -1435.0
+          ],
+          [
+            "P05",
+            "Coffee Maker",
+            "Home & Kitchen",
+            14,
+            80.0,
+            1120.0,
+            0,
+            0.0,
+            0.0,
+            -1120.0
+          ],
+          [
+            "P12",
+            "Laptop Stand",
+            "Office",
+            20,
+            50.0,
+            1000.0,
+            0,
+            0.0,
+            0.0,
+            -1000.0
+          ],
+          [
+            "P03",
+            "USB-C Hub",
+            "Electronics",
+            21,
+            40.0,
+            840.0,
+            0,
+            0.0,
+            0.0,
+            -840.0
+          ],
+          [
+            "P06",
+            "Storage Jar Set",
+            "Home & Kitchen",
+            25,
+            20.0,
+            500.0,
+            0,
+            0.0,
+            0.0,
+            -500.0
+          ],
+          [
+            "P07",
+            "Yoga Mat",
+            "Sports",
+            15,
+            30.0,
+            450.0,
+            0,
+            0.0,
+            0.0,
+            -450.0
+          ],
+          [
+            "P08",
+            "Dumbbell Pair",
+            "Sports",
+            14,
+            55.0,
+            770.0,
+            6,
+            55.0,
+            330.0,
+            -440.0
+          ],
+          [
+            "P11",
+            "Notebook Pack",
+            "Office",
+            31,
+            12.0,
+            372.0,
+            0,
+            0.0,
+            0.0,
+            -372.0
+          ],
+          [
+            "P01",
+            "Wireless Mouse",
+            "Electronics",
+            14,
+            25.0,
+            350.0,
+            0,
+            0.0,
+            0.0,
+            -350.0
+          ],
+          [
+            "P08",
+            "Dumbbell Pair",
+            "Sports",
+            6,
+            55.0,
+            330.0,
+            0,
+            0.0,
+            0.0,
+            -330.0
+          ],
+          [
+            "P09",
+            "Water Bottle",
+            "Sports",
+            15,
+            15.0,
+            225.0,
+            0,
+            0.0,
+            0.0,
+            -225.0
+          ],
+          [
+            "P09",
+            "Water Bottle",
+            "Sports",
+            23,
+            15.0,
+            345.0,
+            15,
+            15.0,
+            225.0,
+            -120.0
+          ],
+          [
+            "P03",
+            "USB-C Hub",
+            "Electronics",
+            24,
+            40.0,
+            960.0,
+            21,
+            40.0,
+            840.0,
+            -120.0
+          ],
+          [
+            "P07",
+            "Yoga Mat",
+            "Sports",
+            18,
+            30.0,
+            540.0,
+            15,
+            30.0,
+            450.0,
+            -90.0
+          ],
+          [
+            "P01",
+            "Wireless Mouse",
+            "Electronics",
+            16,
+            25.0,
+            400.0,
+            14,
+            25.0,
+            350.0,
+            -50.0
+          ],
+          [
+            "P11",
+            "Notebook Pack",
+            "Office",
+            31,
+            12.0,
+            372.0,
+            31,
+            12.0,
+            372.0,
+            0.0
+          ],
+          [
+            "P12",
+            "Laptop Stand",
+            "Office",
+            20,
+            50.0,
+            1000.0,
+            20,
+            50.0,
+            1000.0,
+            0.0
+          ],
+          [
+            "P10",
+            "Desk Lamp",
+            "Office",
+            40,
+            35.0,
+            1400.0,
+            41,
+            35.0,
+            1435.0,
+            35.0
+          ],
+          [
+            "P06",
+            "Storage Jar Set",
+            "Home & Kitchen",
+            23,
+            20.0,
+            460.0,
+            25,
+            20.0,
+            500.0,
+            40.0
+          ],
+          [
+            "P04",
+            "Chef Knife",
+            "Home & Kitchen",
+            32,
+            45.0,
+            1440.0,
+            33,
+            45.0,
+            1485.0,
+            45.0
+          ],
+          [
+            "P05",
+            "Coffee Maker",
+            "Home & Kitchen",
+            13,
+            80.0,
+            1040.0,
+            14,
+            80.0,
+            1120.0,
+            80.0
+          ],
+          [
+            "P02",
+            "Bluetooth Speaker",
+            "Electronics",
+            26,
+            60.0,
+            1560.0,
+            28,
+            60.0,
+            1680.0,
+            120.0
+          ],
+          [
+            "P09",
+            "Water Bottle",
+            "Sports",
+            0,
+            0.0,
+            0.0,
+            23,
+            15.0,
+            345.0,
+            345.0
+          ],
+          [
+            "P11",
+            "Notebook Pack",
+            "Office",
+            0,
+            0.0,
+            0.0,
+            31,
+            12.0,
+            372.0,
+            372.0
+          ],
+          [
+            "P01",
+            "Wireless Mouse",
+            "Electronics",
+            0,
+            0.0,
+            0.0,
+            16,
+            25.0,
+            400.0,
+            400.0
+          ],
+          [
+            "P06",
+            "Storage Jar Set",
+            "Home & Kitchen",
+            0,
+            0.0,
+            0.0,
+            23,
+            20.0,
+            460.0,
+            460.0
+          ],
+          [
+            "P07",
+            "Yoga Mat",
+            "Sports",
+            0,
+            0.0,
+            0.0,
+            18,
+            30.0,
+            540.0,
+            540.0
+          ],
+          [
+            "P08",
+            "Dumbbell Pair",
+            "Sports",
+            0,
+            0.0,
+            0.0,
+            14,
+            55.0,
+            770.0,
+            770.0
+          ],
+          [
+            "P03",
+            "USB-C Hub",
+            "Electronics",
+            0,
+            0.0,
+            0.0,
+            24,
+            40.0,
+            960.0,
+            960.0
+          ],
+          [
+            "P12",
+            "Laptop Stand",
+            "Office",
+            0,
+            0.0,
+            0.0,
+            20,
+            50.0,
+            1000.0,
+            1000.0
+          ],
+          [
+            "P05",
+            "Coffee Maker",
+            "Home & Kitchen",
+            0,
+            0.0,
+            0.0,
+            13,
+            80.0,
+            1040.0,
+            1040.0
+          ],
+          [
+            "P10",
+            "Desk Lamp",
+            "Office",
+            0,
+            0.0,
+            0.0,
+            40,
+            35.0,
+            1400.0,
+            1400.0
+          ],
+          [
+            "P04",
+            "Chef Knife",
+            "Home & Kitchen",
+            0,
+            0.0,
+            0.0,
+            32,
+            45.0,
+            1440.0,
+            1440.0
+          ],
+          [
+            "P02",
+            "Bluetooth Speaker",
+            "Electronics",
+            0,
+            0.0,
+            0.0,
+            26,
+            60.0,
+            1560.0,
+            1560.0
+          ]
+        ],
+        "row_count": 36,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E10",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "WITH product_month AS (\n  SELECT strftime(sale_date, '%Y-%m') AS sale_month,\n         product_id,\n         SUM(quantity) AS units,\n         SUM(quantity * unit_price) AS gross,\n         AVG(unit_price) AS avg_price\n  FROM sales\n  GROUP BY 1, 2\n),\njoined AS (\n  SELECT\n    o.product_id,\n    o.units AS oct_units,\n    o.avg_price AS oct_price,\n    o.gross AS oct_gross,\n    n.units AS nov_units,\n    n.avg_price AS nov_price,\n    n.gross AS nov_gross\n  FROM (SELECT * FROM product_month WHERE sale_month = '2026-10') o\n  FULL OUTER JOIN (SELECT * FROM product_month WHERE sale_month = '2026-11') n\n    ON o.product_id = n.product_id\n)\nSELECT\n  product_id,\n  COALESCE(oct_units, 0) AS oct_units,\n  COALESCE(oct_price, 0) AS oct_price,\n  COALESCE(nov_units, 0) AS nov_units,\n  COALESCE(nov_price, 0) AS nov_price,\n  COALESCE(nov_units, 0) - COALESCE(oct_units, 0) AS d_units,\n  (COALESCE(nov_units, 0) - COALESCE(oct_units, 0)) * COALESCE(oct_price, 0) AS volume_effect,\n  (COALESCE(nov_price, 0) - COALESCE(oct_price, 0)) * COALESCE(nov_units, 0) AS price_effect,\n  COALESCE(nov_gross, 0) - COALESCE(oct_gross, 0) AS d_gross,\n  (COALESCE(nov_gross, 0) - COALESCE(oct_gross, 0))\n    - (COALESCE(nov_units, 0) - COALESCE(oct_units, 0)) * COALESCE(oct_price, 0)\n    - (COALESCE(nov_price, 0) - COALESCE(oct_price, 0)) * COALESCE(nov_units, 0) AS mix_effect\nFROM joined\nORDER BY d_gross ASC"
+      },
+      "purpose": "Per-product volume, price and mix decomposition of the gross change, reconciled to Δgross.",
+      "result": {
+        "ok": true,
+        "evidence_id": "E10",
+        "columns": [
+          "product_id",
+          "oct_units",
+          "oct_price",
+          "nov_units",
+          "nov_price",
+          "d_units",
+          "volume_effect",
+          "price_effect",
+          "d_gross",
+          "mix_effect"
+        ],
+        "rows": [
+          [
+            "P08",
+            14,
+            55.0,
+            6,
+            55.0,
+            -8,
+            -440.0,
+            0.0,
+            -440.0,
+            0.0
+          ],
+          [
+            "P03",
+            24,
+            40.0,
+            21,
+            40.0,
+            -3,
+            -120.0,
+            0.0,
+            -120.0,
+            0.0
+          ],
+          [
+            "P09",
+            23,
+            15.0,
+            15,
+            15.0,
+            -8,
+            -120.0,
+            0.0,
+            -120.0,
+            0.0
+          ],
+          [
+            "P07",
+            18,
+            30.0,
+            15,
+            30.0,
+            -3,
+            -90.0,
+            0.0,
+            -90.0,
+            0.0
+          ],
+          [
+            "P01",
+            16,
+            25.0,
+            14,
+            25.0,
+            -2,
+            -50.0,
+            0.0,
+            -50.0,
+            0.0
+          ],
+          [
+            "P11",
+            31,
+            12.0,
+            31,
+            12.0,
+            0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            "P12",
+            20,
+            50.0,
+            20,
+            50.0,
+            0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            "P10",
+            40,
+            35.0,
+            41,
+            35.0,
+            1,
+            35.0,
+            0.0,
+            35.0,
+            0.0
+          ],
+          [
+            "P06",
+            23,
+            20.0,
+            25,
+            20.0,
+            2,
+            40.0,
+            0.0,
+            40.0,
+            0.0
+          ],
+          [
+            "P04",
+            32,
+            45.0,
+            33,
+            45.0,
+            1,
+            45.0,
+            0.0,
+            45.0,
+            0.0
+          ],
+          [
+            "P05",
+            13,
+            80.0,
+            14,
+            80.0,
+            1,
+            80.0,
+            0.0,
+            80.0,
+            0.0
+          ],
+          [
+            "P02",
+            26,
+            60.0,
+            28,
+            60.0,
+            2,
+            120.0,
+            0.0,
+            120.0,
+            0.0
+          ]
+        ],
+        "row_count": 12,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E11",
+      "agent": "critic",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT strftime(sale_date, '%Y-%m') AS sale_month,\n       'ALL' AS category,\n       'EUR' AS currency,\n       SUM(quantity * unit_price) AS gross_revenue,\n       SUM(discount_amount) AS discounts,\n       SUM(refund_amount) AS refunds,\n       SUM(quantity * unit_price - discount_amount - refund_amount) AS net_revenue,\n       SUM(quantity) AS units\nFROM sales\nWHERE sale_date >= '2026-10-01' AND sale_date < '2026-12-01'\nGROUP BY strftime(sale_date, '%Y-%m')\nORDER BY 1"
+      },
+      "purpose": "Independently recompute monthly gross, discounts, refunds, net and units for overall scope to verify E6 totals and deltas.",
+      "result": {
+        "ok": true,
+        "evidence_id": "E11",
+        "columns": [
+          "sale_month",
+          "category",
+          "currency",
+          "gross_revenue",
+          "discounts",
+          "refunds",
+          "net_revenue",
+          "units"
+        ],
+        "rows": [
+          [
+            "2026-10",
+            "ALL",
+            "EUR",
+            10287.0,
+            406.6,
+            236.0,
+            9644.4,
+            280
+          ],
+          [
+            "2026-11",
+            "ALL",
+            "EUR",
+            9787.0,
+            1458.15,
+            263.5,
+            8065.35,
+            263
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E12",
+      "agent": "critic",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT product_id,\n       MIN(unit_price) AS min_p,\n       MAX(unit_price) AS max_p,\n       COUNT(DISTINCT unit_price) AS distinct_prices,\n       COUNT(*) AS lines\nFROM sales\nWHERE sale_date >= '2026-10-01' AND sale_date < '2026-12-01'\nGROUP BY product_id\nORDER BY product_id"
+      },
+      "purpose": "Verify each product's unit price is constant within the two months, to support the claim that prices are unchanged and mix effect is zero.",
+      "result": {
+        "ok": true,
+        "evidence_id": "E12",
+        "columns": [
+          "product_id",
+          "min_p",
+          "max_p",
+          "distinct_prices",
+          "lines"
+        ],
+        "rows": [
+          [
+            "P01",
+            25.0,
+            25.0,
+            1,
+            19
+          ],
+          [
+            "P02",
+            60.0,
+            60.0,
+            1,
+            28
+          ],
+          [
+            "P03",
+            40.0,
+            40.0,
+            1,
+            23
+          ],
+          [
+            "P04",
+            45.0,
+            45.0,
+            1,
+            36
+          ],
+          [
+            "P05",
+            80.0,
+            80.0,
+            1,
+            14
+          ],
+          [
+            "P06",
+            20.0,
+            20.0,
+            1,
+            16
+          ],
+          [
+            "P07",
+            30.0,
+            30.0,
+            1,
+            22
+          ],
+          [
+            "P08",
+            55.0,
+            55.0,
+            1,
+            12
+          ],
+          [
+            "P09",
+            15.0,
+            15.0,
+            1,
+            16
+          ],
+          [
+            "P10",
+            35.0,
+            35.0,
+            1,
+            40
+          ],
+          [
+            "P11",
+            12.0,
+            12.0,
+            1,
+            38
+          ],
+          [
+            "P12",
+            50.0,
+            50.0,
+            1,
+            24
+          ]
+        ],
+        "row_count": 12,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E13",
+      "agent": "critic",
+      "tool": "run_query",
+      "args": {
+        "sql": "WITH pm AS (\n  SELECT product_id,\n         strftime(sale_date, '%Y-%m') AS sale_month,\n         SUM(quantity * unit_price) AS gross,\n         SUM(quantity) AS units\n  FROM sales\n  WHERE sale_date >= '2026-10-01' AND sale_date < '2026-12-01'\n  GROUP BY 1,2\n)\nSELECT product_id,\n       SUM(CASE WHEN sale_month='2026-10' THEN gross END) AS oct_gross,\n       SUM(CASE WHEN sale_month='2026-11' THEN gross END) AS nov_gross,\n       SUM(CASE WHEN sale_month='2026-11' THEN gross END) - SUM(CASE WHEN sale_month='2026-10' THEN gross END) AS d_gross,\n       SUM(CASE WHEN sale_month='2026-10' THEN units END) AS oct_units,\n       SUM(CASE WHEN sale_month='2026-11' THEN units END) AS nov_units\nFROM pm\nGROUP BY product_id\nORDER BY d_gross ASC"
+      },
+      "purpose": "Verify per-product gross totals in each month to confirm the largest declines and overall Δgross.",
+      "result": {
+        "ok": true,
+        "evidence_id": "E13",
+        "columns": [
+          "product_id",
+          "oct_gross",
+          "nov_gross",
+          "d_gross",
+          "oct_units",
+          "nov_units"
+        ],
+        "rows": [
+          [
+            "P08",
+            770.0,
+            330.0,
+            -440.0,
+            14,
+            6
+          ],
+          [
+            "P03",
+            960.0,
+            840.0,
+            -120.0,
+            24,
+            21
+          ],
+          [
+            "P09",
+            345.0,
+            225.0,
+            -120.0,
+            23,
+            15
+          ],
+          [
+            "P07",
+            540.0,
+            450.0,
+            -90.0,
+            18,
+            15
+          ],
+          [
+            "P01",
+            400.0,
+            350.0,
+            -50.0,
+            16,
+            14
+          ],
+          [
+            "P11",
+            372.0,
+            372.0,
+            0.0,
+            31,
+            31
+          ],
+          [
+            "P12",
+            1000.0,
+            1000.0,
+            0.0,
+            20,
+            20
+          ],
+          [
+            "P10",
+            1400.0,
+            1435.0,
+            35.0,
+            40,
+            41
+          ],
+          [
+            "P06",
+            460.0,
+            500.0,
+            40.0,
+            23,
+            25
+          ],
+          [
+            "P04",
+            1440.0,
+            1485.0,
+            45.0,
+            32,
+            33
+          ],
+          [
+            "P05",
+            1040.0,
+            1120.0,
+            80.0,
+            13,
+            14
+          ],
+          [
+            "P02",
+            1560.0,
+            1680.0,
+            120.0,
+            26,
+            28
+          ]
+        ],
+        "row_count": 12,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E14",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT\n  strftime(sale_date, '%Y-%m') AS sale_month,\n  'ALL' AS category,\n  'EUR' AS currency,\n  SUM(quantity * unit_price - discount_amount - refund_amount) AS net_revenue,\n  SUM(quantity * unit_price) AS gross_revenue,\n  SUM(discount_amount) AS discounts,\n  SUM(refund_amount) AS refunds,\n  SUM(quantity) AS units\nFROM sales\nGROUP BY 1\nORDER BY 1"
+      },
+      "purpose": "Single monthly aggregation for overall scope (category ALL) Oct/Nov 2026 with net, gross, discounts, refunds, units.",
+      "result": {
+        "ok": true,
+        "evidence_id": "E14",
+        "columns": [
+          "sale_month",
+          "category",
+          "currency",
+          "net_revenue",
+          "gross_revenue",
+          "discounts",
+          "refunds",
+          "units"
+        ],
+        "rows": [
+          [
+            "2026-10",
+            "ALL",
+            "EUR",
+            9644.4,
+            10287.0,
+            406.6,
+            236.0,
+            280
+          ],
+          [
+            "2026-11",
+            "ALL",
+            "EUR",
+            8065.35,
+            9787.0,
+            1458.15,
+            263.5,
+            263
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E15",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT\n  strftime(sale_date, '%Y-%m') AS sale_month,\n  SUM(quantity * unit_price) AS gross_revenue,\n  SUM(discount_amount) AS discounts,\n  SUM(refund_amount) AS refunds,\n  SUM(quantity * unit_price) - SUM(discount_amount) - SUM(refund_amount) AS net_check\nFROM sales\nGROUP BY 1\nORDER BY 1"
+      },
+      "purpose": "Reconcile monthly components: verify gross - discounts - refunds = net for Oct and Nov.",
+      "result": {
+        "ok": true,
+        "evidence_id": "E15",
+        "columns": [
+          "sale_month",
+          "gross_revenue",
+          "discounts",
+          "refunds",
+          "net_check"
+        ],
+        "rows": [
+          [
+            "2026-10",
+            10287.0,
+            406.6,
+            236.0,
+            9644.4
+          ],
+          [
+            "2026-11",
+            9787.0,
+            1458.15,
+            263.5,
+            8065.35
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E16",
+      "agent": "critic",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT strftime(sale_date,'%Y-%m') AS sale_month,\n 'ALL' AS category, 'EUR' AS currency,\n SUM(quantity*unit_price) - SUM(discount_amount) - SUM(refund_amount) AS net_revenue,\n SUM(quantity*unit_price) AS gross_revenue,\n SUM(discount_amount) AS discounts,\n SUM(refund_amount) AS refunds,\n SUM(quantity) AS units\nFROM sales\nWHERE sale_date >= '2026-10-01' AND sale_date < '2026-12-01'\nGROUP BY 1 ORDER BY 1"
+      },
+      "purpose": "Independently recompute Oct/Nov 2026 net, gross, discounts, refunds, units for overall scope to verify E14 numbers.",
+      "result": {
+        "ok": true,
+        "evidence_id": "E16",
+        "columns": [
+          "sale_month",
+          "category",
+          "currency",
+          "net_revenue",
+          "gross_revenue",
+          "discounts",
+          "refunds",
+          "units"
+        ],
+        "rows": [
+          [
+            "2026-10",
+            "ALL",
+            "EUR",
+            9644.4,
+            10287.0,
+            406.6,
+            236.0,
+            280
+          ],
+          [
+            "2026-11",
+            "ALL",
+            "EUR",
+            8065.35,
+            9787.0,
+            1458.15,
+            263.5,
+            263
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E17",
+      "agent": "critic",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT strftime(sale_date,'%Y-%m') AS sale_month,\n COUNT(*) AS rows,\n COUNT(DISTINCT sale_id) AS distinct_sale_id,\n COUNT(*) - COUNT(DISTINCT sale_id) AS excess,\n COUNT(*) - COUNT(sale_id) AS nulls\nFROM sales\nWHERE sale_date >= '2026-10-01' AND sale_date < '2026-12-01'\nGROUP BY 1 ORDER BY 1"
+      },
+      "purpose": "Independently verify per-month row count vs distinct sale_id and nulls for the two months.",
+      "result": {
+        "ok": true,
+        "evidence_id": "E17",
+        "columns": [
+          "sale_month",
+          "rows",
+          "distinct_sale_id",
+          "excess",
+          "nulls"
+        ],
+        "rows": [
+          [
+            "2026-10",
+            150,
+            150,
+            0,
+            0
+          ],
+          [
+            "2026-11",
+            138,
+            138,
+            0,
+            0
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    }
+  ]
+}

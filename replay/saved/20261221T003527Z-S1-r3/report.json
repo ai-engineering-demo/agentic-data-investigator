@@ -1,0 +1,175 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue decrease in November compared with October?",
+  "assumptions": [
+    "The question refers to the only months present in the sales snapshot: October 2026 and November 2026 (no year was stated; discovered from the data).",
+    "Scope: overall totals, category 'ALL', currency EUR, as published in the cleaned snapshot.",
+    "Discounts and refunds are per-line amounts (per schema), summed directly; not per-unit."
+  ],
+  "metric_definitions": [
+    {
+      "name": "gross_revenue",
+      "definition": "quantity × unit price, before deductions"
+    },
+    {
+      "name": "net_revenue",
+      "definition": "gross_revenue − discounts − refunds"
+    },
+    {
+      "name": "Δ (change)",
+      "definition": "later (Nov 2026) minus earlier (Oct 2026)"
+    },
+    {
+      "name": "volume/price/mix decomposition",
+      "definition": "volume = change in units valued at October unit prices; price = Σ (product price change × November units); mix = Δgross − volume − price"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "net_revenue | 2026-10 | ALL",
+      "value": 9644.4,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14",
+        "E16"
+      ]
+    },
+    {
+      "claim": "net_revenue | 2026-11 | ALL",
+      "value": 8065.35,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14",
+        "E16"
+      ]
+    },
+    {
+      "claim": "net_revenue_change | 2026-10 | 2026-11 | ALL",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14",
+        "E16"
+      ]
+    },
+    {
+      "claim": "Gross revenue fell by 500.00 EUR (from 10,287.00 in Oct to 9,787.00 in Nov).",
+      "value": -500,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14"
+      ]
+    },
+    {
+      "claim": "Discounts rose by 1,051.55 EUR (from 406.60 in Oct to 1,458.15 in Nov), the largest signed contribution to the net decrease.",
+      "value": 1051.55,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14"
+      ]
+    },
+    {
+      "claim": "Refunds rose by 27.50 EUR (from 236.00 in Oct to 263.50 in Nov).",
+      "value": 27.5,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14"
+      ]
+    },
+    {
+      "claim": "Components reconcile: Δnet = Δgross − Δdiscount − Δrefund = −500.00 − 1,051.55 − 27.50 = −1,579.05 EUR.",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14",
+        "E15"
+      ]
+    },
+    {
+      "claim": "Total units sold fell by 17 (280 in Oct to 263 in Nov).",
+      "value": -17,
+      "unit": "units",
+      "evidence_ids": [
+        "E14"
+      ]
+    },
+    {
+      "claim": "The gross decline is entirely a volume effect: per-product unit prices were constant across both months, so price and mix effects are zero and volume = −500.00 EUR.",
+      "value": -500,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8",
+        "E10",
+        "E12"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Higher discounting in November contributed to the net revenue decline (Δdiscounts = +1,051.55 EUR, the largest component).",
+      "result": "supported",
+      "evidence_ids": [
+        "E14"
+      ]
+    },
+    {
+      "text": "A fall in units sold (volume, 280 → 263) contributed to the gross revenue decline.",
+      "result": "supported",
+      "evidence_ids": [
+        "E14",
+        "E8",
+        "E10"
+      ]
+    },
+    {
+      "text": "Price changes contributed to the gross revenue decline.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E12"
+      ]
+    },
+    {
+      "text": "Product mix shifts contributed to the gross revenue decline.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E8",
+        "E10"
+      ]
+    },
+    {
+      "text": "Higher refunds contributed to the net revenue decline (secondary, +27.50 EUR).",
+      "result": "supported",
+      "evidence_ids": [
+        "E14"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No duplicate or null keys: for each month, row count equals distinct sale_id (150/150 Oct, 138/138 Nov), 0 excess sale IDs, 0 null sale_id or product_id.",
+      "effect": "None; aggregates are based on clean, non-duplicated rows.",
+      "evidence_ids": [
+        "E7"
+      ]
+    },
+    {
+      "issue": "An initial per-product decline breakdown (E9) was produced by a FULL OUTER JOIN that fanned out rows, overstating product-level gross declines; it was superseded by the Analyst's per-product decomposition (E8/E10) and the Critic's independent per-product recomputation (E13), which reconcile to Δgross = −500.00.",
+      "effect": "Product-level numbers from E9 were excluded from the report; the corrected decomposition is used.",
+      "evidence_ids": [
+        "E9",
+        "E8",
+        "E10",
+        "E13"
+      ]
+    }
+  ],
+  "limitations": [
+    "November's published rows run 2026-11-01..2026-11-29; the absence of 2026-11-30 is treated as available coverage, not missing data, and no correction was applied.",
+    "The snapshot contains only October and November 2026; no baseline months are available to separate normal seasonality from an unusual move.",
+    "A per-row sale_id uniqueness cross-check could not be fully completed before the Analyst's tool-call budget ran out; uniqueness is inferred from the row-count vs distinct-sale_id equality in E7."
+  ],
+  "open_questions": [
+    "What drove the 1,051.55 EUR increase in discounts in November (promotion mix, per-line discount amounts)?",
+    "Which products lost the most units in November (the flawed product-level join was not recomputed under budget)?"
+  ]
+}

@@ -1,0 +1,2 @@
+# Offline replay (replay/app.py) only; install after requirements.txt.
+streamlit==1.68.0
