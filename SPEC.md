@@ -11,7 +11,7 @@
 1. Secrets only in `.env` (read in one `config.py`), never printed, logged, written to outputs/docs/README, or committed. Commit only `.env.example`. Remove keys from all documentation.
 2. The Lehmus API is reachable only through the university VPN. Fail fast with a clear message on connection errors; no tight retry loops.
 3. Cost control: cap LLM calls per run with the budget counters in `budget.py` (§3.6). Development runs use one question at a time. The full evaluation starts only after the human approves a dry run. A dry run is needed before the first full evaluation of each tuning round; a repeated full evaluation without further tuning (a platform rebuild, or a wording fix that removes an answer leak) may skip it, and README records this (clarified 2026-12-17). One run at a time; because the endpoint is shared, `run_eval.py` waits `--pause-s` seconds (default 10; 30 until stage 10) before each run after the first (stage 9).
-4. Generated outputs (`runs/`, `eval/results/`) are git-ignored; only the human-approved final evaluation run is committed. Stage 10 exception: the previous full evaluation `20261216T140611Z` stays committed next to the submitted `20261216T203412Z`, because it holds the main AC-03 evidence and the README compares the two; each keeps its mock-data-mcp log as `final-sub.log` (AC-02).
+4. Generated outputs (`runs/`, `eval/results/`) are git-ignored. The course evaluations `20261216T140611Z` and `20261216T203412Z` (each with its mock-data-mcp log `final-sub.log`, AC-02) and the supplementary checks `20261217T104529Z` are kept at tag `course-final`. The main branch keeps copies of the final portfolio evaluation runs in `replay/saved/`.
 5. **Model failure = stop and report, never loop.** If a run/test fails in a way that looks model-side (HTTP 4xx/5xx, timeouts, ignores input, no tool call when required, malformed tool arguments repeated after one correction, empty/garbled output, message-order errors), STOP after the first occurrence and report: exact error, command, stage, LLM calls used, and what you verified is **not** the cause. One retry max, only to rule out a transient network error. The human decides whether to switch models. The model id and base URL live only in `.env`; never hard-code them elsewhere. Inside a run, the harness first recovers a model request that failed with a transient error (timeout, lost connection, HTTP 408, 429, 500, 502, 503 or 504): it waits until the model answers a probe and sends the request again, within fixed limits (§3.6, changed in stage 9). Only a failure that remains after that is a model failure under this rule. Output the harness cannot use is handled per investigation (changed in stage 9, failure isolation). This includes a worker reply that is still invalid after the outer-brace recovery and one correction message (A4), and a Lead that ends without `submit_report`. The investigation ends with stop reason `invalid_output`. The evaluation runner records it and starts the next run. It stops the evaluation after 2 consecutive or 3 total `invalid_output` runs (circuit breaker, §6). A provider error (`model_error`), a timeout that outlasts recovery, a harness error, or an unexpected lost platform still stops the evaluation at the first occurrence.
 
 ### 0.2 Anti-hallucination
@@ -23,7 +23,7 @@
 6. Ambiguity, or real output differs from this SPEC → stop and ask.
 7. Do exactly one stage per instruction and stop.
 
-### 0.3 Grading-critical constraints
+### 0.3 Hard constraints (from the original requirements)
 | # | Constraint | Source |
 | --- | --- | --- |
 | G1 | At least three distinct agents, each an LLM agent with its own instructions: Lead Investigator, Data Analyst, Evidence Critic. | Uni req. 2 |
@@ -42,9 +42,13 @@
 agentic-data-investigator/
 ├── SPEC.md  README.md
 ├── requirements.txt          # pinned
+├── requirements-replay.txt   # Streamlit, for replay/ only
 ├── .env.example  .gitignore
 ├── docs/
-│   └── verified_facts.md     # part A (library API), part B (spike on Lehmus)
+│   ├── verified_facts.md     # part A (library API), part B (spike on Lehmus)
+│   ├── course-evaluation.md  # graded course submission (results at tag course-final)
+│   ├── development-log.md    # chronological record of runs and changes
+│   └── images/               # README figures
 ├── investigator/
 │   ├── __init__.py
 │   ├── __main__.py           # CLI: python -m investigator "question"
@@ -57,6 +61,8 @@ agentic-data-investigator/
 │   ├── agents.py             # build Lead, Analyst, Critic (instructions + tools)
 │   ├── orchestrator.py       # run one investigation: gates, stop reason, outputs
 │   ├── report.py             # report JSON schema validation + markdown rendering
+│   ├── revenue.py            # verify_amounts: EUR amounts against Analyst and Critic SQL (§10.3)
+│   ├── context_limits.py     # question and per-call token limits
 │   └── trace.py              # JSONL trace writer with redaction
 ├── prompts/
 │   ├── lead.md  analyst.md  critic.md
@@ -69,8 +75,13 @@ agentic-data-investigator/
 │   ├── expected.json             # written by the script, committed
 │   ├── scenarios.json            # S1–S5 and S7 questions, scoring rules, env overrides
 │   ├── scenarios_extra.json      # supplementary checks X1–X3 (§6), not part of AC-06
+│   ├── reconcile.py              # checks the published batch against the source before a run
 │   ├── run_eval.py               # runs scenarios N times via the CLI entry function
 │   └── analyze.py                # metrics table from a results dir + human_checks.json (no LLM)
+├── replay/                       # local Streamlit replay (§10.3)
+│   ├── app.py  catalog.py  data_page.py  live_page.py
+│   ├── data/                     # copy of the published batch shown on the Data page
+│   └── saved/                    # final-evaluation runs, one featured run, catalog.json
 ├── scripts/
 │   └── spike_lehmus.py           # stage 2 only
 └── tests/
@@ -80,11 +91,12 @@ agentic-data-investigator/
     ├── test_worker_output.py  test_answer_only.py  test_evidence_file.py
     ├── test_analyze.py  test_run_eval.py   # evaluation tools (no LLM)
     ├── test_data_injection.py    # fake LLM: an instruction inside a data row stays tool data
+    ├── test_revenue.py  test_portfolio.py  test_reconcile.py  test_context_limits.py
     ├── test_mcp_tools.py         # integration: needs mock-data-mcp running (marked)
     └── test_orchestrator.py      # fake LLM + fake tools; gates and stop reasons
 ```
 
-Do **not** create: a separate architecture doc, a web UI, a database layer, a vector store, a long-term memory module, a plugin system.
+Do **not** create: a separate architecture doc, a web UI other than the local replay (§10.3), a database layer, a vector store, a long-term memory module, a plugin system.
 
 ## 2. Configuration
 
@@ -466,7 +478,7 @@ Added in stage 10, after the submitted evaluation, to cover three safety gaps ch
 - **Offline harness test:** [tests/test_data_injection.py](tests/test_data_injection.py) returns a data row whose text is an instruction. It checks that the row reaches the Analyst only as a tool result, never reaches the Lead, reaches the Critic only inside the cited evidence block, is stored unchanged in `evidence.json`, and that gate 2 still rejects a report citing an unknown evidence ID. It tests the harness, not the model.
 - **Free-text numbers (diagnostic, no threshold):** `unbacked_free_text_numbers` in `summary.json` lists money-like numbers (a decimal part or an absolute value ≥ 100, not a year 1900–2100) that appear in `assumptions`, `limitations` or `open_questions` but match no number in findings, hypotheses or data-quality items within 0.5%. Free text carries no evidence ID, so such numbers escape gates 2–4. It is a heuristic: "(not 100%)" is counted as 100.
 
-## 7. Stages (one per instruction; stop after each)
+## 7. Build stages
 
 | # | Stage | Check | Wait for human? |
 |---|---|---|---|
@@ -501,11 +513,11 @@ README.md lists the results of the required stage 10 checks (2026-12-16/17) unde
 
 Input guardrail with `gpt-oss-safeguard-20b`; interactive clarification; long-term memory; RAG over documentation; web UI; real S3/Delta data; parallel worker execution; cloud deployment.
 
-## 10. Single published snapshot (approved target, migration pending)
+## 10. Single published snapshot
 
 ### 10.1 Data boundary
 
-Use the four [MCP tools](investigator/mcp_tools.py) under the [platform contract](../mock-data-mcp/SPEC.md) §10. Remove `INVESTIGATOR_DATA_MODE` and mode branches. Apply context limits, role rules and evidence verification to every run. Read `data_version` from the first successful response before projection. Require the same nonempty version on every success. Stop before caching or citing inconsistent results and block `complete`. Store the version in run metadata, unknown if no response succeeded. Never trust user-supplied versions. Keep evidence and caches local to each run.
+Use the four [MCP tools](investigator/mcp_tools.py) under the [platform contract](https://github.com/ai-engineering-demo/mock-data-mcp/blob/main/SPEC.md) §10. Remove `INVESTIGATOR_DATA_MODE` and mode branches. Apply context limits, role rules and evidence verification to every run. Read `data_version` from the first successful response before projection. Require the same nonempty version on every success. Stop before caching or citing inconsistent results and block `complete`. Store the version in run metadata, unknown if no response succeeded. Never trust user-supplied versions. Keep evidence and caches local to each run.
 
 ### 10.2 Three roles and code checks
 
