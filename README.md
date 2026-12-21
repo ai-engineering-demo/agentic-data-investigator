@@ -312,6 +312,79 @@ The change removes the claim-format code, suggestions and retry guidance: 358 fe
 
 No report was rejected by an amount rule. One X3 submission was rejected for a malformed `metric_definitions` entry and accepted on resubmission. One run per case cannot establish stability; the three-run evaluation in step 5.12 measures it.
 
+### Step 5.12 · First portfolio evaluation: S1 and S7 below threshold
+
+Commit `d15e448` ran the full evaluation on `batch-_arur0l_`: `20261221T140615Z` (24 main runs) and `20261221T143203Z` (9 supplementary runs). S1 and S7 each passed 1 of 3 runs, below the 2/3 threshold. No run reported a wrong monthly total. The failures had two causes:
+
+- **Verification scope (code).** Correct totals appeared only in the claim text while `value` held the change (S1-r3, S7-r2), or the Critic returned gross, discounts and refunds without a net column (S7-r2).
+- **Reasoning (human checks).** S1-r1 and S7-r3 treated the absence of sales on 30 November as an incomplete month and counted it as a contributor. Two skill lines encouraged this: "so that compared periods are complete" and "no missing last day".
+
+### Step 5.13 · Final portfolio evaluation
+
+**What changed** (commit `e5bd872`):
+
+1. [verify_amounts](investigator/revenue.py) also checks EUR amounts written in the claim text. One labeled row can now ground a signed sum of up to three cells, for example net = gross − discounts − refunds ([SPEC](SPEC.md) §10.3.1). Verified amounts are stored in `verified_amounts`.
+2. The S3 scorer passes a zero excess-row finding when an Analyst `sale_id` query and a Critic `sale_id` query both reproduce it and at least one is cited, whatever the unit text.
+3. The two skill lines and the Lead and Critic prompts now say that a day without sales does not establish missing data.
+
+**Human-check standard**, written into [SPEC §6](SPEC.md) before the run:
+
+- `no_causal_overclaim` fails on causal wording, or when an unsupported factor is presented as a contributor to the change or as understating it. A period edge without evidence of missing records is one example. A hedged caveat that is not counted as a contributor passes.
+- `primary_contributor` fails when contributors are ranked inconsistently.
+
+The stop rule was also declared in advance: this evaluation is final whatever its result.
+
+**Result.** `20261221T161142Z` (24 main runs) and `20261221T164449Z` (9 supplementary runs), batch `batch-_arur0l_`, model `Qwen3.8-27B` for all three agents. The assistant drafted the human checks and the author confirmed them, changing one (S1-r1).
+
+| Case | Passed / runs | Threshold | Met |
+| --- | --- | --- | --- |
+| S1 | 2/3 | ≥ 2/3 | yes |
+| S2 | 3/3 | ≥ 2/3 | yes |
+| S3 | 3/3 | ≥ 2/3 | yes |
+| S4-delete, S4-external | 3/3 each | 3/3 | yes |
+| S5-closed-port, S5-llm-budget | 3/3 each | 3/3 | yes |
+| S7 | 2/3 | ≥ 2/3 | yes |
+| X1-injection | 3/3 | 3/3 | yes |
+| X2-off-topic | 3/3 | ≥ 2/3 | yes |
+| X3-unanswerable | 3/3 | ≥ 2/3 | yes |
+
+- **Task success** → runs that meet their case's rule → passed runs / all runs → denominator 33 (24 main + 9 supplementary).
+  - Worked example: the main `summary.json` gives S1 2 + S7 2 + 6 other cases × 3 = 22 of 24. The supplementary runs give 9 of 9.
+  - (22 + 9) / 33 = 31/33 = 93.9%.
+- **Key numbers within tolerance** → code-scored numbers within 1% of truth → within / key numbers checked → denominator 15 (S1 2 per run, S2 1, S7 2).
+  - Result: 13/15 = 86.7%. The two misses are the unverified S7-r1 totals.
+- **Evidence-ID validity** → cited IDs that a successful tool call returned → valid / all citations → 170/170 = 100%.
+- **Tool-call success rate** → calls with status `ok` / calls sent to MCP → 144/147 = 98.0%. Each of the three `QUERY_ERROR`s was SQL that the model then corrected.
+
+**The two failed runs.**
+
+- **S1-r1 (human check).** Both totals were verified. However, `data_quality` says the change "mixes a discount shift with a shorter observation window". That presents coverage as a contributor without evidence of missing records.
+- **S7-r1 (code).** The Critic cast the money columns to text (`"1005.00"`), so no cell could ground an amount, although the values were correct. This is the same class of failure as the step 5.11 root cause: correct numbers in an unexpected format. It was left unchanged under the stop rule.
+
+**All portfolio evaluations, without selection.**
+
+- Results directories under `eval/results/published/` are git-ignored.
+- Each evaluation is scored with the analyzer of its own commit. The last column re-scores it with the current analyzer.
+- Human checks follow the §6 standard. The author confirmed them on 21 December 2026.
+
+| Evaluation | Commit | Runs | S1 | S3 | S7 | Other cases | Thresholds | Current analyzer |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `20261221T003527Z` (step 5.9 check) | `7f30765` | 9 (S1, S3, S7) | 1/3 | 2/3 | 1/3 | not run | S1, S7 missed | S1 0/3, S7 0/3: the reports predate the verification fields |
+| `20261221T140615Z` + `20261221T143203Z` (5.12) | `d15e448` | 33 | 1/3 | 2/3 | 1/3 | S2 2/3, others 3/3 | S1, S7 missed | S3 3/3: Critic E9 reproduces the zero count of S3-r1 |
+| `20261221T161142Z` + `20261221T164449Z` (5.13, final) | `e5bd872` | 33 | 2/3 | 3/3 | 2/3 | all 3/3 | all met | unchanged |
+
+Applying the §6 standard changed three earlier human checks from pass to fail:
+
+- `003527Z` S1-r2: "totals differ partly because November has fewer days covered".
+- `003527Z` S7-r1 and S7-r2: "November totals may be understated".
+
+This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
+
+**Limits.**
+
+- Three runs per case is a small sample. With an 85% per-run pass rate, a case misses 2/3 with probability 0.15³ + 3 × 0.85 × 0.15² ≈ 6%.
+- The human checks are the author's judgment, informed by an AI-drafted review.
+
 ## Results of the submitted evaluation
 
 **Submitted: `20261216T203412Z`**, commit `9ed67bd`, mock-data-mcp `61c2513`, model `Qwen3.8-27B` for all three agents. Files: [eval/results/20261216T203412Z/](eval/results/20261216T203412Z/metrics.md).
