@@ -287,6 +287,12 @@ def report_tab(run: dict[str, Any], recompute: bool) -> None:
 
 
 RESULT_ICONS = {"pass": "✅", "fail": "❌", "pending": "⏳"}
+# Streamlit caps a dropdown at 300 px and the sidebar width, which hides and cuts off case questions.
+# Show every option at full width; a long list still scrolls inside 80% of the window.
+DROPDOWN_CSS = """<style>
+[data-testid="stSelectboxVirtualDropdown"] {max-height: 80vh !important; width: max-content !important; max-width: 760px}
+[data-testid="stSelectboxVirtualDropdown"] [role="listbox"] {max-height: 80vh !important; height: auto !important}
+</style>"""
 CHECK_PREFIX = "Author-confirmed (assistant draft reviewed by the author)."
 
 
@@ -359,6 +365,7 @@ def replay_page() -> None:
     run = load_run(evaluation, run_name)
     header(evaluation, run_name, run["meta"])
     show_tabs(run, bool(load_catalog()["evaluations"][evaluation].get("recompute_labels")))
+    st.markdown(DROPDOWN_CSS, unsafe_allow_html=True)  # last, so its empty block adds no gap above the title
 
 
 def show_tabs(run: dict[str, Any], recompute: bool = False) -> None:
