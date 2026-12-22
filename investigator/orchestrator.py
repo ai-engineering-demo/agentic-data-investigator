@@ -285,6 +285,16 @@ def _git_commit() -> str | None:
     return result.stdout.strip() or None
 
 
+def _git_dirty() -> bool | None:
+    """True when staged, unstaged or untracked non-ignored files exist, so the run may differ from HEAD."""
+    try:
+        result = subprocess.run(["git", "status", "--porcelain"], cwd=PROJECT_ROOT, capture_output=True, text=True,
+                                timeout=5, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return bool(result.stdout.strip())
+
+
 def _meta(
     settings: Settings, state: InvestigationState, status: str, started: datetime, ended: datetime, lost_s: float
 ) -> dict[str, Any]:
@@ -307,4 +317,5 @@ def _meta(
         "budgets": _budgets(settings),
         "packages": _package_versions(),
         "git_commit": _git_commit(),
+        "git_dirty": _git_dirty(),
     }
