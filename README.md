@@ -301,7 +301,7 @@ cd ../agentic-data-investigator
 # 3. Create the environment and run the offline tests (fake LLM: no key, no container)
 python3.14 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m pytest -q -m "not integration"   # → 259 passed, 11 deselected
+.venv/bin/python -m pytest -q -m "not integration"   # → 266 passed, 11 deselected
 
 # 4. Configure the LLM: copy the template and fill in the base URL, key and model
 cp .env.example .env
@@ -311,6 +311,15 @@ cp .env.example .env
 ```
 
 Step 5 prints the report path, `Status: complete` and `Stop reason: submitted` when the run succeeds.
+
+**When the model does not answer**, the program waits and sends the request again, up to 5 attempts and 15 minutes of recovery per run ([SPEC §3.6](SPEC.md)). It says so on stderr and on the live page, so a waiting run does not look frozen:
+
+```text
+[analyst] Model request failed (no answer in time), attempt 1 of 5. Attempt 2 starts when the model answers a check.
+[analyst] The model answers again. Sending the request again.
+```
+
+A *check* is a tiny request that tests whether the model answers before the real request is sent again.
 
 **When a run is cut short**, the program explains the stop reason (the code that says why the run ended) in three lines. For example, with the container stopped:
 

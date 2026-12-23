@@ -372,7 +372,9 @@ def test_transient_model_error_is_sent_again_without_a_new_counted_call(
     assert fake.unused() == {}
 
 
-def test_fifth_attempt_can_still_save_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_fifth_attempt_can_still_save_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr(agents, "PROBE_INTERVAL_S", 0.01)
     result, fake, events, _ = run_case(tmp_path, one_cycle(), failures={"analyst": ["timeout"] * 4})
     assert (result.status, result.stop_reason) == ("complete", "submitted")
@@ -380,6 +382,13 @@ def test_fifth_attempt_can_still_save_the_run(tmp_path: Path, monkeypatch: pytes
     assert [e["attempt"] for e in of_type(events, "llm_retry")] == [1, 2, 3, 4]
     assert [e["attempts"] for e in of_type(events, "llm_call") if "attempts" in e] == [5]
     assert fake.unused() == {}
+    printed = capsys.readouterr()
+    assert printed.out == ""  # notices go to stderr only
+    lines = printed.err.splitlines()
+    assert len(lines) == 8  # a failure and an answered check for each of the 4 resends
+    assert lines[0] == ("[analyst] Model request failed (no answer in time), attempt 1 of 5. "
+                        "Attempt 2 starts when the model answers a check.")
+    assert "attempt 4 of 5" in lines[6] and "Sending the request again" in lines[7]
 
 
 def test_five_timeouts_of_one_request_stop_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

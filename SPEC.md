@@ -63,6 +63,7 @@ agentic-data-investigator/
 │   ├── report.py             # report JSON schema validation + markdown rendering
 │   ├── revenue.py            # verify_amounts: EUR amounts against Analyst and Critic SQL (§10.3)
 │   ├── context_limits.py     # question and per-call token limits
+│   ├── retry_notice.py       # one line per recovery event for the CLI and live page (§3.7)
 │   ├── stop_explanations.py  # plain-language cause and action per stop reason (§3.8)
 │   └── trace.py              # JSONL trace writer with redaction
 ├── prompts/
@@ -343,7 +344,14 @@ A run that ends with `invalid_output` has an `error` event with `stop_reason=inv
 
 When [the harness](investigator/agents.py) fills in an omitted `limitations` field (§4.2), the successful `delegate` event also records `defaulted_fields: ["limitations"]`. An explicit `"limitations": []` produces no such marker. Only the trace receives this marker. The Lead receives the usual `ok`, `findings` and `limitations` fields.
 
-Recovery events (§3.6): `llm_retry` is written when a request failed with a transient error and recovery starts: `error` (the provider error class, for example `APITimeoutError`), `status_code` (HTTP status or `null`), `latency_ms` of the failed request, and `attempt` (1 for the first request, 2 for the first resend). `llm_probe` is written per probe: `status` (`ok` or `error`), `error`, `status_code`, `latency_ms`, and `since_failure_s` (seconds from the end of the failed request to the end of this probe). The counted call still has exactly one `llm_call` event, written when it finally succeeds or fails; it carries `attempts` (requests sent) only when the request was sent again. `run_end` and `meta.json` carry `llm_recovery_s`: the seconds the run lost to failed requests and recovery, not counted toward `RUN_TIMEOUT_S`.
+Recovery events (§3.6): `llm_retry` is written when a request failed with a transient error and recovery starts: `error` (the provider error class, for example `APITimeoutError`), `status_code` (HTTP status or `null`), `latency_ms` of the failed request, `attempt` (1 for the first request, 2 for the first resend) and `max_attempts` (`LLM_RETRIES` + 1). `llm_probe` is written per probe: `status` (`ok` or `error`), `error`, `status_code`, `latency_ms`, and `since_failure_s` (seconds from the end of the failed request to the end of this probe). The counted call still has exactly one `llm_call` event, written when it finally succeeds or fails; it carries `attempts` (requests sent) only when the request was sent again. `run_end` and `meta.json` carry `llm_recovery_s`: the seconds the run lost to failed requests and recovery, not counted toward `RUN_TIMEOUT_S`.
+
+Retry notice: recovery can take up to `LLM_RECOVERY_MAX_S`, so each `llm_retry` and `llm_probe` event also gives one plain-language line, built by [`retry_notice.py`](investigator/retry_notice.py) from the event's structured fields, never from error text. Runs print it to stderr; stdout keeps only the result. The [live page](replay/live_page.py) shows it while it is the latest event. Example:
+
+```text
+[analyst] Model request failed (no answer in time), attempt 1 of 5. Attempt 2 starts when the model answers a check.
+[analyst] The model answers again. Sending the request again.
+```
 
 ### 3.8 Stop explanations
 

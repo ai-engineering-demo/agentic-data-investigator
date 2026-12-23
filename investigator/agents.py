@@ -14,6 +14,7 @@ request (A4.7).
 import asyncio
 import json
 import re
+import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from time import perf_counter
@@ -31,6 +32,7 @@ from investigator.context_limits import check_context
 from investigator.llm import error_fields, is_transient, probe
 from investigator.mcp_tools import PlatformUnavailable
 from investigator.report import OBJECT_LISTS, TEXT, TEXT_LIST, _field_errors, _one_of, gate_errors, parse_report
+from investigator.retry_notice import retry_notice
 from investigator.revenue import duplicate_amount
 from investigator.skills import load_skills
 from investigator.state import AnalystResult, Finding, InvestigationState, Issue, Verdict
@@ -135,8 +137,8 @@ class CountLlmCalls(ChatMiddleware):
                 if not (is_transient(error) and self._budget.can_resend(resends)):
                     self._write_call(context, type(error).__name__, failed_s, resends)
                     raise
-                self._trace.write("llm_retry", agent=self._agent, status="error", **error_fields(error),
-                                  latency_ms=_ms(failed_s), attempt=resends + 1, counters=self._counters())
+                self._write_recovery("llm_retry", status="error", **error_fields(error), latency_ms=_ms(failed_s),
+                                     attempt=resends + 1, max_attempts=self._budget.max_attempts)
                 if not await self._recover(failed_s):
                     self._write_call(context, type(error).__name__, failed_s, resends)
                     raise
@@ -182,9 +184,13 @@ class CountLlmCalls(ChatMiddleware):
     def _write_probe(self, error: Exception | None, start: float, failed_at: float) -> None:
         now = perf_counter()
         fields = error_fields(error) if error is not None else {"error": None, "status_code": None}
-        self._trace.write("llm_probe", agent=self._agent, status="ok" if error is None else "error", **fields,
-                          latency_ms=_ms(now - start), since_failure_s=round(now - failed_at, 1),
-                          counters=self._counters())
+        self._write_recovery("llm_probe", status="ok" if error is None else "error", **fields,
+                             latency_ms=_ms(now - start), since_failure_s=round(now - failed_at, 1))
+
+    def _write_recovery(self, event: str, **fields: Any) -> None:
+        """Trace a recovery event and tell the person waiting; stdout stays reserved for the result."""
+        self._trace.write(event, agent=self._agent, **fields, counters=self._counters())
+        print(f"[{self._agent}] {retry_notice({'event': event, **fields})}", file=sys.stderr, flush=True)
 
     def _write_call(self, context: ChatContext, error: str | None, latency_s: float, resends: int) -> None:
         """One `llm_call` event per counted call; `attempts` only when the request was sent again."""
