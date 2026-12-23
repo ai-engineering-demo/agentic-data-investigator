@@ -63,6 +63,7 @@ agentic-data-investigator/
 │   ├── report.py             # report JSON schema validation + markdown rendering
 │   ├── revenue.py            # verify_amounts: EUR amounts against Analyst and Critic SQL (§10.3)
 │   ├── context_limits.py     # question and per-call token limits
+│   ├── stop_explanations.py  # plain-language cause and action per stop reason (§3.8)
 │   └── trace.py              # JSONL trace writer with redaction
 ├── prompts/
 │   ├── lead.md  analyst.md  critic.md
@@ -92,6 +93,7 @@ agentic-data-investigator/
     ├── test_analyze.py  test_run_eval.py   # evaluation tools (no LLM)
     ├── test_data_injection.py    # fake LLM: an instruction inside a data row stays tool data
     ├── test_revenue.py  test_portfolio.py  test_reconcile.py  test_context_limits.py
+    ├── test_stop_explanations.py # one case per row of the §3.8 table
     ├── test_mcp_tools.py         # integration: needs mock-data-mcp running (marked)
     └── test_orchestrator.py      # fake LLM + fake tools; gates and stop reasons
 ```
@@ -171,8 +173,8 @@ Lead Investigator (LLM) ── tools:
    │                                     └─ returns Verdict JSON (accept | revise | reject)
    └─ submit_report(report_json) ──▶ harness gates (§3.6) ── ok → write outputs, stop
                                                            └ rejected → error text back to Lead
-Stop reasons: submitted | refused | budget_<limit> | gate_rejected | invalid_output | model_error | platform_unavailable | internal_error
-(<limit> = lower-case setting name, e.g. budget_max_llm_calls, budget_run_timeout_s; see §3.6)
+Stop reasons: submitted | refused | budget_<limit> | gate_rejected | invalid_output | model_error | platform_unavailable | data_version_mismatch | internal_error
+(<limit> = lower-case setting name, e.g. budget_max_llm_calls, budget_run_timeout_s, or a fixed code limit; see §3.6)
 ```
 
 Report status by stop reason (set by the harness; the model never submits `error`):
@@ -185,6 +187,7 @@ Report status by stop reason (set by the harness; the model never submits `error
 | `invalid_output`: a worker reply still invalid after the outer-brace recovery and one correction (A4), or the Lead ends without calling `submit_report` (§0.1 rule 5) | `error` | harness, from state |
 | `model_error`: a model request failed at the provider and recovery (§3.6) did not help, for example HTTP 400 or 501 | `error` | harness, from state |
 | `platform_unavailable` (§3.5) | `error` | harness, from state |
+| `data_version_mismatch`: a successful tool response has no valid `data_version`, or a different one than earlier responses (§10.1) | `error` | harness, from state |
 | `internal_error`: unexpected exception in the harness, or a run that ended without a stop reason | `error` | harness, from state |
 
 `invalid_output` was added in stage 9 (failure isolation). Before that change, the two `invalid_output` cases were recorded as `model_error`. Results written before it keep that label and are not relabelled (§6).
@@ -247,7 +250,7 @@ Why this pattern: Supervisor/Hierarchical gives one accountable decision maker (
 - **`orchestrator.py`**: `run(question, settings) -> RunResult`. Creates run dir `runs/<UTC timestamp>/`, state, budget, trace; runs the Lead; catches `BudgetExceeded`, timeouts, connection errors, model errors; always writes outputs (§5) with a stop reason; never raises to the CLI. A model request that still times out after `LLM_TIMEOUT_S` once recovery (§3.6) has failed stops the run with stop reason `budget_llm_timeout_s`, not `model_error`; `budget.py` does not see this timeout, so the orchestrator maps the client's timeout exception to it. The run's hard deadline (`asyncio.timeout`) is handed to the budget, which lifts it while a failed request is recovered (`docs/verified_facts.md` A4.10).
 - **`report.py`**: report JSON schema (§4.4), gate validation (§3.6), markdown rendering. The model writes JSON; code writes markdown.
 - **`trace.py`**: append-only JSONL; redacts any value equal to the key and any header named authorization.
-- **`__main__.py`**: parses one positional question and optional `--run-dir`; prints the report path, status and stop reason; exit code 0 for `complete`/`partial`/`inconclusive`/`refused`, 1 for `error`.
+- **`__main__.py`**: parses one positional question and optional `--run-dir`; prints the report path, status and stop reason, then the explanation of §3.8 when there is one; exit code 0 for `complete`/`partial`/`inconclusive`/`refused`, 1 for `error`.
 - **`eval/compute_ground_truth.py`**: reads the seed CSV directly with pandas (allowed exception to G7: evaluator only, never imported by `investigator/`). Writes `eval/expected.json`: Oct/Nov gross, discount, refund, net with and without the duplicate; decomposition shares; category revenue for S2; duplicate `sale_id` and its net effect; per-category Oct/Nov quantity, gross, discount, refund, net (de-duplicated) for S7.
 
 ### 3.5 Tools
@@ -288,7 +291,7 @@ For schema, `row_count` is the table size (`COUNT(*)`). For sample and query, `r
   The mode belongs to one `worker.run`: every delegation and every review starts with all four tools, because the framework builds a new tool list for each run (A4.11). The Lead, the budgets, the stored-evidence cache and model-request recovery (§3.6) are unchanged. `tool_choice="none"` alone would not be enough: with tools offered, the framework still executes a call the model returns (A4.12).
 
   Trade-off for the Critic: its cap counts `run_query` only, but answer-only removes the discovery tools (`list_tables`, `get_table_schema`, `get_table_sample`) too. After its cap the Critic can no longer read a schema or a sample. In the traces above, the capped reviews made 4 counted `get_table_sample` calls and 14 repeats served from stored evidence after their first `LIMIT_REACHED`, against 41 refused `run_query` calls. Keeping the discovery tools would keep the loop open and let those calls use the run's `MAX_TOOL_CALLS`. Pinned-version risk: the live tool list belongs to the framework's progressive-tool feature, whose `add_tools`/`remove_tools` methods are marked experimental in 1.27.0. The wrapper edits the list directly, and the offline tests check the behaviour.
-- **Budgets:** `MAX_ROUNDS`, `MAX_LLM_CALLS`, `MAX_TOOL_CALLS`, `RUN_TIMEOUT_S`, `LLM_TIMEOUT_S`. On any limit: stop, write a `partial` report from state (findings so far, verdicts, open questions), stop reason `budget_<name>` with `<name>` the lower-case setting name (`budget_max_rounds`, `budget_max_llm_calls`, `budget_max_tool_calls`, `budget_run_timeout_s`, `budget_llm_timeout_s`). There is no separate `timeout` stop reason.
+- **Budgets:** `MAX_ROUNDS`, `MAX_LLM_CALLS`, `MAX_TOOL_CALLS`, `RUN_TIMEOUT_S`, `LLM_TIMEOUT_S`. On any limit: stop, write a `partial` report from state (findings so far, verdicts, open questions), stop reason `budget_<name>` with `<name>` the lower-case setting name (`budget_max_rounds`, `budget_max_llm_calls`, `budget_max_tool_calls`, `budget_run_timeout_s`, `budget_llm_timeout_s`). There is no separate `timeout` stop reason. Three more limits are fixed in [context_limits.py](investigator/context_limits.py), not in `.env`: `budget_question_length` (question over 4,096 UTF-8 bytes), `budget_context_tokens` (estimated request over the per-call token budget) and `budget_reply_tokens` (model reply cut at its length limit).
 - **Recovery from transient model errors (changed in stage 9):** a model request that fails with a timeout (`LLM_TIMEOUT_S`), a lost connection or HTTP 408, 429, 500, 502, 503 or 504 does not stop the run at once. Other errors are not recovered: HTTP 501 (Lehmus rejects an unsupported feature, `docs/verified_facts.md` B2), other 4xx, and invalid worker JSON (A4).
   1. The call-counting middleware writes an `llm_retry` event and stops the run clock. The failed request's own time is not run time either, and the run's hard deadline is lifted (`docs/verified_facts.md` A4.10).
   2. Every 15 s it sends a probe: a one-sentence Responses request to the same model, with `store=False` and a 30 s timeout (`llm_probe` event, A1.13).
@@ -341,6 +344,42 @@ When [the harness](investigator/agents.py) fills in an omitted `limitations` fie
 
 Recovery events (§3.6): `llm_retry` is written when a request failed with a transient error and recovery starts: `error` (the provider error class, for example `APITimeoutError`), `status_code` (HTTP status or `null`), `latency_ms` of the failed request, and `attempt` (1 for the first request, 2 for the first resend). `llm_probe` is written per probe: `status` (`ok` or `error`), `error`, `status_code`, `latency_ms`, and `since_failure_s` (seconds from the end of the failed request to the end of this probe). The counted call still has exactly one `llm_call` event, written when it finally succeeds or fails; it carries `attempts` (requests sent) only when the request was sent again. `run_end` and `meta.json` carry `llm_recovery_s`: the seconds the run lost to failed requests and recovery, not counted toward `RUN_TIMEOUT_S`.
 
+### 3.8 Stop explanations
+
+A stop reason is a code for programs. For the person running the CLI, [`stop_explanations.py`](investigator/stop_explanations.py) turns it into three lines: `What happened` (observed fact), `Possible cause` and `What to do`. `submitted` and `refused` have no explanation. Stop reasons, statuses, exit codes and evaluation rules do not change.
+
+| Stop reason and recorded detail | Possible cause it may name | What to do |
+| --- | --- | --- |
+| `platform_unavailable`, session never opened | the container is not running, or `MCP_URL` is wrong | check `/health`, start mock-data-mcp |
+| `platform_unavailable`, failure after the session opened | connection lost or data request failed; reason unknown | read `docker compose logs` in mock-data-mcp |
+| `data_version_mismatch` | the data version is missing or changed during the run | recreate the container (README), run again |
+| `model_error`, HTTP 401 or 403 | the server refused the key or its permissions | check `LEHMUS_API_KEY` |
+| `model_error`, HTTP 400, 404 or 501 | the request, model id or URL is not accepted | check `LEHMUS_MODEL*` and `LEHMUS_BASE_URL` |
+| `model_error`, no connection | possibly the VPN, the network or the URL | check the VPN first |
+| `model_error`, HTTP 408, 429 or 5xx other than 501 | the model server is busy or failing | wait, then run again |
+| `model_error`, any other detail | unknown | keep `trace.jsonl` and report it |
+| `budget_llm_timeout_s` | the model did not answer in time; reason unknown | check the VPN, run again later |
+| `budget_max_rounds`, `budget_max_llm_calls`, `budget_max_tool_calls`, `budget_run_timeout_s` | a configured limit was used up; not necessarily a fault | read the partial report, narrow the question or raise the named variable in `.env` |
+| `budget_question_length` | the question is over 4,096 bytes | shorten the question |
+| `budget_context_tokens`, `budget_reply_tokens` | a limit fixed in code was reached | narrow the question; `.env` cannot change it |
+| `invalid_output`, `gate_rejected` | the model's output was unusable or failed the report gates | run once more; if it repeats, keep `trace.jsonl` and report it |
+| `internal_error`, or a code not listed here | unexpected fault; cause unknown | keep `trace.jsonl` and report it |
+
+Rules:
+1. **Evidence only.** The explanation uses the stop reason and structured details recorded with it: provider error class, HTTP status, and whether the MCP session had opened. Code never searches error text and never asks a model. The detail belongs to the first stop reason; later errors do not replace it.
+2. **No false certainty.** A cause the detail does not prove is worded as possible or unknown. The VPN is only ever a possible cause.
+3. **No raw text.** Provider and server messages stay in the redacted trace and are not printed. The explanation may name a setting, never the value of a secret.
+4. **Same text everywhere.** The orchestrator builds the explanation once. It appears in the CLI output, `report.md`, `meta.json` as `stop_explanation` (`what_happened`, `possible_cause`, `what_to_do`, or `null`) and on the [live page](replay/live_page.py). Saved runs without the field are shown as before.
+
+Example: with the container stopped, the CLI prints after the status:
+
+```text
+Stop reason: platform_unavailable
+What happened: Could not connect to the data platform at http://127.0.0.1:8000/mcp.
+Possible cause: The container is not running, or MCP_URL is wrong.
+What to do: Run `curl http://127.0.0.1:8000/health`. If it fails, start mock-data-mcp (README, step 2).
+```
+
 ## 4. Prompts
 
 Prompt files live in `prompts/`. Changes only in the tuning stage, each recorded in README (§5). Required content:
@@ -384,7 +423,7 @@ Each `SKILL.md` has front matter (`name`, `description`) and at most 400 words o
 
 ## 5. Outputs and reproducibility
 
-Per run in `runs/<ts>/`: `evidence.json` (below), `report.json`, `report.md`, `trace.jsonl`, `meta.json` (package versions, model id per agent, base URL host, budgets, git commit, `git_dirty` (`true` when `git status --porcelain` lists any staged, unstaged or untracked non-ignored file, so the run may not match `git_commit`; `null` when git is unavailable), start/end UTC, stop reason, counters, seconds lost to model-request recovery (`llm_recovery_s`); no key: build it from selected `Settings` fields, never `dataclasses.asdict(settings)`, which contains the key). Evaluation: `eval/results/<ts>/` with `eval.json` (§6, failure handling), one run dir per scenario repetition plus `summary.json`, `metrics.md` and `human_checks.json` (written by the human, §6). README records: number of full evaluation runs, prompt changes and reasons, which run was submitted and why. Known non-determinism: model outputs vary between runs; mitigated by repetitions and fixed thresholds, not by cherry-picking.
+Per run in `runs/<ts>/`: `evidence.json` (below), `report.json`, `report.md`, `trace.jsonl`, `meta.json` (package versions, model id per agent, base URL host, budgets, git commit, `git_dirty` (`true` when `git status --porcelain` lists any staged, unstaged or untracked non-ignored file, so the run may not match `git_commit`; `null` when git is unavailable), start/end UTC, stop reason, its explanation (`stop_explanation`, §3.8), counters, seconds lost to model-request recovery (`llm_recovery_s`); no key: build it from selected `Settings` fields, never `dataclasses.asdict(settings)`, which contains the key). Evaluation: `eval/results/<ts>/` with `eval.json` (§6, failure handling), one run dir per scenario repetition plus `summary.json`, `metrics.md` and `human_checks.json` (written by the human, §6). README records: number of full evaluation runs, prompt changes and reasons, which run was submitted and why. Known non-determinism: model outputs vary between runs; mitigated by repetitions and fixed thresholds, not by cherry-picking.
 
 **`evidence.json` (changed in stage 9, phase 3).** Before this change a run kept only the SQL and row count of each evidence record (trace, `report.md` appendix), so checking which evidence supports a reported number meant running the SQL again. Now [the orchestrator](investigator/orchestrator.py) writes every evidence record of `InvestigationState` once the run has ended, in ID order:
 - shape: `{"run_id": "<run dir name>", "evidence": [{"id", "agent", "tool", "args", "purpose", "result"}]}`;
