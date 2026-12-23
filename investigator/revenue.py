@@ -1,4 +1,4 @@
-"""Code verification of EUR amounts in report findings against SQL rows (SPEC §10.3.1).
+"""Code verification of EUR amounts in report findings against SQL rows (SPEC §3.9).
 
 The model writes claims in its own words. An amount is verified when one Analyst and one Critic
 `run_query` result with different SQL both reproduce it to the cent, and at least one of them is

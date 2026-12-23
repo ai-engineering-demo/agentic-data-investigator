@@ -189,7 +189,7 @@ flowchart TD
 
 | Principle | How it is applied here |
 | --- | --- |
-| Spec-driven development | [SPEC.md](SPEC.md) defines acceptance criteria, cases and pass thresholds. Every rule change was written into the SPEC before the evaluation it affects (amount verification §10.3.1, human-check standard §6). |
+| Spec-driven development | [SPEC.md](SPEC.md) defines acceptance criteria, cases and pass thresholds. Every rule change was written into the SPEC before the evaluation it affects (amount verification §3.9, human-check standard §6). |
 | LLM and context engineering | One prompt per role plus [skills](skills/) loaded per role. A question is capped at 4,096 bytes and each call at 65,536 tokens, half the smallest measured context window. Tool results reach a model with at most 50 rows. |
 | RAG and framework selection | No RAG, fine-tuning or long-term memory: the schema is small and discovered through tools, and data must be queried rather than retrieved as text. Microsoft Agent Framework was chosen after a spike against the endpoint ([verified_facts.md](docs/verified_facts.md)). Dependencies are pinned in [requirements.txt](requirements.txt). |
 | Agent architecture | The model only chooses; the harness owns tools, context, budgets, evidence and permissions. Three agents ([SPEC.md](SPEC.md) §0.3, G1) in a supervisor-and-reflection pattern. The workers are plain function tools of the Lead. |

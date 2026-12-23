@@ -141,7 +141,7 @@ def key_number(name: str, expected: float, candidates: list[float], tolerance: f
 
 
 def verified_values(findings: list[dict[str, Any]]) -> list[float]:
-    """Non-negative amounts the harness reproduced from Analyst and Critic SQL (SPEC §6, §10.3).
+    """Non-negative amounts the harness reproduced from Analyst and Critic SQL (SPEC §6, §3.9).
     Reports written before `verified_amounts` existed contribute their verified `value`."""
     values = []
     for f in findings:
@@ -193,7 +193,7 @@ def check_top_category(run: Run, case: dict, expected: dict, tolerance: float) -
 
 def check_duplicate(run: Run, case: dict, expected: dict, tolerance: float) -> tuple[str, str, list[KeyNumber]]:
     """A zero excess-row finding passes when an Analyst and a Critic `sale_id` query with different
-    SQL reproduce it and at least one is cited (SPEC §10.3.1). Reviewers verify scope and arithmetic."""
+    SQL reproduce it and at least one is cited (SPEC §3.9, §6). Reviewers verify scope and arithmetic."""
     version = run.meta.get("data_version")
     cited, valid, missing = evidence_validity(run)
     if not version or run.report["status"] != "complete" or cited != valid or missing:

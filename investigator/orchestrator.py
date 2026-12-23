@@ -123,7 +123,7 @@ async def investigate(
     if state.stop_reason is None:  # defensive: every path above sets a stop reason, so this is a harness fault
         stop_run(state, trace, "lead", INTERNAL_ERROR, "error", "The run ended without a stop reason")
     report = accepted if accepted is not None else harness_report(state)
-    verify_amounts(report, state)  # label each EUR amount against Analyst and Critic SQL (SPEC §10.3)
+    verify_amounts(report, state)  # label each EUR amount against Analyst and Critic SQL (SPEC §3.9)
 
     explanation = explain_stop(state.stop_reason, state.stop_detail, settings)
 

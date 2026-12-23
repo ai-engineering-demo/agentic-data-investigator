@@ -270,7 +270,7 @@ def report_tab(run: dict[str, Any], recompute: bool) -> None:
     st.markdown(f"**Status:** `{report['status']}` · **Question:** {report['question']}")
     if recompute:
         st.caption("This report predates verified labels: they are recomputed offline by "
-                   "investigator.revenue.verify_amounts from the saved evidence (SPEC §10.3.1).")
+                   "investigator.revenue.verify_amounts from the saved evidence (SPEC §3.9).")
     rows = [{"claim": f["claim"], "value": f["value"], "unit": f["unit"], "cited": ", ".join(f["evidence_ids"]),
              "label": amount_label(f)} for f in report["findings"]]
     if rows:

@@ -209,7 +209,7 @@ def report_with(status: str, claims: list[str], **free_text: list[str]) -> dict[
 
 
 def amounts(report: dict[str, Any], values: list[float | None], verified: bool = True) -> dict[str, Any]:
-    """Give each finding a EUR value and the harness label (SPEC §10.3)."""
+    """Give each finding a EUR value and the harness label (SPEC §3.9)."""
     for finding, value in zip(report["findings"], values, strict=True):
         finding.update(value=value, unit="EUR", verified=verified, verified_by=["E1", "E2"] if verified else [])
     return report

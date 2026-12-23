@@ -1216,7 +1216,7 @@ A rewritten, more general prompt made the Critic drop the required SQL columns a
 
 **Why.** A root-cause review of 61 saved S1/S7 runs found that the model usually computed the right totals (30/35 S1 and 26/26 S7 reports contained both correct monthly totals), but only 30/61 reached `complete`. In 23 of the 31 other runs, the report was rejected because a claim was not written as the exact string `net_revenue | YYYY-MM | CATEGORY` or an SQL result lacked one of four required columns. The scorer read only those strings. The evaluation measured format compliance, not whether the numbers were right.
 
-**What changed.** The model now writes claims in its own words. After the run, [verify_amounts](../investigator/revenue.py) checks each finding with unit EUR against the saved SQL rows ([SPEC](../SPEC.md) §10.3.1):
+**What changed.** The model now writes claims in its own words. After the run, [verify_amounts](../investigator/revenue.py) checks each finding with unit EUR against the saved SQL rows ([SPEC](../SPEC.md) §3.9):
 
 1. A result *grounds* a value when the value equals, to the cent, one cell or the difference of two cells in the same row or column. If the matching row holds a month, the claim must name it (`2026-10` or `October`).
 2. A finding is *verified* when one Analyst result and one Critic result with different SQL both ground it, and at least one of them is cited.
@@ -1252,7 +1252,7 @@ Commit `d15e448` ran the full evaluation on `batch-_arur0l_`: `20261221T140615Z`
 
 **What changed** (commit `e5bd872`):
 
-1. [verify_amounts](../investigator/revenue.py) also checks EUR amounts written in the claim text. One labeled row can now ground a signed sum of up to three cells, for example net = gross − discounts − refunds ([SPEC](../SPEC.md) §10.3.1). Verified amounts are stored in `verified_amounts`.
+1. [verify_amounts](../investigator/revenue.py) also checks EUR amounts written in the claim text. One labeled row can now ground a signed sum of up to three cells, for example net = gross − discounts − refunds ([SPEC](../SPEC.md) §3.9). Verified amounts are stored in `verified_amounts`.
 2. The S3 scorer passes a zero excess-row finding when an Analyst `sale_id` query and a Critic `sale_id` query both reproduce it and at least one is cited, whatever the unit text.
 3. The two skill lines and the Lead and Critic prompts now say that a day without sales does not establish missing data.
 
