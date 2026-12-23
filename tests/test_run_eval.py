@@ -15,7 +15,8 @@ from investigator.orchestrator import RunResult
 from investigator.state import Counters
 
 STATUS = {"submitted": "complete", "refused": "refused", "invalid_output": "error", "model_error": "error",
-          "internal_error": "error", "platform_unavailable": "error", "budget_llm_timeout_s": "partial",
+          "internal_error": "error", "platform_unavailable": "error", "data_version_mismatch": "error",
+          "budget_llm_timeout_s": "partial",
           "budget_max_llm_calls": "partial", "budget_max_tool_calls": "partial"}
 SECRET = "test-secret-key"
 
@@ -104,7 +105,7 @@ def test_expected_failures_of_s5_cases_neither_stop_nor_trip(tmp_path: Path, mon
 
 
 @pytest.mark.parametrize("stop_reason", ["model_error", "internal_error", "budget_llm_timeout_s",
-                                         "platform_unavailable"])
+                                         "platform_unavailable", "data_version_mismatch"])
 def test_systemic_stop_reason_stops_the_evaluation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop_reason: str
 ) -> None:
@@ -150,7 +151,8 @@ def test_eval_json_records_the_policy_and_each_attempt_as_it_happens(
     assert seen == [0, 1]
     assert record["failure_policy"] == {
         "run_failure_stop_reasons": ["invalid_output"],
-        "abort_stop_reasons": ["budget_llm_timeout_s", "internal_error", "model_error", "platform_unavailable"],
+        "abort_stop_reasons": ["budget_llm_timeout_s", "data_version_mismatch", "internal_error", "model_error",
+                               "platform_unavailable"],
         "abort_on": ["configuration error", "exception in the runner"],
         "max_consecutive_run_failures": 2,
         "max_run_failures": 3,
