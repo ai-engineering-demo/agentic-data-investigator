@@ -271,7 +271,7 @@ All tools return structured results and never raise. Least privilege: the Lead h
 
 #### MCP contract for worker tools
 
-The first three tools forward their names and arguments unchanged. Map `run_query(sql, purpose)` to `execute_readonly_query(sql)` and keep `purpose` locally. See the [platform contract](https://github.com/ai-engineering-demo/mock-data-mcp/blob/main/SPEC.md) §10, and `app/mcp_server.py` (server tools) and `app/data_service.py` (response fields) in the mock-data-mcp repository.
+The first three tools forward their names and arguments unchanged. Map `run_query(sql, purpose)` to `execute_readonly_query(sql)` and keep `purpose` locally. See the [platform contract](https://github.com/ai-engineering-demo/mock-data-mcp/blob/main/SPEC.md) §3.4, and `app/mcp_server.py` (server tools) and `app/data_service.py` (response fields) in the mock-data-mcp repository.
 
 1. If the connection fails at startup or mid-run, stop with `platform_unavailable` and preserve earlier evidence.
 2. Check SDK `is_error` first. A rejected argument can produce a text error without structured data. Return a sanitized `MCP_TOOL_ERROR` in the worker error format below.
