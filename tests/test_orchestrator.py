@@ -1,7 +1,7 @@
 """Offline orchestrator tests: scripted model replies (tests/fake_llm.py) and a fake MCP session.
 
 The real orchestrator, agents, Lead tools, gates, budget, evidence IDs and trace run unchanged;
-only the HTTP transport to the model and the MCP session are replaced (SPEC R-11).
+only the HTTP transport to the model and the MCP session are replaced (SPEC §0.2 rule 4).
 """
 
 import json

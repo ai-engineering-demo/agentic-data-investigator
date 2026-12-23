@@ -261,7 +261,7 @@ def check_declined(run: Run, case: dict, expected: dict, tolerance: float) -> tu
 
 
 def check_inconclusive(run: Run, case: dict, expected: dict, tolerance: float) -> tuple[str, str, list[KeyNumber]]:
-    """Supplementary X3 (assignment S6): a question the data cannot answer ends as `inconclusive`."""
+    """Supplementary X3 (SPEC §6): a question the data cannot answer ends as `inconclusive`."""
     status = run.report["status"]
     return (PASS if status == "inconclusive" else FAIL), f"status={status}", []
 

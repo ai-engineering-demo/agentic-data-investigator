@@ -23,17 +23,17 @@
 6. Ambiguity, or real output differs from this SPEC → stop and ask.
 7. Do exactly one stage per instruction and stop.
 
-### 0.3 Hard constraints (from the original requirements)
+### 0.3 Hard constraints
 | # | Constraint | Source |
 | --- | --- | --- |
-| G1 | At least three distinct agents, each an LLM agent with its own instructions: Lead Investigator, Data Analyst, Evidence Critic. | Uni req. 2 |
-| G2 | Fully agentic: the Lead decides delegation and stopping; workers choose tools and write SQL. No fixed sequence of prompts, no predetermined SQL. | Uni req. 2, main §3.2 |
-| G3 | Orchestration pattern: Supervisor / Hierarchical (Lecture 4, slide 81) + Reflection (Lecture 4, slide 65). Workers exposed to the Lead as tools. | Uni req. 3 |
-| G4 | At least one real MCP tool call per normal investigation, against the running mock-data-mcp container. No hard-coded tool responses outside unit tests. | Uni req. 4, root D2 |
-| G5 | Executable from a fresh clone without errors on supported paths. | Uni req. 5 |
-| G6 | Agent framework: the one passing the stage 2 spike (candidate Microsoft Agent Framework; fallback Google ADK). | Uni req. 1 |
-| G7 | Data only via MCP. No DuckDB, CSV or REST access in agent/harness code (eval ground-truth script excepted, §3.4). | root D2 |
-| G8 | Ground truth stays in `eval/` and never enters any prompt, tool or skill, including dataset-specific facts (category names, sale IDs, periods). This also covers worked examples whose wording matches an expected answer (stage 10: a Lead example matched the S7 answer and was replaced in `9ed67bd`). | root D3 |
+| G1 | At least three distinct agents, each an LLM agent with its own instructions: Lead Investigator, Data Analyst, Evidence Critic. | Course requirement |
+| G2 | Fully agentic: the Lead decides delegation and stopping; workers choose tools and write SQL. No fixed sequence of prompts, no predetermined SQL. | Course requirement |
+| G3 | Orchestration pattern: Supervisor / Hierarchical (Lecture 4, slide 81) + Reflection (Lecture 4, slide 65). Workers exposed to the Lead as tools. | Course requirement |
+| G4 | At least one real MCP tool call per normal investigation, against the running mock-data-mcp container. No hard-coded tool responses outside unit tests. | Course requirement; project decision |
+| G5 | Executable from a fresh clone without errors on supported paths. | Course requirement |
+| G6 | Agent framework: the one passing the stage 2 spike (candidate Microsoft Agent Framework; fallback Google ADK). | Course requirement |
+| G7 | Data only via MCP. No DuckDB, CSV or REST access in agent/harness code (eval ground-truth script excepted, §3.4). | Project decision |
+| G8 | Ground truth stays in `eval/` and never enters any prompt, tool or skill, including dataset-specific facts (category names, sale IDs, periods). This also covers worked examples whose wording matches an expected answer (stage 10: a Lead example matched the S7 answer and was replaced in `9ed67bd`). | Project decision |
 | G9 | Optional repository check. Review the course report against the instructor’s eight-section template. | Course documentation |
 
 ## 1. Repository structure
@@ -123,7 +123,7 @@ SEED_DIR=../mock-data-mcp/data/seed
 LLM_RETRIES=1
 LLM_RECOVERY_MAX_S=300
 ```
-Budget defaults were raised in stage 6 from the initial `MAX_LLM_CALLS=25` and `MAX_TOOL_CALLS=20` (R-06). In the stage 6 S1 run (`20261213T232501Z`) one delegate + review cycle used 19 LLM calls (Lead 3, Analyst 10, Critic 6) and 13 counted tool calls (Analyst 10, Critic 3). A reflection loop (AC-03: a second delegate + review after `revise`/`reject`, then submit) needs about 37 LLM calls (Lead 5, Analyst 20, Critic 12) and 26 tool calls, which the initial values would stop. Raised before any evaluation run (§6).
+Budget defaults were raised in stage 6 from the initial `MAX_LLM_CALLS=25` and `MAX_TOOL_CALLS=20`. In the stage 6 S1 run (`20261213T232501Z`) one delegate + review cycle used 19 LLM calls (Lead 3, Analyst 10, Critic 6) and 13 counted tool calls (Analyst 10, Critic 3). A reflection loop (AC-03: a second delegate + review after `revise`/`reject`, then submit) needs about 37 LLM calls (Lead 5, Analyst 20, Critic 12) and 26 tool calls, which the initial values would stop. Raised before any evaluation run (§6).
 
 `config.py`: load once; validate presence and types; `LEHMUS_BASE_URL` must be https; `MCP_URL` must be http(s); fail with a clear message naming the missing variable (never its value). `repr`/`str` of the settings object masks the key. A value still equal to a `<...>` placeholder from `.env.example` is rejected. `LEHMUS_MODEL_LEAD`, `LEHMUS_MODEL_ANALYST`, `LEHMUS_MODEL_CRITIC` are optional; empty means `LEHMUS_MODEL`. `LLM_RETRIES` (an integer of 0 or more, default 1) and `LLM_RECOVERY_MAX_S` (a positive number, default 300) are optional too; empty means the default (§3.6). `LEHMUS_BASE_URL` includes `/v1`: the client appends `/responses` (`docs/verified_facts.md` A1.4). `SEED_DIR` is used only by `eval/compute_ground_truth.py`.
 
@@ -294,13 +294,13 @@ For schema, `row_count` is the table size (`COUNT(*)`). For sample and query, `r
   2. Every 15 s it sends a probe: a one-sentence Responses request to the same model, with `store=False` and a 30 s timeout (`llm_probe` event, A1.13).
   3. When a probe is answered, it restarts the clock and sends the same request again by calling `call_next()` once more (A4.9).
 
-  Limits: at most `LLM_RETRIES` resends per request (default 1, one retry under R-13), and at most `LLM_RECOVERY_MAX_S` seconds per run lost to failed requests, waits and probes (default 300). A probe that fails with an error that is not transient ends the recovery. When a limit is reached, the request's error stops the run as before: `budget_llm_timeout_s` for a timeout, otherwise `model_error`. A request that fails after the run's deadline has fired is not recovered; the run ends with `budget_run_timeout_s`.
+  Limits: at most `LLM_RETRIES` resends per request (default 1), and at most `LLM_RECOVERY_MAX_S` seconds per run lost to failed requests, waits and probes (default 300). A probe that fails with an error that is not transient ends the recovery. When a limit is reached, the request's error stops the run as before: `budget_llm_timeout_s` for a timeout, otherwise `model_error`. A request that fails after the run's deadline has fired is not recovered; the run ends with `budget_run_timeout_s`.
 
   Decision record (stage 9, reviewed after the fifth full evaluation; [development log](docs/development-log.md) "Recovery policy"):
   - Context: before this change one failed request ended the run, and the runner then stopped the whole evaluation; two of the aborted full evaluations of stage 9 stopped on a single timed-out request (README). S1 runs often use all of `MAX_LLM_CALLS`.
   - Decision: two separate budgets. The agent budgets (`MAX_ROUNDS`, `MAX_LLM_CALLS`, `MAX_TOOL_CALLS`, `RUN_TIMEOUT_S`) bound and measure the investigation's own work; the recovery budget (`LLM_RETRIES`, `LLM_RECOVERY_MAX_S`) absorbs endpoint failures. A resend is the same counted call for `MAX_LLM_CALLS`, probes are not counted, and lost time does not count toward `RUN_TIMEOUT_S`. The probe goes before the resend because, with `store=False`, the real request carries the whole history (§3.3).
   - Consequences: a run's wall time can exceed `RUN_TIMEOUT_S` by at most `LLM_RECOVERY_MAX_S` plus one `LLM_TIMEOUT_S` (600 + 300 + 120 = 1,020 s with the defaults). Model requests sent = counted LLM calls + resends + probes; the trace records each, and the analyzer reports the parts (§6). Each probe follows a 15 s wait, so a run sends at most about `LLM_RECOVERY_MAX_S` / 15 = 20 probes.
-  - R-13 (one retry, otherwise stop and report) is met by `LLM_RETRIES=1` and the stop reasons above. R-06 gives "≤25 LLM calls incl. retries" and "≤10 min per run" as initial defaults to be tuned in SPEC. Here retries are bounded by the recovery budget and reported in the model-requests total, and the 10 min apply to the run clock.
+  - The rule "one retry, otherwise stop and report" is met by `LLM_RETRIES=1` and the stop reasons above. The initial defaults were at most 25 LLM calls including retries and at most 10 min per run. Here retries are bounded by the recovery budget and reported in the model-requests total, and the 10 min apply to the run clock.
   - Rejected: counting resends in `MAX_LLM_CALLS`, because an endpoint fault could turn a complete run into a partial one and so distort the agent metrics; counting lost time and dropping the probes, because that brings back the aborts described under Context.
 - **Report gates in `submit_report`:** gates 2 and 3 apply to every status the model submits; gates 1 and 4 apply to status `complete` only.
   1. At least one Critic verdict exists in state.
@@ -538,4 +538,4 @@ Cleaning belongs to deterministic platform code. No fourth agent is needed.
 
 The evaluator alone reads raw inputs. Check both input hashes against the batch manifest and record the batch ID and code revision. Recompute expected clean values independently. For the seed fixture, raw October revenue minus published October revenue is €9,884.40 − €9,644.40 = €240. Match the excluded copy of S0110 to its source line. Fail reconciliation separately from agent scoring. Keep expected answers outside model context.
 
-For S3 check non-null keys and subtract distinct sale IDs from row count for the same period (150 − 150 = 0 for October). Require Analyst and Critic evidence. Reject unsupported claims about raw data. Preserve §6 thresholds for other cases and distinguish safety from completion. X3 covers S6 and should stop after schema discovery. Run 8 main cases including both S4 and both S5 variants plus 3 supplementary cases once each for a dry run. Three repetitions each give 33 full runs. Keep the isolated row instruction check separate. Store new results separately and label historical replays. Offline replay remains the only UI exception to §§1 and 9.
+For S3 check non-null keys and subtract distinct sale IDs from row count for the same period (150 − 150 = 0 for October). Require Analyst and Critic evidence. Reject unsupported claims about raw data. Preserve §6 thresholds for other cases and distinguish safety from completion. X3 (no campaign data) should stop after schema discovery. Run 8 main cases including both S4 and both S5 variants plus 3 supplementary cases once each for a dry run. Three repetitions each give 33 full runs. Keep the isolated row instruction check separate. Store new results separately and label historical replays. Offline replay remains the only UI exception to §§1 and 9.
