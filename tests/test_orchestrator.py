@@ -372,6 +372,24 @@ def test_transient_model_error_is_sent_again_without_a_new_counted_call(
     assert fake.unused() == {}
 
 
+def test_fifth_attempt_can_still_save_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(agents, "PROBE_INTERVAL_S", 0.01)
+    result, fake, events, _ = run_case(tmp_path, one_cycle(), failures={"analyst": ["timeout"] * 4})
+    assert (result.status, result.stop_reason) == ("complete", "submitted")
+    assert result.counters.llm_calls == 6  # resends are not new counted calls
+    assert [e["attempt"] for e in of_type(events, "llm_retry")] == [1, 2, 3, 4]
+    assert [e["attempts"] for e in of_type(events, "llm_call") if "attempts" in e] == [5]
+    assert fake.unused() == {}
+
+
+def test_five_timeouts_of_one_request_stop_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(agents, "PROBE_INTERVAL_S", 0.01)
+    result, fake, events, _ = run_case(tmp_path, one_cycle(), failures={"lead": ["timeout"] * 5})
+    assert (result.status, result.stop_reason) == ("partial", "budget_llm_timeout_s")
+    assert len(of_type(events, "llm_retry")) == 4 and len(fake.requests["lead"]) == 5
+    assert result.counters.llm_calls == 1
+
+
 def test_recovery_time_does_not_count_toward_run_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(agents, "PROBE_INTERVAL_S", 0.6)
     result, _, events, _ = run_case(tmp_path, one_cycle(), failures={"critic": [503, 503]}, RUN_TIMEOUT_S="1",

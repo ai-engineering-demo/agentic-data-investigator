@@ -385,7 +385,7 @@ Three runs per case cannot separate the effect of rounds 1–3 and the harness c
 - **Retry and run limits.** One retry, then the run stops with `model_error` or `budget_llm_timeout_s`. The initial defaults, later tuned in SPEC, were "≤25 LLM calls incl. retries" and "≤10 min per run". Here the recovery budget bounds the retries, the requests total reports them, and the 10 min apply to the run clock.
 - **Rejected.** Counting resends in `MAX_LLM_CALLS` would let a single 503 turn a complete S1 run into a partial one, so endpoint faults would distort the metric under tuning. Counting lost time and dropping the probes would bring back the aborted evaluations.
 - **Evidence so far.** No recorded run has used this path: 128 traces with 1,754 LLM calls contain no `llm_retry` or `llm_probe` event. Its behaviour is shown only by offline tests with a fake model (503, timeout, 400).
-- **Status.** Accepted by the author after the round 4 dry run. `LLM_RETRIES=1` stays and the recovery is not reverted.
+- **Status.** Accepted by the author after the round 4 dry run. `LLM_RETRIES=1` stays and the recovery is not reverted. Superseded on 24 December 2026: the defaults are now 4 resends and 900 s ([SPEC §3.6](../SPEC.md), [B15](verified_facts.md)).
 
 ### Round 4: budget plan in the Lead's first message
 

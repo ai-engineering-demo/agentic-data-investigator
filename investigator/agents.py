@@ -104,7 +104,7 @@ class CountLlmCalls(ChatMiddleware):
 
     A request that fails with a transient error (`llm.is_transient`) is recovered (SPEC §3.6): the
     run clock stops, the model is probed until it answers, and the same request is sent again by
-    calling `call_next()` once more (A4.9). A resend is not a new counted call. Exceptions raised
+    calling `call_next()` again (A4.9), up to `LLM_RETRIES` times. A resend is not a new counted call. Exceptions raised
     here are not caught by the tool loop and end `agent.run` (A4.7).
     """
 
