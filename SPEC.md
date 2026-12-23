@@ -1,6 +1,6 @@
 # SPEC.md: Agentic Data Investigator (agentic-data-investigator)
 
-> Audience: AI coding agent in VS Code. Read this whole file before writing code.
+> Audience: AI coding agent in VS Code. Before writing code, read this introduction, §0 and, in full, every section your task touches. If unsure whether a section applies, read it.
 > Goal: a Python CLI where three LLM agents (Lead Investigator, Data Analyst, Evidence Critic) investigate a business question over the Mock Data Platform through MCP and produce a report whose every number cites a real tool result. If requirements conflict, stop and ask the author.
 > Section 10 governs the single published-snapshot workflow and supersedes conflicting baseline requirements. Historical behavior is archived at Git tag `course-final`.
 > Keep the code simple. Do not add features, options, abstractions or dependencies that this SPEC does not ask for.
