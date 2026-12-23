@@ -564,13 +564,15 @@ def stop_run(
     reason: str,
     event: str,
     message: str | None = None,
+    detail: dict[str, Any] | None = None,
     **fields: Any,
 ) -> None:
-    """Record a stop reason (the first one wins) and trace it."""
+    """Record a stop reason with its detail (the first one wins) and trace it."""
     if state.stop_reason is not None and event == "budget_stop":
         return  # already stopping; nothing new to record
     if state.stop_reason is None:
         state.stop_reason = reason
+        state.stop_detail = detail
     trace.write(event, agent=agent, stop_reason=state.stop_reason, message=message,
                 counters=asdict(state.counters), **fields)
 
@@ -586,7 +588,7 @@ def record_stop(state: InvestigationState, trace: Trace, agent: str, error: Exce
     elif isinstance(error, ChatClientException) and isinstance(error.__cause__, APITimeoutError):
         stop_run(state, trace, agent, LLM_TIMEOUT, "budget_stop", describe(error))
     elif isinstance(error, ChatClientException):
-        stop_run(state, trace, agent, MODEL_ERROR, "error", describe(error))
+        stop_run(state, trace, agent, MODEL_ERROR, "error", describe(error), detail=error_fields(error))
     else:
         stop_run(state, trace, agent, INTERNAL_ERROR, "error", describe(error))
 

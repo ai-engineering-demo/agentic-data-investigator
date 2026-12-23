@@ -338,7 +338,9 @@ def test_cli_prints_status_and_exit_code_without_raising(
     code = cli.main([QUESTION, "--run-dir", str(tmp_path)])
     lines = capsys.readouterr().out.splitlines()
     assert code == expected_code
-    assert lines[1:] == expected_lines
+    assert lines[1:3] == expected_lines
+    labels = [line.split(":")[0] for line in lines[3:]]
+    assert labels == ([] if "refused" in expected_lines[1] else ["What happened", "Possible cause", "What to do"])
 
 
 # ---------- recovery from transient model errors (SPEC §3.6) ----------

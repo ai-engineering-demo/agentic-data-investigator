@@ -250,7 +250,7 @@ class McpTools:
             latency_ms = round((perf_counter() - start) * 1000, 1)
             if self._budget.elapsed_s() >= self._settings.run_timeout_s:
                 return self._refused(agent, tool_name, logged_args, "run_timeout_s", latency_ms)
-            self._stop(PLATFORM_UNAVAILABLE)
+            self._stop(PLATFORM_UNAVAILABLE, {"session_opened": True})
             self._trace.write("error", agent=agent, tool=tool_name, status=PLATFORM_ERROR,
                               stop_reason=PLATFORM_UNAVAILABLE, message=_clean(_describe(error)))
             response = _error(PLATFORM_ERROR, "The data platform is unavailable; the run is stopping.")
@@ -325,9 +325,10 @@ class McpTools:
         self._trace.write("answer_only", agent=agent, tool=tool_name, limit=limit_name, removed_tools=removed,
                           counters=asdict(self._state.counters))
 
-    def _stop(self, stop_reason: str) -> None:
+    def _stop(self, stop_reason: str, detail: dict[str, Any] | None = None) -> None:
         if self._state.stop_reason is None:
             self._state.stop_reason = stop_reason
+            self._state.stop_detail = detail
 
     def _traced(
         self, agent: str, tool_name: str, logged_args: dict[str, Any], response: dict[str, Any], latency_ms: float | None
@@ -427,6 +428,7 @@ async def open_mcp_tools(
         message = _clean(f"{reason}: {_describe(error)}")
         if state.stop_reason is None:
             state.stop_reason = PLATFORM_UNAVAILABLE
+            state.stop_detail = {"session_opened": ready}
         trace.write("error", status=PLATFORM_ERROR, stop_reason=PLATFORM_UNAVAILABLE, message=message)
         raise PlatformUnavailable(message) from error
     if body_error is not None:
