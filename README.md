@@ -301,7 +301,7 @@ cd ../agentic-data-investigator
 # 3. Create the environment and run the offline tests (fake LLM: no key, no container)
 python3.14 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m pytest -q -m "not integration"   # → 221 passed, 11 deselected
+.venv/bin/python -m pytest -q -m "not integration"   # → 259 passed, 11 deselected
 
 # 4. Configure the LLM: copy the template and fill in the base URL, key and model
 cp .env.example .env
@@ -310,7 +310,21 @@ cp .env.example .env
 .venv/bin/python -m investigator "Which product category had the highest net revenue in November, and how much?"
 ```
 
-Step 5 prints the report path, `Status: complete` and `Stop reason: submitted` when the run succeeds. A configuration error names the missing variable, never its value, and exits with code 1. If port 8000 is taken, start the platform with `MOCK_PORT=8001 docker compose up -d` and set `MCP_URL=http://127.0.0.1:8001/mcp`.
+Step 5 prints the report path, `Status: complete` and `Stop reason: submitted` when the run succeeds.
+
+**When a run is cut short**, the program explains the stop reason (the code that says why the run ended) in three lines. For example, with the container stopped:
+
+```text
+Status: error
+Stop reason: platform_unavailable
+What happened: Could not connect to the data platform at http://127.0.0.1:8000/mcp.
+Possible cause: The container is not running, or MCP_URL is wrong.
+What to do: Run `curl http://127.0.0.1:8000/health`. If it fails, start mock-data-mcp (README, step 2).
+```
+
+`report.md`, `meta.json` (`stop_explanation`) and the live page show the same text. [stop_explanations.py](investigator/stop_explanations.py) builds it from the stop reason and recorded facts such as the HTTP status, never from error text, and says "Unknown" or "Possibly" when those facts do not prove a cause. The full error stays in `trace.jsonl`. [SPEC §3.8](SPEC.md) lists every case.
+
+A configuration error names the missing variable, never its value, and exits with code 1. If port 8000 is taken, start the platform with `MOCK_PORT=8001 docker compose up -d` and set `MCP_URL=http://127.0.0.1:8001/mcp`.
 
 **Run the evaluation** (calls the model; the [runner](eval/run_eval.py) first checks source hashes, the excluded `S0110` line and the October total against the published batch, and stops on a mismatch):
 
@@ -330,7 +344,7 @@ Step 5 prints the report path, `Status: complete` and `Stop reason: submitted` w
 | --- | --- |
 | Data | the published snapshot: 288 order lines, 12 products, 4 categories; monthly and category charts; the €240 cleaning step; the 11 evaluation questions with their pass rules |
 | Investigation replay | all 33 runs of the final evaluation, plus one featured S1 run in which the Critic returns `revise` and the Lead fixes the work. A step slider moves through `trace.jsonl` in three columns (Lead, Analyst, Critic); each tool call opens its SQL and rows; the Report tab shows the verified labels |
-| Ask a question (live) | runs a new investigation on your machine, shows its progress, then the same replay views. It needs `.env` and the platform; without them the form is disabled and the page is only a preview, as on a public copy |
+| Ask a question (live) | runs a new investigation on your machine, shows its progress, then the same replay views; a run that was cut short also shows its possible cause and next step. It needs `.env` and the platform; without them the form is disabled and the page is only a preview, as on a public copy |
 
 ```bash
 .venv/bin/pip install -r requirements-replay.txt
