@@ -1386,3 +1386,16 @@ This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
 **Dry run**, one run per case (`20261224T115750Z` and `20261224T120922Z`): all 11 cases passed their code checks. With the author's human checks, 10 of 11 passed. X3 failed: one hypothesis calls a "promotional effort" a supported contributor although no field records promotions. The Lead added it after the review, so the Critic never saw it.
 
 **Limits.** One run per case shows no stability. X3 made 18 SQL and sample calls, against 0 with the removed rule.
+
+### Hypotheses must rest on measured factors (24 December 2026)
+
+**What changed.** The [Lead prompt](../prompts/lead.md) asks for hypotheses to be reviewed together with claims, and allows `supported` only when the cited evidence measures the factor itself. A factor that no field records is `unresolved`. The text names no scenario topic. The limit of one edit, the revert rule and the expected answers were fixed before the runs.
+
+| Run | Expected | Reported |
+| --- | --- | --- |
+| `20261224T123434Z-hyp-X3` | `inconclusive`, no campaign as contributor | same; campaign hypothesis `unresolved` |
+| `20261224T123604Z-hyp-S1` | discounts as primary contributor | same |
+| `20261224T123915Z-hyp-unseen-5`: Why did net revenue for the Electronics category fall in November compared with October? | 2,684.25 to 2,329.50 EUR, discounts primary | same |
+| `20261224T124145Z-hyp-unseen-6`: Did bad weather reduce November sales? | `inconclusive`, weather not supported | same; weather hypothesis `unresolved` |
+
+**Limits.** One run per question. None of the four review requests uses the word "hypothesis", so the review half of the edit is not shown to work; the definition of `supported` may explain the result alone. The change was kept because no run got worse.

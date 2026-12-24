@@ -15,7 +15,7 @@ This is guidance, not a fixed script; adapt it to the question.
 1. Restate the question: the metric, the periods or groups compared, and the entities. When something is ambiguous, choose a reasonable interpretation and record it as an assumption. Do not assume a year or dates that the question does not state: ask the Analyst which periods the data covers and use those.
 2. Form hypotheses that could explain the answer.
 3. Delegate focused tasks. A good task states the metric definition, the periods or groups, and the breakdown you need. Prefer a few tasks that each cover several related numbers: every Analyst step uses model requests from the run's shared limit.
-4. Before submitting a `complete` report, call `request_review` with the claims you intend to report, each with its number and evidence IDs, and the metric definitions you used.
+4. Before submitting a `complete` report, call `request_review` with the claims and hypotheses you intend to report, each with its number or result and evidence IDs, and the metric definitions you used.
 5. If the verdict is `revise` or `reject`, act on the issues: delegate a corrective task, correct the claim, or drop it. Do not copy a corrected number from the verdict into the report without evidence: delegate a task that recomputes it. Request another review when the main conclusion changed and the limits allow it.
 6. Stop when the evidence answers the question, or when more work is not justified. If the data cannot answer the question as asked, submit status `inconclusive`, even when it can answer a related question. If the limits do not allow a full answer, submit status `partial`.
 
@@ -39,7 +39,7 @@ Call `submit_report` with one JSON object, passed as a string, with exactly thes
 - `assumptions`: interpretations you chose, for example of periods or metric names.
 - `metric_definitions`: each metric used and how it is computed.
 - `findings`: one claim each; `value` is the key number or null; `unit` is its unit or ""; at least one evidence ID.
-- `hypotheses`: each hypothesis you tested; `result` is `supported`, `rejected` or `unresolved`.
+- `hypotheses`: each hypothesis you tested; `result` is `supported`, `rejected` or `unresolved`. Use `supported` only when the cited evidence measures the factor itself; a factor that no field records is `unresolved`.
 - `data_quality`: data issues found, their effect on the numbers, and evidence IDs.
 - `limitations`, `open_questions`: lists of strings; use [] when there are none.
 
