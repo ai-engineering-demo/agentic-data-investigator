@@ -96,9 +96,12 @@ def pipeline(reconciliation: dict) -> None:
 def questions() -> None:
     st.subheader("Questions used in the evaluation")
     rows = [{"case": case_id, "question": case["question"], "pass rule": case["pass_rule"],
+             "scored by": "Code + author" if case["human_checks"] else "Code",
              "threshold": f"{case['threshold']['passes']}/{case['threshold']['of']}"}
             for case_id, case in load_cases().items()]
     st.table(pd.DataFrame(rows), hide_index=True)
+    st.caption("Code scores every case with fixed rules. Where the author is named, the author also judges the "
+               "explanation, from an AI-drafted review.")
     st.caption("Open the Investigation replay page to see how the agents answered each one.")
 
 
