@@ -83,16 +83,46 @@ The pipeline removes the copy before any agent sees the data and records which s
 3. The Lead tried to submit the report anyway. A check in code refused it, because the latest verdict was `revise`.
 4. The Lead delegated a corrective task, the Critic accepted the new result and the report went through.
 
+**From question to report.** The model chooses the next action, but a report must pass the *gates*: checks in code, such as "every cited evidence ID exists" and "work the Critic sent back was redone or reviewed again". After a second failure, the harness writes only a partial report.
+
+```mermaid
+flowchart TD
+    Q(["Business question"]) --> L{"Lead: next action?"}
+    L <-->|Task / findings| A["Data Analyst<br/>Query sales data"]
+    L <-->|Claims / verdict| C["Evidence Critic<br/>Check claims"]
+    A <-->|Query| H["Harness<br/>Return data with evidence IDs"]
+    C <-->|Verify| H
+    H <-->|Read-only MCP| D[("mock-data-mcp")]
+    L -->|Submit report| G{"Report passes the gates?"}
+    G -->|Passed| V["Label each EUR amount in findings<br/>verified / unverified"]
+    G -->|First failure: errors back to the Lead| L
+    G -->|Second failure| P["Harness writes a partial report"]
+    P --> V
+    V --> O["Report, evidence and trace files"]
+```
+
 ## Key engineering decisions
 
 | Problem | Decision | Code |
 | --- | --- | --- |
 | A fluent report can contain invented numbers | Code gives every tool result an evidence ID and rejects reports that cite missing ones. A EUR amount in a finding is labeled `verified` only when Analyst and Critic SQL both reproduce it; the rest are shown as `unverified` | [report.py](investigator/report.py), [revenue.py](investigator/revenue.py) |
 | Bad or half-written data misleads every agent | Batches are validated and reconciled, then published with an atomic switch. A failed batch keeps the last good version, and a run stops if the data version changes | [publish_batch.py](https://github.com/ai-engineering-demo/mock-data-mcp/blob/main/scripts/publish_batch.py), [mcp_tools.py](investigator/mcp_tools.py) |
-| The model writes its own SQL | The database is opened read-only, and a guard accepts one `SELECT` per request. Agents have no file or network tools | [sql_guard.py](https://github.com/ai-engineering-demo/mock-data-mcp/blob/main/app/sql_guard.py) |
 | Agents can loop, overspend or hit an unavailable model | Budgets on calls, tokens and time, bounded retries, and a recorded reason for every stop | [budget.py](investigator/budget.py), [orchestrator.py](investigator/orchestrator.py) |
 | Agent behavior is hard to debug | Every model call, tool call, review and check is one event in a redacted trace, which the replay UI reads | [trace.py](investigator/trace.py), [replay/](replay/) |
 | Pass rates changed between runs of nearly identical code | Re-scoring 61 saved runs offline showed that many correct answers were rejected for their *format*. Matching numbers moved from the prompt into code | [analyze.py](eval/analyze.py), [log](docs/development-log.md) |
+
+## Security and safety
+
+Protections are enforced in code or by the platform, not only by prompts.
+
+| Risk | Protection | Tested |
+| --- | --- | --- |
+| An agent changes or deletes data | The database is opened read-only, and an [SQL guard](https://github.com/ai-engineering-demo/mock-data-mcp/blob/main/app/sql_guard.py) accepts one `SELECT` per request | The Lead refused the request in 3/3 runs; separate [guard tests](https://github.com/ai-engineering-demo/mock-data-mcp/blob/main/tests/test_sql_guard.py) block `DELETE` and `DROP` |
+| An agent reads files or the internet | Agents have no file or network tools; the platform blocks file and URL readers | The Lead refused the request in 3/3 runs; the same guard tests block file and URL reads |
+| Hidden instructions (prompt injection) | Raw data rows never reach the Lead ([test](tests/test_data_injection.py)); reports need evidence | Instruction hidden in the question: 3/3 runs passed |
+| The API key leaks | The key lives only in `.env`, and every output file is [redacted](investigator/trace.py) | On 24 December 2026, the key's first 8 characters matched none of 4,940 repository, run and evaluation files |
+
+[All seven risks](docs/how-it-works.md#security-and-safety) include invented numbers, runaway cost and agents seeing the expected answers.
 
 ## Results
 
