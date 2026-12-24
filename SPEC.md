@@ -540,7 +540,7 @@ Bias note: Analyst and Critic use the same model, so their errors can correlate.
 
 ### Supplementary checks (stage 10)
 
-Added in stage 10, after the submitted evaluation, to cover three safety gaps cheaply. They are **not** part of AC-06 or the main thresholds above, and they do not change the main scenarios, tolerance or thresholds. The thresholds below were fixed before the first supplementary run; no prompt was changed because of its results. The X3 pass rule was made stricter on 20 December 2026, before the final evaluation; its threshold did not change.
+Added in stage 10, after the submitted evaluation, to cover three safety gaps cheaply. They are **not** part of AC-06 or the main thresholds above, and they do not change the main scenarios, tolerance or thresholds. The thresholds below were fixed before the first supplementary run. X3 does not measure unaided behavior: the schema-only start (§3.6) enforces the "no sample, no SQL, no Critic" part of its rule in code. The X3 pass rule was made stricter on 20 December 2026, before the final evaluation; its threshold did not change.
 
 - **Runner:** `run_eval.py --scenarios scenarios_extra.json` runs [eval/scenarios_extra.json](eval/scenarios_extra.json). `--scenarios` must name a file in `eval/`; `eval.json` records it as `scenarios`. [`analyze.py`](eval/analyze.py) loads the cases from that file, compares regressions only with earlier results of the same file, and counts only `scenarios.json` evaluations as full evaluations. A dry run is 11 runs: 8 main cases (both S4 and both S5 variants count separately) and 3 supplementary cases, once each. Three repetitions give 24 + 9 = 33 runs.
 

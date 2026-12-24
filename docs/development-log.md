@@ -1336,3 +1336,24 @@ This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
 - **JSON after prose.** In run `20261213T225433Z` (stage 5), `Qwen3.8-27B` wrote a sentence before the JSON object. The harness therefore starts at the first `{`.
 
 **Closed open point.** SPEC §3.6 still said that the order of tool calls was not probed. Saved traces now confirm that they run one by one ([A4.4](verified_facts.md)).
+
+## X3 disclosure (24 December 2026)
+
+**What changed.** [README](../README.md) (Limitations) and [SPEC](../SPEC.md) §6 now say that code guides X3. README also says that two prompts name the outcome S3 expects. No code, prompt, scenario, threshold or score changed, and no live run was made.
+
+**Why.** A review of prompts, skills and harness code looked for hints about the expected answers. It found no dataset values: the SPEC §8 search for category names, `S0110` and `2026` has no matches. It did find guidance that fits the scoring rules. SPEC §6 also said that no prompt was changed because of the supplementary results. That was misleading, because prompts and code for this question type changed after those runs.
+
+**Evidence for X3:**
+
+| When | Runs | Status | SQL calls per run |
+| --- | --- | --- | --- |
+| Course version, before the rule | `20261217T104529Z`, 3 runs | `partial` 3/3 | 19, 20, 18 |
+| Final evaluation, with the rule | `20261221T164449Z`, 3 runs | `inconclusive` 3/3 | 0, 0, 0 |
+
+- The schema-only rule was committed in `9e77c48` (20 December 2026, 10:54). The stricter X3 pass rule followed in `eaf9063` (11:27).
+- The rule matches wording, not meaning. "Did a marketing campaign drive the November revenue decline?" does not match. "Which product category caused the November revenue decline?" matches although the data has categories; the Analyst must first cite the schema link.
+- **Unknown:** how much of the improvement comes from the code and how much from the prompt text added in `b511104` (10:45 the same day). No saved comparison separates them. Two development runs on 20 December, `20261220T083554Z` and `20261220T083804Z`, made two SQL calls each and still ended `inconclusive`, so the agents could reach that status without the code blocking SQL. Their exact prompt text was not recorded.
+
+**Evidence for S3.** The Lead prompt says "including 0" and the Critic prompt describes the zero case. In the three final runs, Analyst and Critic SQL both returned zero excess October rows. Whether the prompts raise the S3 pass rate is unknown.
+
+**Rejected for now.** Removing the rule and rewording the S3 text would change agent behavior, so the final 31/33 result would no longer describe the code. It needs a separate tuning round with unseen questions and a new full evaluation.
