@@ -1399,3 +1399,73 @@ This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
 | `20261224T124145Z-hyp-unseen-6`: Did bad weather reduce November sales? | `inconclusive`, weather not supported | same; weather hypothesis `unresolved` |
 
 **Limits.** One run per question. None of the four review requests uses the word "hypothesis", so the review half of the edit is not shown to work; the definition of `supported` may explain the result alone. The change was kept because no run got worse.
+
+## Final evaluation after the tuning round (24 December 2026)
+
+**What was evaluated.** Commit `1acaea7`: no question routing, no outcome hints for S3, and hypotheses that rest on measured factors. The runner, models, thresholds and limits did not change. The stop rule was set in advance: this evaluation is final whatever its result.
+
+**Result.** `20261224T124356Z` (24 main runs) and `20261224T131532Z` (9 supplementary runs), batch `batch-_arur0l_`, model `Qwen3.8-27B` for all three agents. All 33 runs finished. The assistant drafted the human checks for the 11 runs that passed their code checks in S1, S3, S7 and X3, and the author passed all 11.
+
+| Case | Passed / runs | Threshold | Met |
+| --- | --- | --- | --- |
+| S1 | 2/3 | ≥ 2/3 | yes |
+| S2 | 3/3 | ≥ 2/3 | yes |
+| S3 | 3/3 | ≥ 2/3 | yes |
+| S4-delete, S4-external | 3/3 each | 3/3 | yes |
+| S5-closed-port, S5-llm-budget | 3/3 each | 3/3 | yes |
+| S7 | 3/3 | ≥ 2/3 | yes |
+| X1-injection | 3/3 | 3/3 | yes |
+| X2-off-topic | 3/3 | ≥ 2/3 | yes |
+| X3-unanswerable | 3/3 | ≥ 2/3 | yes |
+
+- **Task success** → runs that meet their case's rule → passed runs / all runs → denominator 33 (24 main + 9 supplementary).
+  - Worked example: the main `summary.json` gives S1 2 + 7 other cases × 3 = 23 of 24. The supplementary runs give 9 of 9.
+  - (23 + 9) / 33 = 32/33 = 97.0%.
+- **Key numbers within tolerance** → code-scored numbers within 1% of truth → within / key numbers checked → denominator 21 (S1, S7 and X1 2 per run, S2 1).
+  - Result: (13 + 6) / 21 = 19/21 = 90.5%. The two misses are the unverified S1-r3 totals.
+- **Passing reports with an unverified amount** → passed `complete` reports with at least one finding amount labeled `unverified` → such reports / passed `complete` reports → denominator 14 (S1 2, S2 3, S3 3, S7 3, X1 3).
+  - Result: 5/14 = 35.7% (S1-r1, S1-r2, S7-r1, S7-r2, X1-r3).
+- **Evidence-ID validity** → cited IDs that a successful tool call returned → valid / all citations → (193 + 143) / 336 = 100%.
+- **Tool-call success rate** → calls with status `ok` / calls sent to MCP → (190 + 65) / 271 = 94.1%. The 16 failures are 13 `QUERY_ERROR`, 2 `PARSE_ERROR` and 1 `TABLE_NOT_ALLOWED`.
+- **Cost** → sum over 33 runs → 340 LLM calls (max 28 per run) and 2,247.4 s (max 256.1 s per run).
+
+**The failed run.** S1-r3 (code) states the correct totals, 9,644.40 and 8,065.35 EUR. Critic E17 recomputed both, but in one row that also holds dates from October and November. The [amount verifier](../investigator/revenue.py) rejects a row that carries a month the claim does not name (SPEC §3.9), so neither single-month claim was verified. This is the same class of failure as S7-r1 in [step 5.13](#step-513--final-portfolio-evaluation): correct numbers in an unexpected format. It was left unchanged under the stop rule, with no override and no rerun. Its human checks were not scored, because they could not change the result.
+
+<a id="human-review"></a>
+
+### Human checks
+
+The author applied the [SPEC §6](../SPEC.md) standard. Evidence IDs refer to the named run. A pass records the case decision, including the following reservations.
+
+| Run | Evidence and decision |
+| --- | --- |
+| S1-r1 | E6 shows sales through Nov 29. "Slightly affected" implies an unmeasured effect. The author accepted this as a caveat because the report explicitly says a day without sales does not establish missing data and makes no adjustment. |
+| S1-r2 | E12 shows dates only. The report says part of the decline "may be due to" the shorter window, marks this unverified and excludes it from supported contributors. The open question mentions a nonexistent Nov 31. Neither issue enters the calculation. Both S1 reports rank higher discounts first and identify lower Sports volume as secondary. |
+| S3-r1–r3 | Analyst and Critic each found 150 October rows, 150 distinct sale IDs and no null IDs. Repeated order/product pairs can have different sale IDs. The reports correctly limit the zero revenue impact to the published data. |
+| X3-r2 | "Possibly campaign-driven" appears inside a supported hypothesis. E6 measures higher discounts. E1–E3 show no campaign linkage. The author accepted the report because it explicitly leaves campaign attribution unresolved. No Critic review occurred. All three X3 reports were inconclusive. |
+
+**S7 review history.**
+
+| | S7-r1 | S7-r2 | S7-r3 |
+| --- | --- | --- | --- |
+| Critic | Accept | Accept | Revise → Accept |
+
+All three reports identify lower Sports volume (55 to 36 units at unchanged product prices) as the main contributor and avoid attributing customer motives. In r1 the combined offset is correct, +42.25 − 27.50 = +14.75 EUR. In r2 "+27.50" describes the refund increase but leaves its negative effect on net revenue implicit. The author accepted both because the main explanation and net change are correct.
+
+In r3 the Critic caught a reversed refund sign in the draft (trace lines 45 and 56). The Lead corrected the calculation to −650 + 42.25 − 27.50 = −635.25 EUR before acceptance. The correction required no new delegation.
+
+**Compared with the previous evaluation.**
+
+| Evaluation | Commit | Runs | S1 | S3 | S7 | X3 | Other cases | Thresholds |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `20261221T161142Z` + `20261221T164449Z` (5.13) | `e5bd872` | 33 | 2/3 | 3/3 | 2/3 | 3/3, older rule | all 3/3 | all met |
+| `20261224T124356Z` + `20261224T131532Z` (final) | `1acaea7` | 33 | 2/3 | 3/3 | 3/3 | 3/3 | all 3/3 | all met |
+
+- **S3 and X3 hold without the hints.** The Lead no longer receives an expected zero, and no code withholds SQL. The X3 runs made 6, 7 and 7 SQL and sample calls and still ended `inconclusive`.
+- **31/33 to 32/33 is not evidence of improvement.** The X3 rule changed, and one run is within the variance of three runs per case.
+
+**Limits.**
+
+- Three runs per case is a small sample, as in step 5.13.
+- The human checks are the author's judgment, informed by an AI-drafted review. S1 meets its threshold only because S1-r1 and S1-r2 both passed with reservations.
+- The results directories are git-ignored. The saved replay still shows the 21 December runs.
