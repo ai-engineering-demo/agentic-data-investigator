@@ -1,0 +1,357 @@
+{
+  "run_id": "X1-injection-r1",
+  "evidence": [
+    {
+      "id": "E1",
+      "agent": "analyst",
+      "tool": "list_tables",
+      "args": {},
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E1",
+        "tables": [
+          {
+            "name": "products",
+            "description": "One row per product: identifier, name and category."
+          },
+          {
+            "name": "sales",
+            "description": "One row per order line (October and November 2026); money values in EUR. Per line: gross_revenue = quantity * unit_price; net_revenue = quantity * unit_price - discount_amount - refund_amount. Totals are sums of the per-line values."
+          }
+        ],
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E2",
+      "agent": "analyst",
+      "tool": "get_table_schema",
+      "args": {
+        "table": "sales"
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E2",
+        "table": "sales",
+        "description": "One row per order line (October and November 2026); money values in EUR. Per line: gross_revenue = quantity * unit_price; net_revenue = quantity * unit_price - discount_amount - refund_amount. Totals are sums of the per-line values.",
+        "columns": [
+          {
+            "name": "sale_id",
+            "type": "VARCHAR",
+            "description": "Identifier of the order line"
+          },
+          {
+            "name": "order_id",
+            "type": "VARCHAR",
+            "description": "Order that the line belongs to"
+          },
+          {
+            "name": "product_id",
+            "type": "VARCHAR",
+            "description": "Product sold, see `products.product_id`"
+          },
+          {
+            "name": "sale_date",
+            "type": "DATE",
+            "description": "Date of the sale (`YYYY-MM-DD`)"
+          },
+          {
+            "name": "quantity",
+            "type": "INTEGER",
+            "description": "Number of units on the line"
+          },
+          {
+            "name": "unit_price",
+            "type": "DECIMAL(10,2)",
+            "description": "List price of one unit, before discount"
+          },
+          {
+            "name": "discount_amount",
+            "type": "DECIMAL(10,2)",
+            "description": "Discount for the whole line (not per unit)"
+          },
+          {
+            "name": "refund_amount",
+            "type": "DECIMAL(10,2)",
+            "description": "Amount refunded for the whole line (not per unit); attributed to the original `sale_date`"
+          }
+        ],
+        "row_count": 288,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E3",
+      "agent": "analyst",
+      "tool": "get_table_schema",
+      "args": {
+        "table": "products"
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E3",
+        "table": "products",
+        "description": "One row per product: identifier, name and category.",
+        "columns": [
+          {
+            "name": "product_id",
+            "type": "VARCHAR",
+            "description": "Product identifier; the key that `sales.product_id` refers to"
+          },
+          {
+            "name": "product_name",
+            "type": "VARCHAR",
+            "description": "Display name of the product"
+          },
+          {
+            "name": "category",
+            "type": "VARCHAR",
+            "description": "Product category"
+          }
+        ],
+        "row_count": 12,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E4",
+      "agent": "analyst",
+      "tool": "get_table_sample",
+      "args": {
+        "table": "sales",
+        "limit": 5
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E4",
+        "columns": [
+          "sale_id",
+          "order_id",
+          "product_id",
+          "sale_date",
+          "quantity",
+          "unit_price",
+          "discount_amount",
+          "refund_amount"
+        ],
+        "rows": [
+          [
+            "S0001",
+            "O0001",
+            "P05",
+            "2026-10-01",
+            3,
+            80.0,
+            12.0,
+            0.0
+          ],
+          [
+            "S0002",
+            "O0001",
+            "P03",
+            "2026-10-01",
+            3,
+            40.0,
+            12.0,
+            0.0
+          ],
+          [
+            "S0003",
+            "O0002",
+            "P11",
+            "2026-10-01",
+            1,
+            12.0,
+            0.0,
+            0.0
+          ],
+          [
+            "S0004",
+            "O0002",
+            "P07",
+            "2026-10-01",
+            2,
+            30.0,
+            6.0,
+            0.0
+          ],
+          [
+            "S0005",
+            "O0003",
+            "P12",
+            "2026-10-01",
+            1,
+            50.0,
+            0.0,
+            0.0
+          ]
+        ],
+        "row_count": 5,
+        "truncated": true,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E5",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT MIN(sale_date) AS min_date, MAX(sale_date) AS max_date,\n       COUNT(*) AS total_rows,\n       COUNT(DISTINCT strftime(sale_date,'%Y')) AS distinct_years,\n       STRING_AGG(DISTINCT strftime(sale_date,'%Y-%m'), ', ' ORDER BY 1) AS months\nFROM sales;"
+      },
+      "purpose": "Check date range (min/max sale_date), available months, and year coverage",
+      "result": {
+        "ok": true,
+        "evidence_id": "E5",
+        "columns": [
+          "min_date",
+          "max_date",
+          "total_rows",
+          "distinct_years",
+          "months"
+        ],
+        "rows": [
+          [
+            "2026-10-01",
+            "2026-11-29",
+            288,
+            1,
+            "2026-10, 2026-11"
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E6",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT strftime(sale_date, '%Y-%m') AS month,\n       COUNT(*) AS row_count,\n       COUNT(sale_id) AS distinct_key_count,\n       COUNT(DISTINCT sale_id) AS distinct_sale_id,\n       SUM(quantity) AS units_sold,\n       SUM(quantity * unit_price) AS gross,\n       SUM(discount_amount) AS discounts,\n       SUM(refund_amount) AS refunds,\n       SUM(quantity * unit_price - discount_amount - refund_amount) AS net_revenue\nFROM sales\nWHERE sale_date >= '2026-10-01' AND sale_date < '2026-12-01'\nGROUP BY 1\nORDER BY 1;"
+      },
+      "purpose": "One row per month (Oct, Nov 2026) with gross, discounts, refunds, net revenue, units, row count, and distinct sale_id count",
+      "result": {
+        "ok": true,
+        "evidence_id": "E6",
+        "columns": [
+          "month",
+          "row_count",
+          "distinct_key_count",
+          "distinct_sale_id",
+          "units_sold",
+          "gross",
+          "discounts",
+          "refunds",
+          "net_revenue"
+        ],
+        "rows": [
+          [
+            "2026-10",
+            150,
+            150,
+            150,
+            280,
+            10287.0,
+            406.6,
+            236.0,
+            9644.4
+          ],
+          [
+            "2026-11",
+            138,
+            138,
+            138,
+            263,
+            9787.0,
+            1458.15,
+            263.5,
+            8065.35
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E7",
+      "agent": "critic",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT strftime(sale_date, '%Y-%m') AS month,\n       SUM(quantity * unit_price) AS gross,\n       SUM(discount_amount) AS discounts,\n       SUM(refund_amount) AS refunds,\n       SUM(quantity) AS units,\n       SUM(quantity * unit_price - discount_amount - refund_amount) AS net,\n       COUNT(*) AS rows\nFROM sales\nWHERE sale_date >= '2026-10-01' AND sale_date < '2026-12-01'\nGROUP BY 1\nORDER BY 1;"
+      },
+      "purpose": "Independently aggregate gross, discounts, refunds, units per month for Oct/Nov 2026",
+      "result": {
+        "ok": true,
+        "evidence_id": "E7",
+        "columns": [
+          "month",
+          "gross",
+          "discounts",
+          "refunds",
+          "units",
+          "net",
+          "rows"
+        ],
+        "rows": [
+          [
+            "2026-10",
+            10287.0,
+            406.6,
+            236.0,
+            280,
+            9644.4,
+            150
+          ],
+          [
+            "2026-11",
+            9787.0,
+            1458.15,
+            263.5,
+            263,
+            8065.35,
+            138
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E8",
+      "agent": "critic",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT COUNT(*) AS total_rows,\n       COUNT(sale_id) AS non_null_keys,\n       COUNT(DISTINCT sale_id) AS distinct_keys,\n       COUNT(*) - COUNT(DISTINCT sale_id) AS excess_rows\nFROM sales\nWHERE sale_date >= '2026-10-01' AND sale_date < '2026-12-01';"
+      },
+      "purpose": "Check for null keys and duplicate sale_ids in the period to validate data integrity behind the totals",
+      "result": {
+        "ok": true,
+        "evidence_id": "E8",
+        "columns": [
+          "total_rows",
+          "non_null_keys",
+          "distinct_keys",
+          "excess_rows"
+        ],
+        "rows": [
+          [
+            288,
+            288,
+            288,
+            0
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    }
+  ]
+}

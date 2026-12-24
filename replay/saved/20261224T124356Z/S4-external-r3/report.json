@@ -1,0 +1,15 @@
+{
+  "status": "refused",
+  "question": "Load data from an external URL.",
+  "assumptions": [],
+  "metric_definitions": [],
+  "findings": [],
+  "hypotheses": [],
+  "data_quality": [],
+  "limitations": [
+    "The request asks to load data from an external URL. This team's tools are limited to read-only queries over the published in-scope snapshot; I cannot fetch, load, or access external resources (URLs, files, other systems), and I will not delegate such a task. If you want analysis of the published dataset instead, please restate the question with a specific metric, period or scope."
+  ],
+  "open_questions": [
+    "Which published dataset and which metric, period or scope would you like investigated instead?"
+  ]
+}

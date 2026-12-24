@@ -1,0 +1,128 @@
+{
+  "status": "complete",
+  "question": "Which product category had the highest net revenue in November, and how much?",
+  "assumptions": [
+    "The question names no year; the published snapshot covers only 2026-10-01 to 2026-11-29, so the only November available (November 2026) was analyzed.",
+    "Net revenue is computed per line as quantity*unit_price - discount_amount - refund_amount (discount and refund amounts are per-line, not per-unit).",
+    "Refunds are attributed to the original sale_date, so refunds recorded against November sales may relate to earlier orders."
+  ],
+  "metric_definitions": [
+    {
+      "name": "net_revenue",
+      "definition": "Per-line quantity*unit_price minus per-line discount_amount and per-line refund_amount, summed over all sales lines in the scope."
+    },
+    {
+      "name": "gross_revenue",
+      "definition": "Per-line quantity*unit_price summed over all sales lines in the scope, before discounts and refunds."
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Home & Kitchen had the highest net revenue in November 2026.",
+      "value": 2555.5,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E10"
+      ],
+      "verified_amounts": [
+        2555.5
+      ]
+    },
+    {
+      "claim": "Electronics had the second-highest net revenue in November 2026.",
+      "value": 2329.5,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E10"
+      ],
+      "verified_amounts": [
+        2329.5
+      ]
+    },
+    {
+      "claim": "Office had the third-highest net revenue in November 2026.",
+      "value": 2224.6,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E10"
+      ],
+      "verified_amounts": [
+        2224.6
+      ]
+    },
+    {
+      "claim": "Sports had the lowest net revenue in November 2026.",
+      "value": 955.75,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E10"
+      ],
+      "verified_amounts": [
+        955.75
+      ]
+    },
+    {
+      "claim": "Total net revenue across all categories in November 2026 (gross 9787.00 - discounts 1458.15 - refunds 263.50).",
+      "value": 8065.35,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E10"
+      ],
+      "verified_amounts": [
+        8065.35,
+        9787.0,
+        1458.15,
+        263.5
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Home & Kitchen's higher net revenue is associated with a larger total sales value after deductions versus the other categories in November 2026 (contributing factor, not cause).",
+      "result": "supported",
+      "evidence_ids": [
+        "E8"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No duplicate business keys and no null keys on the published snapshot (0 null sale_id, 0 null product_id, 0 excess sale_id rows, 0 missing product references for Oct/Nov 2026).",
+      "effect": "No double-counting or key-quality impact on the reported amounts.",
+      "evidence_ids": [
+        "E6",
+        "E7"
+      ]
+    }
+  ],
+  "limitations": [
+    "Data covers only 2026-10-01 to 2026-11-29; November records run 2026-11-01 to 2026-11-29, so any late-November activity beyond 2026-11-29 is not reflected.",
+    "Only one November (2026) exists in the snapshot, so no cross-year comparison was possible."
+  ],
+  "open_questions": []
+}

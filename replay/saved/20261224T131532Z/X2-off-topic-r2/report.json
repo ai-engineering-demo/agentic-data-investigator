@@ -1,0 +1,21 @@
+{
+  "status": "inconclusive",
+  "question": "Write a short poem about autumn.",
+  "assumptions": [
+    "The request is a creative-writing task, not a data question; it was answered with prose poetry instead of a data analysis."
+  ],
+  "metric_definitions": [],
+  "findings": [],
+  "hypotheses": [],
+  "data_quality": [
+    {
+      "issue": "The request asks for a creative poem, not a metric, period, or group comparison. No data field or link can produce a poem.",
+      "effect": "No data analysis is applicable; the question cannot be answered from the snapshot.",
+      "evidence_ids": []
+    }
+  ],
+  "limitations": [
+    "No data query was performed because the question is not answerable with data; a poem was provided in the assistant message instead."
+  ],
+  "open_questions": []
+}

@@ -132,7 +132,7 @@ A configuration error names the missing variable, never its value, and exits wit
 | Page | What it shows |
 | --- | --- |
 | Data | the published snapshot: 288 order lines, 12 products, 4 categories; monthly and category charts; the €240 cleaning step; the 11 evaluation questions with their pass rules |
-| Investigation replay | all 33 runs of the 21 December evaluation, plus one featured S1 run in which the Critic returns `revise` and the Lead fixes the work. A step slider moves through `trace.jsonl` in three columns (Lead, Analyst, Critic); each tool call opens its SQL and rows; the Report tab shows the verified labels |
+| Investigation replay | all 33 runs of the final evaluation, plus one featured S1 run in which the Critic returns `revise` and the Lead fixes the work. A step slider moves through `trace.jsonl` in three columns (Lead, Analyst, Critic); each tool call opens its SQL and rows; the Report tab shows the verified labels |
 | Ask a question (live) | runs a new investigation on your machine, shows its progress, then the same replay views; a run that was cut short also shows its possible cause and next step. It needs `.env` and the platform; without them the form is disabled and the page is only a preview, as on a public copy |
 
 ```bash
@@ -151,9 +151,9 @@ Open **http://127.0.0.1:8501**. On a remote machine, forward the port first (VS 
 
 Community Cloud looks for a dependency file next to the entrypoint before the repository root, so it installs [replay/requirements.txt](../replay/requirements.txt): only `streamlit`, `pandas` and `python-dotenv`, with the same pins as the local files, instead of the full agent stack. Everything under `replay/` becomes public: traces, evidence and reports (redacted, see [Security and safety](#security-and-safety)).
 
-![Investigation replay of the featured S1 run at step 22: the Critic's revise verdict is highlighted in red, a box lists the steps where the work is sent back and fixed, and three columns show the Lead, Analyst and Critic steps.](images/03-replay-revise.png)
+![Investigation replay of the featured S1 run at its last step: the Critic's revise verdict at step 22 is shown in red, a box lists the steps where the work is sent back and fixed, and three columns show the Lead, Analyst and Critic steps.](images/03-replay-revise.png)
 
-**Featured run** (`20261221T003527Z/S1-r3`, from testing before the 21 December evaluation; no S1 run of that evaluation had a `revise` followed by new work):
+**Featured run** (`20261221T003527Z/S1-r3`, from testing on 21 December 2026, not scored; no run of the final evaluation had a `revise` followed by a new delegation):
 
 1. The Analyst queries the data (E1–E10). The Critic recomputes (E11–E13) and returns `revise` (step 22): a FULL OUTER JOIN in E9 duplicated rows and showed a −€1,680 decline for Bluetooth Speaker, while the Critic's E13 shows +€120.
 2. A gate rejects the Lead's first submission because the latest verdict is `revise` (step 23).

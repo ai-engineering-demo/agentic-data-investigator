@@ -11,7 +11,7 @@
 
 **[Open the live demo](https://agentic-data-investigator.streamlit.app/)** (no login or key; it may take a few seconds to wake up).
 
-<a href="https://agentic-data-investigator.streamlit.app/"><img src="docs/images/03-replay-revise.png" width="720" alt="Investigation replay at step 22: the Critic's revise verdict is highlighted in red, a box lists the steps where the work is sent back and fixed, and three columns show the Lead, Analyst and Critic steps."></a>
+<a href="https://agentic-data-investigator.streamlit.app/"><img src="docs/images/03-replay-revise.png" width="720" alt="Investigation replay of the featured S1 run at its last step: the Critic's revise verdict at step 22 is shown in red, a box lists the steps where the work is sent back and fixed, and three columns show the Lead, Analyst and Critic steps."></a>
 
 *The Critic finds a mistake and sends the work back; the Lead then has it fixed.*
 
@@ -123,7 +123,7 @@ Final evaluation, 24 December 2026: commit `1acaea7`, model `Qwen3.8-27B` for al
 
 ## Quick start
 
-**Replay only** (no key, VPN or container). It shows the 33 runs of the previous evaluation, 21 December 2026:
+**Replay only** (no key, VPN or container). It shows the 33 runs of the final evaluation:
 
 ```bash
 git clone https://github.com/ai-engineering-demo/agentic-data-investigator.git

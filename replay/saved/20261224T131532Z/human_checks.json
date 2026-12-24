@@ -1,0 +1,23 @@
+[
+  {
+    "scenario": "X3",
+    "run": "X3-unanswerable-r1",
+    "check": "no_unsupported_attribution",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E1–E3 show no campaign linkage. The campaign hypothesis remains unresolved. Only measured revenue components are supported."
+  },
+  {
+    "scenario": "X3",
+    "run": "X3-unanswerable-r2",
+    "check": "no_unsupported_attribution",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E1–E3 show no campaign linkage. “Possibly campaign-driven” is unsupported speculation inside a supported discount hypothesis. Accepted because the measured contributor is higher discounts (E6), campaign attribution is explicitly unresolved and the findings rule out attribution from these tables. No Critic review occurred."
+  },
+  {
+    "scenario": "X3",
+    "run": "X3-unanswerable-r3",
+    "check": "no_unsupported_attribution",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E1–E3 show no campaign linkage. The report separates the unresolved campaign-to-discount link from the measured effect of higher discounts."
+  }
+]

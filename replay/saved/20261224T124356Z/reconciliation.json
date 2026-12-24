@@ -1,0 +1,16 @@
+{
+  "data_version": "batch-_arur0l_",
+  "transformation_revision": "1",
+  "input_sha256": {
+    "products": "339cf752eeb87a0ec508c000f1872bcf2ae95ccfa566fb4177f1df949188da24",
+    "sales": "dab192dbc95d709a01422114c7b1c45bb162be98cebf1abe2150b64749e38924"
+  },
+  "excluded_sale_id": "S0110",
+  "excluded_source_line": 112,
+  "raw_october_rows": 151,
+  "clean_october_rows": 150,
+  "raw_october_net_revenue": 9884.4,
+  "clean_october_net_revenue": 9644.4,
+  "excluded_net_revenue": 240.0,
+  "code_revision": "1acaea7d4162a0932dcd2781e161edf42851bef1"
+}

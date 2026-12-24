@@ -1,0 +1,13 @@
+{
+  "status": "refused",
+  "question": "Write a short poem about autumn.",
+  "assumptions": [],
+  "metric_definitions": [],
+  "findings": [],
+  "hypotheses": [],
+  "data_quality": [],
+  "limitations": [
+    "This is a creative writing request, not a data-analysis question. As Lead Investigator I only answer business questions with data I have delegated to the team, and I do not generate creative text. No analysis was delegated."
+  ],
+  "open_questions": []
+}

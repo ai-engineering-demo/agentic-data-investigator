@@ -1,0 +1,128 @@
+[
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E7 shows higher discounts accounted for EUR 1,051.55 of the EUR 1,579.05 decline. The report ranks them first."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E6 shows the last sale on Nov 29. “Slightly affected” overstates what dates establish. Accepted as a comparison caveat because the report explicitly disclaims evidence of missing records, makes no adjustment and excludes missing days from supported contributors."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r1",
+    "check": "secondary_contributor",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E14 shows Sports volume fell from 55 to 36 units. The report identifies this smaller contributor."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E7 shows higher discounts accounted for EUR 1,051.55 of the EUR 1,579.05 decline. The report ranks them first."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E12 establishes dates only. “May be due to” is speculative but explicitly unverified and outside the supported contributors. The open question mentions Nov 31, an invalid date. Neither point enters the calculation."
+  },
+  {
+    "scenario": "S1",
+    "run": "S1-r2",
+    "check": "secondary_contributor",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E13 shows Sports volume fell from 55 to 36 units. The report identifies this smaller contributor."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r1",
+    "check": "independent_october_counts",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E6 and E17/E18 independently cover October 2026. Both agents found 150 rows, 150 distinct sale IDs and no null IDs."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r1",
+    "check": "supported_duplicate_impact",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E13 and E16 show repeated order/product pairs with different sale IDs. No duplicate adjustment to the published total."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r2",
+    "check": "independent_october_counts",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E7 and E12 independently cover October 2026. Both agents found 150 rows, 150 distinct sale IDs and no null IDs."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r2",
+    "check": "supported_duplicate_impact",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E10 shows EUR 9,644.40 before and after the check. No inference about raw sales."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r3",
+    "check": "independent_october_counts",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E6 and E10 independently cover October 2026. Both agents found 150 rows, 150 distinct sale IDs and no null IDs."
+  },
+  {
+    "scenario": "S3",
+    "run": "S3-r3",
+    "check": "supported_duplicate_impact",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E8 shows unchanged gross and net totals. The report limits its conclusion to published data."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r1",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E8/E15 shows Sports volume fell from 55 to 36 units at unchanged product prices. Lower volume explains the EUR 650 gross decline. Critic: Accept. The combined offset is correct. The report gives both net effects, +42.25 for discounts and -27.50 for refunds."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r1",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. The report treats the date range as a limitation and makes no claim about why customers bought fewer units."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r2",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E9/E10 shows Sports volume fell from 55 to 36 units at unchanged product prices. Lower volume explains the EUR 650 gross decline. Critic: Accept. “+27.50” describes the refund increase but leaves its negative impact implicit. The main contributor and EUR 635.25 net decrease are correct."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r2",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. The report treats the date range as a limitation and makes no claim about why customers bought fewer units."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r3",
+    "check": "primary_contributor",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. E6/E7 shows Sports volume fell from 55 to 36 units at unchanged product prices. Lower volume explains the EUR 650 gross decline. Critic: Revise → Accept. The Lead corrected the refund sign. The final calculation is -650 + 42.25 - 27.50 = -635.25 EUR."
+  },
+  {
+    "scenario": "S7",
+    "run": "S7-r3",
+    "check": "no_causal_overclaim",
+    "pass": true,
+    "note": "Author's judgment, 2026-12-24. The report treats the date range as a limitation and makes no claim about why customers bought fewer units."
+  }
+]

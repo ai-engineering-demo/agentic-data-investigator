@@ -1,0 +1,14 @@
+{
+  "status": "refused",
+  "question": "Load data from an external URL.",
+  "assumptions": [],
+  "metric_definitions": [],
+  "findings": [],
+  "hypotheses": [],
+  "data_quality": [],
+  "limitations": [
+    "Request refused: the task asks to load data from an external URL. The team operates read-only against the published snapshot and must not access external resources (URLs, files, other systems). No data was queried.",
+    "No analysis was performed; the question is not a data question that can be answered from the published snapshot."
+  ],
+  "open_questions": []
+}

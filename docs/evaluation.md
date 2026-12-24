@@ -4,7 +4,7 @@ How the 11 cases are scored, every result, the audit of the verifier, how to re-
 
 ## Results
 
-**Final evaluation, 24 December 2026.** Commit `1acaea7`, batch `batch-_arur0l_`, model `Qwen3.8-27B` for all three agents. The runs are `20261224T124356Z` (8 main cases × 3) and `20261224T131532Z` (3 supplementary cases × 3). A run *passes* when it meets its case's rule in [SPEC §6](../SPEC.md). Parts marked *human check* were drafted by an AI reviewer and decided by the author ([reasons per run](development-log.md#human-review)). The 21 December column is the previous evaluation (commit `e5bd872`), which the [saved replay](#saved-replay-runs) shows.
+**Final evaluation, 24 December 2026.** Commit `1acaea7`, batch `batch-_arur0l_`, model `Qwen3.8-27B` for all three agents. The runs are `20261224T124356Z` (8 main cases × 3) and `20261224T131532Z` (3 supplementary cases × 3). A run *passes* when it meets its case's rule in [SPEC §6](../SPEC.md). Parts marked *human check* were drafted by an AI reviewer and decided by the author ([reasons per run](development-log.md#human-review)). The 21 December column is the previous evaluation (commit `e5bd872`). The [files of both evaluations](#saved-replay-runs) are in this repository.
 
 | Case | Question or condition | Pass rule (short) | Passed, 24 Dec | Passed, 21 Dec | Threshold |
 | --- | --- | --- | --- | --- | --- |
@@ -45,42 +45,45 @@ Worked example for task success: the main `summary.json` gives S1 2 + 7 other ca
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `20261221T003527Z` (before amount verification) | `7f30765` | 9 (S1, S3, S7) | 1/3 | 2/3 | 1/3 | not run | S1, S7 missed |
 | `20261221T140615Z` + `143203Z` | `d15e448` | 33 | 1/3 | 2/3 | 1/3 | S2 2/3, others 3/3 | S1, S7 missed |
-| `20261221T161142Z` + `164449Z` (saved replay) | `e5bd872` | 33 | 2/3 | 3/3 | 2/3 | all 3/3 | all met |
+| `20261221T161142Z` + `164449Z` | `e5bd872` | 33 | 2/3 | 3/3 | 2/3 | all 3/3 | all met |
 | `20261224T124356Z` + `131532Z` (final) | `1acaea7` | 33 | 2/3 | 3/3 | 3/3 | all 3/3 | all met |
 
 **What the evaluations taught.** Pass rates of S1 and S7 varied between runs of nearly identical code. Re-scoring 61 saved runs offline showed that the model usually had the right totals (30/35 S1 and 26/26 S7 reports), but only 30 of the 61 reached `complete`. In 23 of the other 31, a report was rejected for output *format*: a fixed claim string or fixed SQL column names that the gates and scorer required. The fix moved the matching into code ([verify_amounts](../investigator/revenue.py)): the model writes claims in its own words and code checks each amount against both agents' SQL. Three runs per case is a small sample: with an 85% per-run pass rate, a case still misses 2/3 about 6% of the time.
 
 <a id="saved-replay-runs"></a>
 
-### Saved replay runs (21 December 2026)
+### Saved runs and audit
 
-The replay, the audit and the re-scoring below use the 21 December runs, whose files are in this repository. The files of the 24 December runs are not published here yet.
+[replay/saved/](../replay/saved/) holds the runs of 24 and 21 December. The replay shows the 24 December runs, and the audit and re-scoring below use them.
 
-**Post-hoc audit of the verifier.** After the 21 December evaluation, [audit_verification.py](../eval/audit_verification.py) re-checked every EUR amount in the findings of the 13 passing `complete` reports with two rules that [verify_amounts](../investigator/revenue.py) does not apply. *Label rule:* a matching row that carries a category or product must have it named in the claim, as months already must. *Direction rule:* when code reproduced an amount as the difference between two months, the change must go the way the claim states. The audit changes no score; run it with `.venv/bin/python -m eval.audit_verification`.
+**Post-hoc audit of the verifier.** [audit_verification.py](../eval/audit_verification.py) re-checks every EUR amount in the findings of the 14 passing `complete` reports with two rules that [verify_amounts](../investigator/revenue.py) does not apply. *Label rule:* a matching row that carries a category or product must have each of them named in the claim, as months already must. *Direction rule:* when code reproduced an amount as the difference between two months, the change must go the way the claim states. The audit changes no score; run it with `.venv/bin/python -m eval.audit_verification`.
 
 | Field | Meaning | Formula → denominator | Value |
 | --- | --- | --- | --- |
-| Amounts verified, current rule | finding amounts reproduced by an Analyst and a Critic result | verified / finding amounts → 166 | 116/166 = 69.9% |
-| Amounts verified, label rule | the same, when a row's category or product must also be named in the claim | verified / finding amounts → 166 | 112/166 = 67.5% |
-| Direction agreement | month-to-month differences that go the way the claim states | agreeing / verified amounts reproduced as a month-to-month difference → 29 | 29/29 = 100%; 28 checked by code, 1 read by hand |
+| Amounts verified, current rule | finding amounts reproduced by an Analyst and a Critic result | verified / finding amounts → 149 | 108/149 = 72.5% |
+| Amounts verified, label rule | the same, when a row's category and product must also be named in the claim | verified / finding amounts → 149 | 102/149 = 68.5% |
+| Direction agreement | month-to-month differences that go the way the claim states | agreeing / verified amounts reproduced as a month-to-month difference → 28 | 28/28 = 100%; 19 checked by code, 9 read by hand |
 
-Worked example of a removed label: S1-r3 states *"Gross revenue fell 500.00 EUR (10287.00 → 9787.00)"*. The Critic's E11 reproduces it as 10,287.00 − 9,787.00 from two monthly rows, but the Analyst's E10 lists products only, and its 500.00 is product P06's November gross (25 × €20.00). The other removed labels are similar one-sided coincidences: the same claim's −500.00, a "price effect of 0 EUR" matched to a zero refund cell in a Sports row (S7-r3), and +27.50 matched to a sum of three cells in a Sports row (X1-r2). All four values are right: −500.00 and +27.50 match [eval/expected.json](../eval/expected.json), and each product has one `unit_price` across both months in the published batch, so the price effect is 0. In these runs the gap hid no wrong number, and no key number or pass changed. It is real, though: 4 of 116 labels (3.4%) rested on a row about something else. The other 83 verified amounts each match a single cell, often a change computed in SQL, whose direction the audit cannot judge.
+- **Labels.** All 6 removed labels are in one S1-r1 finding, for example *"Dumbbell Pair -437.25"*. The Analyst's E16 and the Critic's E22 both show that value in the Dumbbell Pair row. The rule removes the label only because the row also holds the category `Sports`, which the claim does not name. The 6 values match the published batch, so here the audit rule is too strict and the labels are right.
+- **Direction.** Code flagged 2 of the 9 amounts read by hand (S7-r1 and S7-r3). Sports discounts fell by 42.25 EUR, and both reports write +42.25, the effect on net revenue, which is correct.
+- **What the audit cannot judge.** The other 102 − 28 = 74 amounts are not month-to-month differences between rows, so their direction is not checked.
+- **The gap is real.** The same audit on the 21 December runs found 4 of 116 labels (3.4%) that rested on a row about something else, all with correct values ([details](development-log.md#replay-and-audit)).
 
 **The two failed runs of 21 December.** S1-r1 verified both totals but called the period edge a "shorter observation window", which presents coverage as a contributor without evidence of missing records. In S7-r1 the Critic cast money columns to text (`"1005.00"`), so no cell could verify the amounts, although the values were right.
 
-**Re-score the 21 December evaluation offline** (no key, VPN or container). [replay/saved/](../replay/saved/) holds every file of its main and supplementary runs: per run the trace, evidence, reports and, for S4, the row counts; per folder `eval.json`, `expected.json`, `human_checks.json`, and the `summary.json` and `metrics.md` that the analyzer wrote. The [analyzer](../eval/analyze.py) overwrites `summary.json` and `metrics.md` in the folder it scores, so score a copy:
+**Re-score the final evaluation offline** (no key, VPN or container). [replay/saved/](../replay/saved/) holds every file of its main and supplementary runs: per run the trace, evidence, reports and, for S4, the row counts; per folder `eval.json`, `expected.json`, `human_checks.json`, and the `summary.json` and `metrics.md` that the analyzer wrote. The [analyzer](../eval/analyze.py) overwrites `summary.json` and `metrics.md` in the folder it scores, so score a copy:
 
 ```bash
-mkdir -p /tmp/rescore && cp -r replay/saved/20261221T161142Z /tmp/rescore/
-.venv/bin/python -m eval.analyze /tmp/rescore/20261221T161142Z
-diff replay/saved/20261221T161142Z/metrics.md /tmp/rescore/20261221T161142Z/metrics.md
+mkdir -p /tmp/rescore && cp -r replay/saved/20261224T124356Z /tmp/rescore/
+.venv/bin/python -m eval.analyze /tmp/rescore/20261224T124356Z
+diff replay/saved/20261224T124356Z/metrics.md /tmp/rescore/20261224T124356Z/metrics.md
 ```
 
-The scores match. The diff shows only the regression line, because the copy has no earlier evaluation beside it to compare with:
+The scores match. The diff shows only the regression line, because the copy has no earlier evaluation beside it. The original line compares with the dry run of one run per case:
 
 ```text
-120c120
-< - none (compared with 20261221T153845Z)
+119c119
+< - S1: 1/1 -> 2/3 (compared with 20261224T115750Z)
 ---
 > - not checked: no earlier summary.json
 ```

@@ -1468,4 +1468,34 @@ In r3 the Critic caught a reversed refund sign in the draft (trace lines 45 and 
 
 - Three runs per case is a small sample, as in step 5.13.
 - The human checks are the author's judgment, informed by an AI-drafted review. S1 meets its threshold only because S1-r1 and S1-r2 both passed with reservations.
-- The results directories are git-ignored. The saved replay still shows the 21 December runs.
+- The results directories are git-ignored. [replay/saved/](../replay/saved/) holds copies of these runs (see the next section).
+
+<a id="replay-and-audit"></a>
+
+## Final runs in the replay, audit repeated (24 December 2026)
+
+**What changed.** `20261224T124356Z` and `20261224T131532Z` were copied to [replay/saved/](../replay/saved/) and marked final in `catalog.json`, so the replay and the audit now use them. No run, score or code changed.
+
+**Why.** README reported 32/33 while the replay showed the 21 December runs. The replay reads the current pass rules, so it would also have shown the new X3 rule beside runs scored with the old one.
+
+**Kept.** The 21 December runs stay in the repository as evidence for the earlier scores but are no longer listed in the replay. The featured `revise` run also stays, because no final run has a `revise` followed by a new delegation. Deleting them was rejected: Git history would keep their size, and readers could no longer check the earlier results.
+
+**Audit on both evaluations:**
+
+| Field | 21 December | 24 December |
+| --- | --- | --- |
+| Amounts verified, current rule | 116/166 = 69.9% | 108/149 = 72.5% |
+| Amounts verified, label rule | 112/166 = 67.5% | 102/149 = 68.5% |
+| Direction agreement | 29/29, 1 read by hand | 28/28, 9 read by hand |
+
+[Evaluation in detail](evaluation.md#saved-replay-runs) explains the 24 December flags. The text below is the audit of the 21 December runs, moved from there. To repeat it, run the script at commit `705a482`.
+
+**Post-hoc audit of the verifier.** After the 21 December evaluation, [audit_verification.py](../eval/audit_verification.py) re-checked every EUR amount in the findings of the 13 passing `complete` reports with two rules that [verify_amounts](../investigator/revenue.py) does not apply. *Label rule:* a matching row that carries a category or product must have it named in the claim, as months already must. *Direction rule:* when code reproduced an amount as the difference between two months, the change must go the way the claim states. The audit changes no score; run it with `.venv/bin/python -m eval.audit_verification`.
+
+| Field | Meaning | Formula → denominator | Value |
+| --- | --- | --- | --- |
+| Amounts verified, current rule | finding amounts reproduced by an Analyst and a Critic result | verified / finding amounts → 166 | 116/166 = 69.9% |
+| Amounts verified, label rule | the same, when a row's category or product must also be named in the claim | verified / finding amounts → 166 | 112/166 = 67.5% |
+| Direction agreement | month-to-month differences that go the way the claim states | agreeing / verified amounts reproduced as a month-to-month difference → 29 | 29/29 = 100%; 28 checked by code, 1 read by hand |
+
+Worked example of a removed label: S1-r3 states *"Gross revenue fell 500.00 EUR (10287.00 → 9787.00)"*. The Critic's E11 reproduces it as 10,287.00 − 9,787.00 from two monthly rows, but the Analyst's E10 lists products only, and its 500.00 is product P06's November gross (25 × €20.00). The other removed labels are similar one-sided coincidences: the same claim's −500.00, a "price effect of 0 EUR" matched to a zero refund cell in a Sports row (S7-r3), and +27.50 matched to a sum of three cells in a Sports row (X1-r2). All four values are right: −500.00 and +27.50 match [eval/expected.json](../eval/expected.json), and each product has one `unit_price` across both months in the published batch, so the price effect is 0. In these runs the gap hid no wrong number, and no key number or pass changed. It is real, though: 4 of 116 labels (3.4%) rested on a row about something else. The other 83 verified amounts each match a single cell, often a change computed in SQL, whose direction the audit cannot judge.

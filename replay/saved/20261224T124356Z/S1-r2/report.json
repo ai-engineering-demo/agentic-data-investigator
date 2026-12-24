@@ -1,0 +1,199 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue decrease in November compared with October?",
+  "assumptions": [
+    "The question names no year; the data covers 2026-10-01 to 2026-11-29, so the comparison uses October 2026 (2026-10-01..2026-10-31) vs November 2026 (2026-11-01..2026-11-29) as observed.",
+    "Scope is all categories (full scope).",
+    "Net revenue = gross revenue (quantity x unit price) minus per-line discounts and per-line refunds."
+  ],
+  "metric_definitions": [
+    {
+      "name": "Gross revenue",
+      "definition": "Sum over sales lines of quantity * unit_price, before deductions."
+    },
+    {
+      "name": "Net revenue",
+      "definition": "Gross revenue - sum(discount_amount) - sum(refund_amount); discount_amount and refund_amount are per line (not per unit)."
+    },
+    {
+      "name": "Change decomposition",
+      "definition": "Δnet = Δgross - Δdiscount - Δrefund, where Δ = November - October."
+    }
+  ],
+  "findings": [
+    {
+      "claim": "October 2026 net revenue (all categories)",
+      "value": 9644.4,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E14"
+      ],
+      "verified_amounts": [
+        9644.4
+      ]
+    },
+    {
+      "claim": "November 2026 net revenue (all categories)",
+      "value": 8065.35,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E14"
+      ],
+      "verified_amounts": [
+        8065.35
+      ]
+    },
+    {
+      "claim": "Net revenue decreased from October to November 2026",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E14"
+      ],
+      "verified_amounts": [
+        -1579.05
+      ]
+    },
+    {
+      "claim": "Gross revenue changed from 10,287.00 (Oct) to 9,787.00 EUR (Nov)",
+      "value": -500.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E14"
+      ],
+      "verified_amounts": [
+        -500.0,
+        10287.0,
+        9787.0
+      ]
+    },
+    {
+      "claim": "Total discounts increased from 406.60 (Oct) to 1,458.15 EUR (Nov)",
+      "value": 1051.55,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E14"
+      ],
+      "verified_amounts": [
+        1051.55,
+        406.6,
+        1458.15
+      ]
+    },
+    {
+      "claim": "Total refunds increased from 236.00 (Oct) to 263.50 EUR (Nov)",
+      "value": 27.5,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E14"
+      ],
+      "verified_amounts": [
+        27.5,
+        236.0,
+        263.5
+      ]
+    },
+    {
+      "claim": "Decomposition Δnet = Δgross - Δdiscount - Δrefund = (-500.00) - (+1,051.55) - (+27.50) = -1,579.05 EUR (reconciles exactly)",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "Category-level net revenue change (largest contributor first): Sports -635.25, Electronics -354.75, Office -332.80, Home & Kitchen -256.25 EUR; all four decline and sum to -1,579.05",
+      "value": -635.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E9"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Higher discounts in November contributed to the net revenue decline (the largest single contributor, +1,051.55 EUR).",
+      "result": "supported",
+      "evidence_ids": [
+        "E7"
+      ]
+    },
+    {
+      "text": "Lower gross revenue / fewer units in November contributed to the decline; within the largest-impact category (Sports) the decline is driven by gross revenue (-650.00 EUR, units 55 -> 36) rather than discounts or refunds.",
+      "result": "supported",
+      "evidence_ids": [
+        "E7",
+        "E13"
+      ]
+    },
+    {
+      "text": "Higher refunds in November contributed (a smaller factor, +27.50 EUR).",
+      "result": "supported",
+      "evidence_ids": [
+        "E7"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No duplicate or null sale_ids in either month (0 excess rows); no double counting in the totals.",
+      "effect": "Totals are reliable, no adjustment needed.",
+      "evidence_ids": [
+        "E8"
+      ]
+    },
+    {
+      "issue": "November data coverage ends on 2026-11-29 (29 days) while October is a full month (31 days); the published snapshot is treated as final.",
+      "effect": "The monthly comparison is not like-for-like in days; part of the gross-revenue decline may reflect the shorter observed November period, which cannot be verified without a full November dataset.",
+      "evidence_ids": [
+        "E12"
+      ]
+    }
+  ],
+  "limitations": [
+    "November is partial in the data (2026-11-01 to 2026-11-29), so a share of the decline may be due to the shorter observed period rather than lower daily sales; this could not be verified.",
+    "Only two months (October and November 2026) are available, so no year-over-year or seasonal baseline could be established.",
+    "Contributors are observational contributing factors, not causes of customer behaviour.",
+    "Category-level (not product-level) breakdown only."
+  ],
+  "open_questions": [
+    "Would the net-revenue gap narrow if November's remaining days (2026-11-30/31) were included?",
+    "Which specific products drove the Sports gross-revenue decline (units 55 -> 36)?"
+  ]
+}

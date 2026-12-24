@@ -1,0 +1,183 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue decrease in November compared with October?",
+  "assumptions": [
+    "The question names no year; the data snapshot covers 2026 only, so October = 2026-10-01..2026-10-31 and November = 2026-11-01..2026-11-29 (the observed coverage in the snapshot).",
+    "Scope = all categories (overall).",
+    "'Decrease' is measured as the signed change in net revenue, November minus October."
+  ],
+  "metric_definitions": [
+    {
+      "name": "gross_revenue",
+      "definition": "Sum of quantity * unit_price per order line."
+    },
+    {
+      "name": "net_revenue",
+      "definition": "gross_revenue - discount_amount - refund_amount (discount and refund amounts are per order line, not per unit)."
+    },
+    {
+      "name": "month",
+      "definition": "sale_date truncated to YYYY-MM (inclusive start, exclusive end)."
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Overall net revenue fell from 9644.40 EUR in October to 8065.35 EUR in November, a decrease of 1579.05 EUR.",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7",
+        "E18",
+        "E19"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E7",
+        "E20"
+      ],
+      "verified_amounts": [
+        -1579.05,
+        9644.4,
+        8065.35,
+        1579.05
+      ]
+    },
+    {
+      "claim": "Largest contributor: discounts rose by 1051.55 EUR (406.60 to 1458.15 EUR), the single biggest driver of the net-revenue decline.",
+      "value": 1051.55,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7",
+        "E12"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "Gross revenue fell by 500.00 EUR (10287.00 to 9787.00), entirely due to fewer units sold (280 to 263, -17); product prices were unchanged so the price and mix effects are zero.",
+      "value": -500.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E13",
+        "E11",
+        "E17"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E13",
+        "E21"
+      ],
+      "verified_amounts": [
+        -500.0,
+        500.0
+      ]
+    },
+    {
+      "claim": "Refunds rose by 27.50 EUR (236.00 to 263.50).",
+      "value": 27.5,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E7"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "Category-level net revenue change (Oct->Nov): Sports -635.25 (1591.00 to 955.75), Electronics -354.75 (2684.25 to 2329.50), Office -332.80 (2557.40 to 2224.60), Home & Kitchen -256.25 (2811.75 to 2555.50); these sum to the overall -1579.05.",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "Largest product net-revenue declines: Dumbbell Pair -437.25 (739.75 to 302.50, units 14 to 6), Desk Lamp -175.00, Bluetooth Speaker -141.00 (discounts 54.00 to 315.00 on flat price and higher units), Chef Knife -137.25, Water Bottle -111.00.",
+      "value": -437.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E15",
+        "E16"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E16",
+        "E22"
+      ],
+      "verified_amounts": [
+        -437.25,
+        -175.0,
+        -141.0,
+        54.0,
+        315.0,
+        -137.25
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Higher discounts (especially Bluetooth Speaker +261.00, Desk Lamp +210.00, Chef Knife +182.25, Coffee Maker +176.00, Laptop Stand +105.00) contributed the largest share of the net-revenue decline.",
+      "result": "supported",
+      "evidence_ids": [
+        "E12",
+        "E16"
+      ]
+    },
+    {
+      "text": "A fall in unit volume (280 to 263 units) contributed to a -500.00 EUR gross-revenue decline, concentrated in Sports (Dumbbell Pair 14->6 units, Water Bottle 23->15).",
+      "result": "supported",
+      "evidence_ids": [
+        "E13",
+        "E11",
+        "E17",
+        "E16"
+      ]
+    },
+    {
+      "text": "A change in product prices contributed to the gross decline.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E13",
+        "E11"
+      ]
+    },
+    {
+      "text": "Sports volume loss (Dumbbell Pair, Water Bottle, Yoga Mat) contributed to the largest category decline.",
+      "result": "supported",
+      "evidence_ids": [
+        "E14",
+        "E16"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No duplicate or null sale_id in either month (Oct 150/150, Nov 138/138); category rows sum exactly to overall totals, so no double counting.",
+      "effect": "Totals are reliable; no adjustment needed.",
+      "evidence_ids": [
+        "E6",
+        "E14"
+      ]
+    },
+    {
+      "issue": "November coverage ends at 2026-11-29 (Nov 30 not present in the snapshot); November figures cover 29 days versus October's 31.",
+      "effect": "Month-to-month comparison is slightly affected by the day-count difference; November totals reflect the observed 29-day range.",
+      "evidence_ids": [
+        "E6",
+        "E7"
+      ]
+    }
+  ],
+  "limitations": [
+    "Observational data: the discount and volume changes are contributing factors / associated with the net-revenue decline, not proven causes.",
+    "November covers 1-29 (29 days) versus October 1-31 (31 days) as observed in the snapshot; a day without sales does not establish missing data, so no missing-data adjustment is made.",
+    "Per-line discount/refund amounts are stored as line totals; per-unit 'discount rate' is not a column, so discount impact is reported as line-level discount contribution."
+  ],
+  "open_questions": [
+    "Why did discounting intensify across many products in November (e.g., promotional period)? This is not recorded in the snapshot."
+  ]
+}
