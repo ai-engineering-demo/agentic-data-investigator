@@ -13,7 +13,7 @@
 
 <a href="https://agentic-data-investigator.streamlit.app/"><img src="docs/images/03-replay-revise.png" width="720" alt="Investigation replay of the featured S1 run at its last step: the Critic's revise verdict at step 22 is shown in red, a box lists the steps where the work is sent back and fixed, and three columns show the Lead, Analyst and Critic steps."></a>
 
-*The Critic finds a mistake and sends the work back; the Lead then has it fixed.*
+*The Critic finds a mistake and returns the verdict `revise` ("fix this"); the Lead then has it fixed.*
 
 ## Architecture at a glance
 
@@ -65,25 +65,37 @@ flowchart LR
 
 [How it works in detail](docs/how-it-works.md) covers the full flow, the prompts and tools of each agent, and the budgets.
 
-## Two examples
+## How wrong numbers are stopped
 
-**A data error fixed before the agents start.** The source file holds order line `S0110` twice, so summing it as it is overstates October net revenue (quantity × price − discounts − refunds) by €240.
+An AI report can be wrong for two reasons: **the data is wrong**, or **the agent calculates wrongly**. The two halves of the architecture above each stop one of them. Both examples come from this project.
 
-| Step | October order lines | October net revenue |
+### 1. Wrong data: stopped by the data platform
+
+The source file holds the same order line, `S0110`, twice. Every agent reads the same data, so the Critic could recompute the total and confirm the same wrong number. The copy therefore has to go before the agents start:
+
+| October data | Order lines | Net revenue |
 | --- | --- | --- |
-| Source CSV, every line summed | 151 | €9,884.40 |
-| Published batch, one copy of `S0110` kept | 150 | €9,644.40 |
+| Source file, as it is | 151 | €9,884.40, **€240 too high** |
+| After the pipeline removes the copy | 150 | €9,644.40 |
 
-The pipeline removes the copy before any agent sees the data and records which source line it excluded.
+Net revenue = quantity × price − discounts − refunds.
 
-**An agent error that the Critic caught** (the run in the screenshot):
+### 2. Wrong calculation: stopped by the Critic and the harness
 
-1. The Analyst used a join that duplicated rows, so Bluetooth Speaker appeared to lose €1,680.
-2. The Critic recomputed it with different SQL, got +€120 and returned `revise`.
-3. The Lead tried to submit the report anyway. A check in code refused it, because the latest verdict was `revise`.
-4. The Lead delegated a corrective task, the Critic accepted the new result and the report went through.
+In the run shown in the screenshot, the Analyst's SQL joined the months incorrectly and produced extra rows. One product then looked like the biggest loser, although its sales had grown:
 
-**From question to report.** The model chooses the next action, but a report must pass the *gates*: checks in code, such as "every cited evidence ID exists" and "work the Critic sent back was redone or reviewed again". After a second failure, the harness writes only a partial report.
+| Bluetooth Speaker, October → November | Change in gross revenue (before discounts and refunds) |
+| --- | --- |
+| Analyst's claim | **−€1,680** |
+| Critic, with its own SQL | **+€120** (26 → 28 units) |
+
+- **The Critic** returned `revise`. It has three possible verdicts: `accept` (the claims hold), `revise` (something must be fixed) and `reject` (the main conclusion is wrong).
+- **The Lead** submitted the report anyway, and **the harness refused it**. After `revise` or `reject`, a complete report is accepted only once the work has been redone or reviewed again. This rule is in code, so the model cannot skip it.
+- After a corrective task and a second review, the report was accepted **without the wrong number**.
+
+### The path every report takes
+
+The diagram shows where that refusal happens. The *gates* are the checks in code: for example, the `revise` rule above, or that every cited evidence ID must exist. After a second failure, the harness writes only a partial report.
 
 ```mermaid
 flowchart TD
