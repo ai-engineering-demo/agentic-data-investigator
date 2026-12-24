@@ -1,0 +1,137 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue for the Sports category decrease in November compared with October?",
+  "assumptions": [
+    "Data covers only 2026 (2026-10-01 to 2026-11-29), so the question's October/November refer to 2026-10 and 2026-11.",
+    "Net revenue = gross revenue (sum of quantity x unit price) minus discount amounts minus refund amounts; discounts and refunds are per sales line in the data.",
+    "Sports category = products P07 (Yoga Mat), P08 (Dumbbell Pair), P09 (Water Bottle); category is a column in the products table joined on product_id."
+  ],
+  "metric_definitions": [
+    {
+      "name": "net_revenue",
+      "definition": "sum(quantity*unit_price) - sum(discount_amounts) - sum(refund_amounts) per month, Sports category scope only"
+    },
+    {
+      "name": "gross_revenue",
+      "definition": "sum(quantity*unit_price) per month, Sports category scope only"
+    },
+    {
+      "name": "volume_effect",
+      "definition": "change in units valued at the earlier-month average price per product; price effect = sum of each product's price change x later units; mix = delta_gross - volume - price"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Sports category net revenue in October 2026 was 1591.00 EUR (gross 1655.00, discounts 64.00, refunds 0.00; 55 units, 30 sales lines, 25 distinct orders).",
+      "value": 1591.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E13"
+      ],
+      "verified_amounts": [
+        1591.0,
+        1655.0,
+        64.0,
+        0.0
+      ]
+    },
+    {
+      "claim": "Sports category net revenue in November 2026 was 955.75 EUR (gross 1005.00, discounts 21.75, refunds 27.50; 36 units, 20 sales lines, 18 distinct orders).",
+      "value": 955.75,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E13"
+      ],
+      "verified_amounts": [
+        955.75,
+        1005.0,
+        21.75,
+        27.5
+      ]
+    },
+    {
+      "claim": "Net revenue decreased by 635.25 EUR from October to November 2026. Reconciliation with correct signs: delta gross -650.00 + discount reduction +42.25 (64.00 to 21.75) - new refunds 27.50 (0.00 to 27.50) = -635.25.",
+      "value": -635.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6",
+        "E12"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E13"
+      ],
+      "verified_amounts": [
+        -635.25,
+        635.25,
+        -650.0,
+        42.25,
+        64.0,
+        21.75,
+        27.5,
+        0.0
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Contributing factor: lower unit volume drove the decline. Units fell from 55 to 36 (-19 units, -35%); the -650.00 EUR gross decline is entirely a volume effect (price 0.00, mix 0.00) because all three Sports products kept identical unit prices in both months. Dumbbell Pair (P08) fell the most, from 14 to 6 units.",
+      "result": "supported",
+      "evidence_ids": [
+        "E6",
+        "E7",
+        "E8"
+      ]
+    },
+    {
+      "text": "Contributing factor: November refunds of 27.50 EUR (new versus zero in October, all on Dumbbell Pair P08) reduced the net decline cushion, i.e. refunds added -27.50 to the net change.",
+      "result": "supported",
+      "evidence_ids": [
+        "E6",
+        "E7"
+      ]
+    },
+    {
+      "text": "Contributing factor: lower discount spending (64.00 to 21.75 EUR) cushioned the net decline by +42.25 EUR, so the net drop (-635.25) was smaller than the gross drop (-650.00).",
+      "result": "supported",
+      "evidence_ids": [
+        "E6",
+        "E7"
+      ]
+    },
+    {
+      "text": "Price or mix changes in the Sports product range contributed to the gross decline.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E7",
+        "E8"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No duplicate sale_id, null product_id or negative-quantity lines found in the Sports scope for either month (row count = distinct sale_id in both months).",
+      "effect": "No adjustment to the reported numbers was needed.",
+      "evidence_ids": [
+        "E6",
+        "E7"
+      ]
+    }
+  ],
+  "limitations": [
+    "Data covers only 2026-10-01 to 2026-11-29; November is not a full month (ends 2026-11-29) and no later months are available, so the comparison is month-to-month within 2026.",
+    "Observational data: the factors above are associated with / contributed to the change, not established causes of customer behaviour."
+  ],
+  "open_questions": []
+}

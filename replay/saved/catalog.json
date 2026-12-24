@@ -7,16 +7,22 @@
   },
   "data": {
     "version": "batch-_arur0l_",
-    "reconciliation_from": "20261221T161142Z"
+    "reconciliation_from": "20261224T124356Z"
   },
   "evaluations": {
-    "20261221T161142Z": {
-      "label": "Final evaluation (commit e5bd872), main cases",
+    "20261224T124356Z": {
+      "label": "Final evaluation (commit 1acaea7), main cases",
       "final": true
     },
-    "20261221T164449Z": {
-      "label": "Final evaluation (commit e5bd872), supplementary cases",
+    "20261224T131532Z": {
+      "label": "Final evaluation (commit 1acaea7), supplementary cases",
       "final": true
+    },
+    "20261221T161142Z": {
+      "label": "Previous evaluation (commit e5bd872), main cases"
+    },
+    "20261221T164449Z": {
+      "label": "Previous evaluation (commit e5bd872), supplementary cases"
     },
     "20261221T003527Z": {
       "label": "Extra example from testing before the final evaluation (not scored)",

@@ -6,8 +6,8 @@ for side-effect checks, `row_counts.json`. It never reads `expected.json`.
 
 Failure policy (SPEC §0.1 rule 5, §6): a run that ends with `invalid_output` failed on its own;
 it is recorded and the next run starts. A systemic failure stops the evaluation: a model or
-provider error, a harness error, a model timeout that outlasted recovery, a lost platform the
-case does not expect, a configuration error or an exception in the runner. Repeated
+provider error, a harness error, a model timeout that outlasted recovery, a changed data version,
+a lost platform the case does not expect, a configuration error or an exception in the runner. Repeated
 `invalid_output` stops it too (circuit breaker, `MAX_CONSECUTIVE_RUN_FAILURES`,
 `MAX_RUN_FAILURES`). No run is repeated or replaced.
 
@@ -47,7 +47,8 @@ from investigator.trace import REDACTED
 SCENARIOS_PATH = PROJECT_ROOT / "eval" / "scenarios.json"
 RESULTS_DIR = PROJECT_ROOT / "eval" / "results" / "published"
 # Stop reasons that end the whole evaluation unless the case expects them (systemic failures).
-ABORT_STOP_REASONS = frozenset({"model_error", "budget_llm_timeout_s", "internal_error", "platform_unavailable"})
+ABORT_STOP_REASONS = frozenset({"model_error", "budget_llm_timeout_s", "internal_error", "platform_unavailable",
+                                "data_version_mismatch"})
 # Stop reasons of a run that failed on its own: recorded, and the evaluation goes on.
 RUN_FAILURE_STOP_REASONS = frozenset({"invalid_output"})
 # Circuit breaker: operating limits chosen by the author, not measured optima or pass thresholds.

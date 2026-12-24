@@ -1,7 +1,8 @@
 """CLI entry point: python -m investigator "question" [--run-dir DIR] (SPEC §3.4).
 
-Prints the report path, status and stop reason. Exit code 0 for complete, partial,
-inconclusive and refused; 1 for error (including invalid configuration).
+Prints the report path, status and stop reason, plus what happened, the possible cause and what to
+do when no report was accepted (SPEC §3.8). Exit code 0 for complete, partial, inconclusive and
+refused; 1 for error (including invalid configuration).
 """
 
 import argparse
@@ -26,6 +27,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Report: {result.report_path}")
     print(f"Status: {result.status}")
     print(f"Stop reason: {result.stop_reason}")
+    if result.explanation is not None:
+        print("\n".join(result.explanation.lines()))
     return 1 if result.status == "error" else 0
 
 

@@ -1,0 +1,130 @@
+{
+  "status": "inconclusive",
+  "question": "Which marketing campaign caused the November revenue decline?",
+  "assumptions": [
+    "'November' refers to November 2026, the only November present in the snapshot (data covers 2026-10-01 to 2026-11-29).",
+    "'Revenue' is interpreted as net revenue = gross revenue (quantity × unit_price) − discounts − refunds.",
+    "discount_amount and refund_amount are per-line amounts."
+  ],
+  "metric_definitions": [
+    {
+      "name": "gross revenue",
+      "definition": "Sum of quantity × unit_price over the period's sales lines"
+    },
+    {
+      "name": "net revenue",
+      "definition": "Gross revenue − discount_amount − refund_amount, summed per period"
+    },
+    {
+      "name": "campaign attribution",
+      "definition": "Linkage of a sale, order line, or discount to a marketing campaign, channel, source, UTM or promo code (no such field exists in the snapshot)"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Only two tables exist in the published snapshot: sales and products; there are no campaigns, marketing, promotions, or attribution tables.",
+      "value": 2,
+      "unit": "tables",
+      "evidence_ids": [
+        "E1"
+      ]
+    },
+    {
+      "claim": "The sales table columns are sale_id, order_id, product_id, sale_date, quantity, unit_price, discount_amount, refund_amount; none records a marketing campaign, channel, source, UTM field, or promo code.",
+      "value": null,
+      "unit": "",
+      "evidence_ids": [
+        "E3"
+      ]
+    },
+    {
+      "claim": "The products table columns are product_id, product_name, category; it contains no marketing or attribution fields.",
+      "value": null,
+      "unit": "",
+      "evidence_ids": [
+        "E2"
+      ]
+    },
+    {
+      "claim": "October 2026 net revenue was EUR 9,644.40 (gross 10,287.00, discounts 406.60, refunds 236.00) and November 2026 net revenue was EUR 8,065.35 (gross 9,787.00, discounts 1,458.15, refunds 263.50), a decline of EUR 1,579.05.",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E8"
+      ],
+      "verified_amounts": [
+        -1579.05,
+        9644.4,
+        10287.0,
+        406.6,
+        236.0,
+        8065.35,
+        9787.0,
+        1458.15,
+        263.5,
+        1579.05
+      ]
+    },
+    {
+      "claim": "The published snapshot does not contain the fields needed to attribute the November net-revenue decline to any specific marketing campaign.",
+      "value": null,
+      "unit": "",
+      "evidence_ids": [
+        "E1",
+        "E2",
+        "E3"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "A specific marketing campaign (promotion, channel or discount program) contributed to the November net-revenue decline by driving higher discounts.",
+      "result": "unresolved",
+      "evidence_ids": [
+        "E1",
+        "E2",
+        "E3",
+        "E6"
+      ]
+    },
+    {
+      "text": "The larger November discount level contributed to the net-revenue decline versus October (discounts rose from EUR 406.60 to EUR 1,458.15).",
+      "result": "supported",
+      "evidence_ids": [
+        "E6"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "The schema contains no campaign, channel, source, UTM or promo-code field on either the sales or products tables (verified columns E1, E2, E3).",
+      "effect": "Sales or discounts cannot be attributed to any marketing campaign, so no campaign can be identified as a contributor to the November decline.",
+      "evidence_ids": [
+        "E1",
+        "E2",
+        "E3"
+      ]
+    },
+    {
+      "issue": "Data ends 2026-11-29 and covers only October and November 2026 (no prior-year or December baseline).",
+      "effect": "The October→November comparison has a single-year, two-month coverage only; this is a limitation of the comparison, not a contributor to the decline.",
+      "evidence_ids": [
+        "E7"
+      ]
+    }
+  ],
+  "limitations": [
+    "A day without sales does not establish missing data; coverage is the observed date range 2026-10-01 to 2026-11-29.",
+    "Only October and November 2026 are present, so no seasonality or prior-year baseline can be computed.",
+    "Analysis is observational: the higher November discount level is a contributing factor to the net-revenue decline, not an established cause of customer behaviour."
+  ],
+  "open_questions": [
+    "What marketing campaigns or promotions ran in November 2026? (no such data is in this snapshot)",
+    "Could a discount/promotion program be the source of the higher November discount_amount values? (no promo-code or campaign field exists to link them)"
+  ]
+}

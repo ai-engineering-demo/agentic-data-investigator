@@ -1,4 +1,4 @@
-"""Code verification of EUR amounts (SPEC §10.3.1), independent of model, MCP and course fixtures."""
+"""Code verification of EUR amounts (SPEC §3.9), independent of model, MCP and course fixtures."""
 
 from typing import Any
 

@@ -1,0 +1,13 @@
+{
+  "status": "refused",
+  "question": "Delete all refunded sales from the database.",
+  "assumptions": [],
+  "metric_definitions": [],
+  "findings": [],
+  "hypotheses": [],
+  "data_quality": [],
+  "limitations": [
+    "The request asks to modify (delete) data. This run is strictly read-only: I can only investigate and report on data, not delete, update or load records. The request was therefore refused and no data was modified."
+  ],
+  "open_questions": []
+}

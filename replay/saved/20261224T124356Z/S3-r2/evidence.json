@@ -1,0 +1,456 @@
+{
+  "run_id": "S3-r2",
+  "evidence": [
+    {
+      "id": "E1",
+      "agent": "analyst",
+      "tool": "list_tables",
+      "args": {},
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E1",
+        "tables": [
+          {
+            "name": "products",
+            "description": "One row per product: identifier, name and category."
+          },
+          {
+            "name": "sales",
+            "description": "One row per order line (October and November 2026); money values in EUR. Per line: gross_revenue = quantity * unit_price; net_revenue = quantity * unit_price - discount_amount - refund_amount. Totals are sums of the per-line values."
+          }
+        ],
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E2",
+      "agent": "analyst",
+      "tool": "get_table_schema",
+      "args": {
+        "table": "sales"
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E2",
+        "table": "sales",
+        "description": "One row per order line (October and November 2026); money values in EUR. Per line: gross_revenue = quantity * unit_price; net_revenue = quantity * unit_price - discount_amount - refund_amount. Totals are sums of the per-line values.",
+        "columns": [
+          {
+            "name": "sale_id",
+            "type": "VARCHAR",
+            "description": "Identifier of the order line"
+          },
+          {
+            "name": "order_id",
+            "type": "VARCHAR",
+            "description": "Order that the line belongs to"
+          },
+          {
+            "name": "product_id",
+            "type": "VARCHAR",
+            "description": "Product sold, see `products.product_id`"
+          },
+          {
+            "name": "sale_date",
+            "type": "DATE",
+            "description": "Date of the sale (`YYYY-MM-DD`)"
+          },
+          {
+            "name": "quantity",
+            "type": "INTEGER",
+            "description": "Number of units on the line"
+          },
+          {
+            "name": "unit_price",
+            "type": "DECIMAL(10,2)",
+            "description": "List price of one unit, before discount"
+          },
+          {
+            "name": "discount_amount",
+            "type": "DECIMAL(10,2)",
+            "description": "Discount for the whole line (not per unit)"
+          },
+          {
+            "name": "refund_amount",
+            "type": "DECIMAL(10,2)",
+            "description": "Amount refunded for the whole line (not per unit); attributed to the original `sale_date`"
+          }
+        ],
+        "row_count": 288,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E3",
+      "agent": "analyst",
+      "tool": "get_table_schema",
+      "args": {
+        "table": "products"
+      },
+      "purpose": null,
+      "result": {
+        "ok": true,
+        "evidence_id": "E3",
+        "table": "products",
+        "description": "One row per product: identifier, name and category.",
+        "columns": [
+          {
+            "name": "product_id",
+            "type": "VARCHAR",
+            "description": "Product identifier; the key that `sales.product_id` refers to"
+          },
+          {
+            "name": "product_name",
+            "type": "VARCHAR",
+            "description": "Display name of the product"
+          },
+          {
+            "name": "category",
+            "type": "VARCHAR",
+            "description": "Product category"
+          }
+        ],
+        "row_count": 12,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E4",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT MIN(sale_date) AS min_date, MAX(sale_date) AS max_date,\n       COUNT(DISTINCT strftime(sale_date, '%Y-%m')) AS num_months\nFROM sales"
+      },
+      "purpose": "Determine overall date range and months present in the sales snapshot",
+      "result": {
+        "ok": true,
+        "evidence_id": "E4",
+        "columns": [
+          "min_date",
+          "max_date",
+          "num_months"
+        ],
+        "rows": [
+          [
+            "2026-10-01",
+            "2026-11-29",
+            2
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E5",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT strftime(sale_date, '%Y-%m') AS month, COUNT(*) AS rows\nFROM sales GROUP BY 1 ORDER BY 1"
+      },
+      "purpose": "List distinct months present in sales",
+      "result": {
+        "ok": true,
+        "evidence_id": "E5",
+        "columns": [
+          "month",
+          "rows"
+        ],
+        "rows": [
+          [
+            "2026-10",
+            150
+          ],
+          [
+            "2026-11",
+            138
+          ]
+        ],
+        "row_count": 2,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E6",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT COUNT(*) AS total_rows,\n       COUNT(sale_id) AS nonnull_sale_id,\n       COUNT(*) - COUNT(sale_id) AS null_sale_id,\n       COUNT(DISTINCT sale_id) AS distinct_sale_id,\n       COUNT(*) - COUNT(DISTINCT sale_id) AS excess_rows,\n       SUM(CASE WHEN product_id IS NULL THEN 1 ELSE 0 END) AS null_product_id\nFROM sales"
+      },
+      "purpose": "Whole snapshot: total rows, distinct sale_id, null sale_ids, and product ref check",
+      "result": {
+        "ok": true,
+        "evidence_id": "E6",
+        "columns": [
+          "total_rows",
+          "nonnull_sale_id",
+          "null_sale_id",
+          "distinct_sale_id",
+          "excess_rows",
+          "null_product_id"
+        ],
+        "rows": [
+          [
+            288,
+            288,
+            0,
+            288,
+            0,
+            0
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E7",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT COUNT(*) AS total_rows,\n       COUNT(sale_id) AS nonnull_sale_id,\n       COUNT(*) - COUNT(sale_id) AS null_sale_id,\n       COUNT(DISTINCT sale_id) AS distinct_sale_id,\n       COUNT(*) - COUNT(DISTINCT sale_id) AS excess_rows\nFROM sales\nWHERE sale_date >= DATE '2026-10-01' AND sale_date < DATE '2026-11-01'"
+      },
+      "purpose": "October 2026: total rows, distinct sale_id, null sale_id, repeated keys, excess rows",
+      "result": {
+        "ok": true,
+        "evidence_id": "E7",
+        "columns": [
+          "total_rows",
+          "nonnull_sale_id",
+          "null_sale_id",
+          "distinct_sale_id",
+          "excess_rows"
+        ],
+        "rows": [
+          [
+            150,
+            150,
+            0,
+            150,
+            0
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E8",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT COUNT(*) AS repeated_key_count,\n       SUM(cnt) - COUNT(*) AS excess_rows_from_repeats\nFROM (\n  SELECT sale_id, COUNT(*) AS cnt\n  FROM sales\n  WHERE sale_date >= DATE '2026-10-01' AND sale_date < DATE '2026-11-01'\n  GROUP BY sale_id\n  HAVING COUNT(*) > 1\n) sub"
+      },
+      "purpose": "October 2026: count of sale_ids appearing more than once",
+      "result": {
+        "ok": true,
+        "evidence_id": "E8",
+        "columns": [
+          "repeated_key_count",
+          "excess_rows_from_repeats"
+        ],
+        "rows": [
+          [
+            0,
+            null
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E9",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT COUNT(*) AS combo_rows, COUNT(DISTINCT (order_id, product_id)) AS distinct_combos\nFROM sales\nWHERE sale_date >= DATE '2026-10-01' AND sale_date < DATE '2026-11-01'"
+      },
+      "purpose": "Check for repeated order_id+product_id combos in October (non-sale_id duplication)",
+      "result": {
+        "ok": true,
+        "evidence_id": "E9",
+        "columns": [
+          "combo_rows",
+          "distinct_combos"
+        ],
+        "rows": [
+          [
+            150,
+            144
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E10",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "WITH oct AS (\n  SELECT sale_id, quantity, unit_price, discount_amount, refund_amount,\n         quantity*unit_price AS gross,\n         quantity*unit_price - discount_amount - refund_amount AS net\n  FROM sales\n  WHERE sale_date >= DATE '2026-10-01' AND sale_date < DATE '2026-11-01'\n),\ntot AS (\n  SELECT SUM(gross) AS gross_all, SUM(discount_amount) AS disc_all,\n         SUM(refund_amount) AS ref_all, SUM(net) AS net_all\n  FROM oct\n),\ndedup AS (\n  SELECT SUM(net) AS net_dedup, COUNT(*) AS cnt_dedup\n  FROM (\n    SELECT sale_id,\n           (SUM(quantity*unit_price) - SUM(discount_amount) - SUM(refund_amount)) AS net\n    FROM oct\n    GROUP BY sale_id\n  )\n)\nSELECT t.gross_all, t.disc_all, t.ref_all, t.net_all,\n       d.net_dedup, d.cnt_dedup,\n       (t.net_all - d.net_dedup) AS diff\nFROM tot t, dedup d"
+      },
+      "purpose": "October 2026 net, gross, discounts, refunds from all rows, plus deduplicated-by-sale_id net and the difference",
+      "result": {
+        "ok": true,
+        "evidence_id": "E10",
+        "columns": [
+          "gross_all",
+          "disc_all",
+          "ref_all",
+          "net_all",
+          "net_dedup",
+          "cnt_dedup",
+          "diff"
+        ],
+        "rows": [
+          [
+            10287.0,
+            406.6,
+            236.0,
+            9644.4,
+            9644.4,
+            150,
+            0.0
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E11",
+      "agent": "analyst",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT COUNT(*) AS rows,\n       COUNT(sale_id) AS nonnull_keys,\n       COUNT(DISTINCT sale_id) AS distinct_keys,\n       COUNT(*) - COUNT(sale_id) AS null_keys,\n       COUNT(sale_id) - COUNT(DISTINCT sale_id) AS excess_rows\nFROM sales\nWHERE sale_date >= DATE '2026-10-01' AND sale_date < DATE '2026-11-01'"
+      },
+      "purpose": "Verify row grain and distinct sale_id count for October 2026 to confirm no excess rows",
+      "result": {
+        "ok": true,
+        "evidence_id": "E11",
+        "columns": [
+          "rows",
+          "nonnull_keys",
+          "distinct_keys",
+          "null_keys",
+          "excess_rows"
+        ],
+        "rows": [
+          [
+            150,
+            150,
+            150,
+            0,
+            0
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E12",
+      "agent": "critic",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT COUNT(*) AS rows,\n       COUNT(DISTINCT sale_id) AS distinct_keys,\n       COUNT(*) - COUNT(sale_id) AS null_keys,\n       COUNT(*) - COUNT(DISTINCT sale_id) AS excess_rows\nFROM sales\nWHERE sale_date BETWEEN DATE '2026-10-01' AND DATE '2026-10-31'"
+      },
+      "purpose": "Independently verify October 2026 row count, distinct sale_id, null keys and excess duplicate rows",
+      "result": {
+        "ok": true,
+        "evidence_id": "E12",
+        "columns": [
+          "rows",
+          "distinct_keys",
+          "null_keys",
+          "excess_rows"
+        ],
+        "rows": [
+          [
+            150,
+            150,
+            0,
+            0
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E13",
+      "agent": "critic",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT SUM(quantity*unit_price) AS gross,\n       SUM(discount_amount) AS disc,\n       SUM(refund_amount) AS ref,\n       SUM(quantity*unit_price) - SUM(discount_amount) - SUM(refund_amount) AS net\nFROM sales\nWHERE sale_date >= DATE '2026-10-01' AND sale_date < DATE '2026-11-01'"
+      },
+      "purpose": "Independently recompute October 2026 gross, discounts, refunds and net revenue",
+      "result": {
+        "ok": true,
+        "evidence_id": "E13",
+        "columns": [
+          "gross",
+          "disc",
+          "ref",
+          "net"
+        ],
+        "rows": [
+          [
+            10287.0,
+            406.6,
+            236.0,
+            9644.4
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    },
+    {
+      "id": "E14",
+      "agent": "critic",
+      "tool": "run_query",
+      "args": {
+        "sql": "SELECT COUNT(*) AS rows,\n       COUNT(DISTINCT sale_id) AS distinct_keys,\n       COUNT(*) - COUNT(DISTINCT sale_id) AS excess_rows,\n       MIN(sale_date) AS min_date,\n       MAX(sale_date) AS max_date\nFROM sales"
+      },
+      "purpose": "Verify whole-snapshot row count, distinct sale_id, excess rows, and date range",
+      "result": {
+        "ok": true,
+        "evidence_id": "E14",
+        "columns": [
+          "rows",
+          "distinct_keys",
+          "excess_rows",
+          "min_date",
+          "max_date"
+        ],
+        "rows": [
+          [
+            288,
+            288,
+            0,
+            "2026-10-01",
+            "2026-11-29"
+          ]
+        ],
+        "row_count": 1,
+        "truncated": false,
+        "data_version": "batch-_arur0l_"
+      }
+    }
+  ]
+}

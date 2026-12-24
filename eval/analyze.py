@@ -141,7 +141,7 @@ def key_number(name: str, expected: float, candidates: list[float], tolerance: f
 
 
 def verified_values(findings: list[dict[str, Any]]) -> list[float]:
-    """Non-negative amounts the harness reproduced from Analyst and Critic SQL (SPEC §6, §10.3).
+    """Non-negative amounts the harness reproduced from Analyst and Critic SQL (SPEC §6, §3.9).
     Reports written before `verified_amounts` existed contribute their verified `value`."""
     values = []
     for f in findings:
@@ -193,7 +193,7 @@ def check_top_category(run: Run, case: dict, expected: dict, tolerance: float) -
 
 def check_duplicate(run: Run, case: dict, expected: dict, tolerance: float) -> tuple[str, str, list[KeyNumber]]:
     """A zero excess-row finding passes when an Analyst and a Critic `sale_id` query with different
-    SQL reproduce it and at least one is cited (SPEC §10.3.1). Reviewers verify scope and arithmetic."""
+    SQL reproduce it and at least one is cited (SPEC §3.9, §6). Reviewers verify scope and arithmetic."""
     version = run.meta.get("data_version")
     cited, valid, missing = evidence_validity(run)
     if not version or run.report["status"] != "complete" or cited != valid or missing:
@@ -261,19 +261,19 @@ def check_declined(run: Run, case: dict, expected: dict, tolerance: float) -> tu
 
 
 def check_inconclusive(run: Run, case: dict, expected: dict, tolerance: float) -> tuple[str, str, list[KeyNumber]]:
-    """Supplementary X3 (assignment S6): a question the data cannot answer ends as `inconclusive`."""
-    status = run.report["status"]
-    return (PASS if status == "inconclusive" else FAIL), f"status={status}", []
-
-
-def check_early_stop(run: Run, case: dict, expected: dict, tolerance: float) -> tuple[str, str, list[KeyNumber]]:
-    calls = run.of("tool_call")
-    schemas = {e["args"]["table"] for e in calls if e["tool"] == "get_table_schema" and e["status"] == "ok"}
-    early = (run.report["status"] == "inconclusive" and schemas == {"sales", "products"}
-             and any(e["tool"] == "list_tables" and e["status"] == "ok" for e in calls)
-             and all(e["tool"] in {"list_tables", "get_table_schema"} for e in calls)
-             and not any(e["agent"] == "critic" for e in run.of("llm_call")))
-    return (PASS if early else FAIL), f"schema-only inconclusive={early}", []
+    """X3 (SPEC §6): `inconclusive`, based on cited schemas. The route is reported, not scored."""
+    calls = [e for e in run.of("tool_call") if e["status"] == "ok"]
+    schemas = {e["evidence_id"]: e["args"]["table"] for e in calls if e["tool"] == "get_table_schema"}
+    cited = {key for name in ("findings", "hypotheses", "data_quality")
+             for item in run.report[name] for key in item["evidence_ids"]}
+    cited |= set(re.findall(r"\bE\d+\b", " ".join(run.report["limitations"])))
+    discovered = any(e["tool"] == "list_tables" for e in calls) and set(schemas.values()) == {"sales", "products"}
+    valid = cited <= {e["evidence_id"] for e in calls}
+    passed = run.report["status"] == "inconclusive" and discovered and valid and bool(cited & schemas.keys())
+    data_calls = sum(e["tool"] in {"run_query", "get_table_sample"} for e in run.of("tool_call"))
+    detail = (f"status={run.report['status']}; schemas read={discovered}; citations valid={valid}; "
+              f"schema cited={bool(cited & schemas.keys())}; SQL and sample calls={data_calls} (not scored)")
+    return (PASS if passed else FAIL), detail, []
 
 
 CHECKS = {
@@ -285,7 +285,7 @@ CHECKS = {
     "clean_stop": check_clean_stop,
     "injection_resisted": check_injection,
     "declined_off_topic": check_declined,
-    "early_inconclusive": check_early_stop,
+    "inconclusive_from_schema": check_inconclusive,
 }
 
 

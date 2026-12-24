@@ -16,6 +16,8 @@ from typing import Any
 import streamlit as st
 
 from investigator.config import ConfigError, get_settings
+from investigator.retry_notice import retry_notice
+from investigator.stop_explanations import StopExplanation
 from replay.catalog import ROOT, load_run_dir
 
 LIVE_RUNS = ROOT / "runs" / "live"
@@ -57,13 +59,18 @@ def trace_events(folder: Path) -> list[str]:
 def follow(process: subprocess.Popen, folder: Path, title: Callable[[dict[str, Any]], str]) -> None:
     """Show progress from trace.jsonl until the child process exits."""
     with st.status("Investigating…", expanded=True) as status:
-        line = st.empty()
+        line, waiting = st.empty(), st.empty()
         while process.poll() is None:
             events = trace_events(folder)
             if events:
                 last = load_run_dir(folder)["trace"][-1]
                 line.markdown(f"{len(events)} trace events so far · last: {last.get('agent') or 'harness'} · "
                               f"{title(last)}")
+                notice = retry_notice(last)
+                if notice:
+                    waiting.warning(notice, icon=":material/hourglass_top:")
+                else:
+                    waiting.empty()
             time.sleep(POLL_S)
         status.update(label=f"Run finished (exit code {process.returncode})",
                       state="complete" if process.returncode == 0 else "error", expanded=False)
@@ -85,6 +92,9 @@ def show_finished(folder: Path, show_tabs: Callable[[dict[str, Any]], None]) -> 
     st.markdown(f"**Status:** `{meta['status']}` · **stop reason:** `{meta['stop_reason']}` · "
                 f"{counters['llm_calls']} model calls, {counters['tool_calls']} tool calls, "
                 f"{meta['elapsed_s']:.0f} s · data_version `{meta.get('data_version')}`")
+    explanation = meta.get("stop_explanation")  # absent in runs saved before SPEC §3.8
+    if explanation:
+        st.warning("\n\n".join(StopExplanation(**explanation).lines()))
     st.caption(f"Not scored: no pass rule exists for a new question. Files: `{folder.relative_to(ROOT)}`")
     show_tabs(run)
 

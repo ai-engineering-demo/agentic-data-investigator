@@ -1,0 +1,175 @@
+{
+  "status": "inconclusive",
+  "question": "Which marketing campaign caused the November revenue decline?",
+  "assumptions": [
+    "Interpreted 'November' as the calendar month present in the data, November 2026 (the snapshot covers October 1 – November 29, 2026, so no other year is available).",
+    "Interpreted 'revenue' as net revenue = gross − discounts − refunds.",
+    "Scope = all sales (no category or product filter requested)."
+  ],
+  "metric_definitions": [
+    {
+      "name": "gross revenue",
+      "definition": "SUM(quantity × unit_price) over the period, before deductions."
+    },
+    {
+      "name": "net revenue",
+      "definition": "gross revenue − SUM(discount_amount) − SUM(refund_amount)."
+    },
+    {
+      "name": "change in net revenue",
+      "definition": "net revenue of the later month (November) minus net revenue of the earlier month (October); decomposed as Δnet = Δgross − Δdiscount − Δrefund."
+    }
+  ],
+  "findings": [
+    {
+      "claim": "No marketing-campaign dimension exists in the snapshot, so no campaign can be identified as the cause of the November decline; per-campaign attribution is not possible from this data.",
+      "value": null,
+      "unit": "",
+      "evidence_ids": [
+        "E1",
+        "E2",
+        "E3"
+      ]
+    },
+    {
+      "claim": "Net revenue declined from October to November 2026 (whole scope): net revenue fell from 9,644.40 EUR to 8,065.35 EUR, a change of -1,579.05 EUR.",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6",
+        "E7",
+        "E8",
+        "E9"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E7"
+      ],
+      "verified_amounts": [
+        9644.4,
+        8065.35,
+        -1579.05
+      ]
+    },
+    {
+      "claim": "October 2026 whole-scope net revenue = 9,644.40 EUR (gross 10,287.00, discounts 406.60, refunds 236.00, 280 units).",
+      "value": 9644.4,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6",
+        "E7",
+        "E8",
+        "E9"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E7"
+      ],
+      "verified_amounts": [
+        9644.4,
+        10287.0,
+        406.6,
+        236.0
+      ]
+    },
+    {
+      "claim": "November 2026 whole-scope net revenue = 8,065.35 EUR (gross 9,787.00, discounts 1,458.15, refunds 263.50, 263 units).",
+      "value": 8065.35,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6",
+        "E7",
+        "E8",
+        "E9"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E7"
+      ],
+      "verified_amounts": [
+        8065.35,
+        9787.0,
+        1458.15,
+        263.5
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "A marketing campaign caused the November revenue decline.",
+      "result": "unresolved",
+      "evidence_ids": [
+        "E1",
+        "E2",
+        "E3"
+      ]
+    },
+    {
+      "text": "The rise in discounts (from 406.60 to 1,458.15 EUR, +1,051.55 EUR) is the largest contributing factor to the -1,579.05 EUR decline.",
+      "result": "supported",
+      "evidence_ids": [
+        "E6",
+        "E7",
+        "E8",
+        "E9"
+      ]
+    },
+    {
+      "text": "The fall in gross revenue (-500.00 EUR, partly from units dropping 280 to 263) contributed to the decline.",
+      "result": "supported",
+      "evidence_ids": [
+        "E6",
+        "E7",
+        "E8",
+        "E9"
+      ]
+    },
+    {
+      "text": "The rise in refunds (+27.50 EUR) contributed to the decline.",
+      "result": "supported",
+      "evidence_ids": [
+        "E6",
+        "E7",
+        "E8",
+        "E9"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "The schemas contain only 'sales' (sale_id, order_id, product_id, sale_date, quantity, unit_price, discount_amount, refund_amount) and 'products' (product_id, product_name, category). No column records marketing campaigns, campaign-attributed revenue, or marketing spend.",
+      "effect": "The question 'which campaign caused the decline' cannot be answered from this data; only the magnitude and gross/discount/refund/unit components of the decline can be reported.",
+      "evidence_ids": [
+        "E1",
+        "E2",
+        "E3"
+      ]
+    },
+    {
+      "issue": "Sales records end on 2026-11-29, so November may be incomplete.",
+      "effect": "The month-on-month comparison may understate November totals; the true November decline could differ from the -1,579.05 EUR observed.",
+      "evidence_ids": [
+        "E5"
+      ]
+    },
+    {
+      "issue": "Key integrity was verified (0 missing sale_id, 0 excess sale_id, 0 null product_id).",
+      "effect": "No double-counting expected in the summed revenue figures.",
+      "evidence_ids": [
+        "E6"
+      ]
+    }
+  ],
+  "limitations": [
+    "No campaign/marketing-attribution dimension exists in the snapshot (tables 'sales' and 'products' only), so the causal question cannot be answered; only a related, descriptive decomposition of the decline is reported.",
+    "Data spans only October 1 – November 29, 2026; November may be incomplete (records end 2026-11-29), so the month-on-month comparison may understate November totals.",
+    "These are contributing factors in observational data, not established causes."
+  ],
+  "open_questions": [
+    "Is there a separate marketing/campaign system (outside this snapshot) that links sales to campaigns, which would be needed to answer the question as asked?",
+    "Will complete November 2026 data (through Nov 30) become available to confirm the full-month net revenue?"
+  ]
+}

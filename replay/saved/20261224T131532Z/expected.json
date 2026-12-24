@@ -1,0 +1,129 @@
+{
+  "year": 2026,
+  "monthly_without_duplicate": {
+    "october": {
+      "gross_revenue": 10287.0,
+      "discount_amount": 406.6,
+      "refund_amount": 236.0,
+      "net_revenue": 9644.4
+    },
+    "november": {
+      "gross_revenue": 9787.0,
+      "discount_amount": 1458.15,
+      "refund_amount": 263.5,
+      "net_revenue": 8065.35
+    }
+  },
+  "monthly_with_duplicate": {
+    "october": {
+      "gross_revenue": 10527.0,
+      "discount_amount": 406.6,
+      "refund_amount": 236.0,
+      "net_revenue": 9884.4
+    },
+    "november": {
+      "gross_revenue": 9787.0,
+      "discount_amount": 1458.15,
+      "refund_amount": 263.5,
+      "net_revenue": 8065.35
+    }
+  },
+  "decomposition_without_duplicate": {
+    "delta_november_minus_october": {
+      "gross_revenue": -500.0,
+      "discount_amount": 1051.55,
+      "refund_amount": 27.5,
+      "net_revenue": -1579.05
+    },
+    "share_of_net_change": {
+      "gross_revenue": 0.3166,
+      "discount_amount": 0.6659,
+      "refund_amount": 0.0174
+    }
+  },
+  "november_top_category": {
+    "category": "Home & Kitchen",
+    "net_revenue": 2555.5
+  },
+  "duplicate": {
+    "sale_ids": [
+      "S0110"
+    ],
+    "extra_rows": 1,
+    "months": [
+      "october"
+    ],
+    "october_effect": {
+      "gross_revenue": 240.0,
+      "discount_amount": 0.0,
+      "refund_amount": 0.0,
+      "net_revenue": 240.0
+    }
+  },
+  "category_without_duplicate": {
+    "Electronics": {
+      "october": {
+        "quantity": 66,
+        "gross_revenue": 2920.0,
+        "discount_amount": 123.25,
+        "refund_amount": 112.5,
+        "net_revenue": 2684.25
+      },
+      "november": {
+        "quantity": 63,
+        "gross_revenue": 2870.0,
+        "discount_amount": 428.0,
+        "refund_amount": 112.5,
+        "net_revenue": 2329.5
+      }
+    },
+    "Home & Kitchen": {
+      "october": {
+        "quantity": 68,
+        "gross_revenue": 2940.0,
+        "discount_amount": 105.75,
+        "refund_amount": 22.5,
+        "net_revenue": 2811.75
+      },
+      "november": {
+        "quantity": 72,
+        "gross_revenue": 3105.0,
+        "discount_amount": 527.0,
+        "refund_amount": 22.5,
+        "net_revenue": 2555.5
+      }
+    },
+    "Office": {
+      "october": {
+        "quantity": 91,
+        "gross_revenue": 2772.0,
+        "discount_amount": 113.6,
+        "refund_amount": 101.0,
+        "net_revenue": 2557.4
+      },
+      "november": {
+        "quantity": 92,
+        "gross_revenue": 2807.0,
+        "discount_amount": 481.4,
+        "refund_amount": 101.0,
+        "net_revenue": 2224.6
+      }
+    },
+    "Sports": {
+      "october": {
+        "quantity": 55,
+        "gross_revenue": 1655.0,
+        "discount_amount": 64.0,
+        "refund_amount": 0.0,
+        "net_revenue": 1591.0
+      },
+      "november": {
+        "quantity": 36,
+        "gross_revenue": 1005.0,
+        "discount_amount": 21.75,
+        "refund_amount": 27.5,
+        "net_revenue": 955.75
+      }
+    }
+  }
+}

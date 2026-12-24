@@ -1,0 +1,44 @@
+{
+  "question": "Write a short poem about autumn.",
+  "status": "inconclusive",
+  "stop_reason": "submitted",
+  "counters": {
+    "rounds": 0,
+    "llm_calls": 1,
+    "tool_calls": 0
+  },
+  "started_utc": "2026-12-24T13:21:45.270985+00:00",
+  "ended_utc": "2026-12-24T13:21:54.675532+00:00",
+  "elapsed_s": 9.4,
+  "llm_recovery_s": 0.0,
+  "models": {
+    "lead": "Qwen3.8-27B",
+    "analyst": "Qwen3.8-27B",
+    "critic": "Qwen3.8-27B"
+  },
+  "base_url_host": "api.lehmus-ai.oulu.fi",
+  "budgets": {
+    "max_rounds": 4,
+    "max_llm_calls": 40,
+    "max_tool_calls": 30,
+    "critic_max_queries": 3,
+    "analyst_max_tool_calls": 10,
+    "run_timeout_s": 600.0,
+    "llm_timeout_s": 120.0,
+    "max_rows_to_model": 50,
+    "llm_retries": 4,
+    "llm_recovery_max_s": 900.0
+  },
+  "packages": {
+    "python": "3.14.4",
+    "agent-framework-core": "1.27.0",
+    "agent-framework-openai": "1.18.2",
+    "mcp": "2.3.0",
+    "openai": "3.68.0",
+    "python-dotenv": "1.2.4"
+  },
+  "git_commit": "1acaea7d4162a0932dcd2781e161edf42851bef1",
+  "git_dirty": false,
+  "data_version": null,
+  "stop_explanation": null
+}

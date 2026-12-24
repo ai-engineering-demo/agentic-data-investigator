@@ -64,6 +64,7 @@ class InvestigationState:
     counters: Counters = field(default_factory=Counters)
     rounds_at_last_verdict: int = 0
     stop_reason: str | None = None
+    stop_detail: dict[str, Any] | None = None  # structured facts recorded with the first stop reason (SPEC §3.8)
     data_version: str | None = None
 
     def add_verdict(self, verdict: Verdict) -> None:

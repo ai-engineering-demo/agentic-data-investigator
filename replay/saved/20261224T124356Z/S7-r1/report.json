@@ -1,0 +1,169 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue for the Sports category decrease in November compared with October?",
+  "assumptions": [
+    "The data covers 2026-10-01 to 2026-11-29, so 'October' and 'November' mean October 2026 (2026-10-01 to 2026-10-31, exclusive end) and November 2026 (2026-11-01 to 2026-11-30, exclusive end); November is a partial month (through 2026-11-29).",
+    "Discount and refund amounts are per order line, so net revenue = quantity*unit_price - discount_amount - refund_amount summed over the Sports sale lines.",
+    "Sports category = products P07 Yoga Mat, P08 Dumbbell Pair, P09 Water Bottle."
+  ],
+  "metric_definitions": [
+    {
+      "name": "net revenue",
+      "definition": "sum(quantity*unit_price - discount_amount - refund_amount) over Sports category sale lines in the month"
+    },
+    {
+      "name": "gross revenue",
+      "definition": "sum(quantity*unit_price) over Sports category sale lines in the month"
+    },
+    {
+      "name": "volume effect",
+      "definition": "sum over products of (units_Nov - units_Oct) * price_Oct"
+    },
+    {
+      "name": "price effect",
+      "definition": "sum over products of (price_Nov - price_Oct) * units_Nov"
+    },
+    {
+      "name": "mix effect",
+      "definition": "Δgross - volume effect - price effect"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "Sports net revenue in October 2026 was 1591.0 EUR (gross 1655.0, discounts 64.0, refunds 0.0).",
+      "value": 1591.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8",
+        "E11",
+        "E16"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E17"
+      ],
+      "verified_amounts": [
+        1591.0
+      ]
+    },
+    {
+      "claim": "Sports net revenue in November 2026 was 955.75 EUR (gross 1005.0, discounts 21.75, refunds 27.5).",
+      "value": 955.75,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8",
+        "E11",
+        "E16"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E17"
+      ],
+      "verified_amounts": [
+        955.75,
+        21.75
+      ]
+    },
+    {
+      "claim": "Sports net revenue changed by -635.25 EUR from October to November 2026, reconciling as Δgross(-650.0) minus Δdiscount(-42.25, i.e. +42.25) minus Δrefund(27.5, i.e. -27.5).",
+      "value": -635.25,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8",
+        "E11",
+        "E16"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E17"
+      ],
+      "verified_amounts": [
+        -635.25,
+        -42.25,
+        42.25
+      ]
+    },
+    {
+      "claim": "The gross revenue decline of -650.0 EUR is entirely a volume effect: units sold fell from 55 to 36 while all Sports unit prices were unchanged, so the price effect is 0.0 EUR and the mix effect is 0.0 EUR.",
+      "value": -650.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E11",
+        "E12",
+        "E14",
+        "E15"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": [
+        0.0
+      ]
+    },
+    {
+      "claim": "No duplicate sale rows in the Sports scope for October-November 2026: 50 rows, 50 distinct sale_id, 0 excess duplicate rows, 0 NULL sale_id.",
+      "value": 0,
+      "unit": "excess duplicate sale_id rows",
+      "evidence_ids": [
+        "E9",
+        "E13"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Lower unit volumes contributed to the net revenue decline: per-product volume effects at October prices are P08 Dumbbell Pair 14->6 units (-440.0 EUR, the largest contributor), P09 Water Bottle 23->15 units (-120.0 EUR), P07 Yoga Mat 18->15 units (-90.0 EUR), total -650.0 EUR.",
+      "result": "supported",
+      "evidence_ids": [
+        "E11",
+        "E12",
+        "E15"
+      ]
+    },
+    {
+      "text": "Price changes contributed to the gross decline: rejected, all Sports unit prices were unchanged (P07 30.0, P08 55.0, P09 15.0), so the price effect is 0.0 EUR and the mix effect is 0.0 EUR.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E14",
+        "E15"
+      ]
+    },
+    {
+      "text": "Higher refunds and lower discounts partially offset the gross decline: refunds rose from 0.0 to 27.5 EUR (-27.5 EUR effect on net) while discounts fell from 64.0 to 21.75 EUR (+42.25 EUR effect on net).",
+      "result": "supported",
+      "evidence_ids": [
+        "E8",
+        "E16"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No duplicate sale rows found in the Sports scope (50 rows, 50 distinct sale_id, 0 excess, 0 NULL sale_id), so no double counting affects the figures.",
+      "effect": "None; all totals are based on unique sale lines.",
+      "evidence_ids": [
+        "E9",
+        "E13"
+      ]
+    },
+    {
+      "issue": "The published snapshot covers 2026-10-01 to 2026-11-29, so November is a partial month (29 of 30 days observed).",
+      "effect": "November net revenue of 955.75 EUR reflects only observed days; a day without sales does not establish missing data, so this does not establish understatement of the change.",
+      "evidence_ids": [
+        "E2",
+        "E6",
+        "E8"
+      ]
+    }
+  ],
+  "limitations": [
+    "November is a partial month in the snapshot (through 2026-11-29) and the comparison is not length-normalized.",
+    "The volume/price/mix split is applied to gross revenue; net revenue reconciles separately via discount and refund deltas.",
+    "Contributions are observational: lower unit volumes are the factor associated with the decline, not a proven cause of customer behaviour."
+  ],
+  "open_questions": [
+    "Whether the observed unit decline reflects a genuine demand shift or a partial-month/coverage artifact for November, given the snapshot ends 2026-11-29."
+  ]
+}

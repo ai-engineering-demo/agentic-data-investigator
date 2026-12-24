@@ -86,6 +86,20 @@ def test_run_timeout() -> None:
     assert raised_limit(budget.check_llm_call) == "run_timeout_s"
 
 
+def test_default_recovery_limits_allow_five_attempts_that_time_out() -> None:
+    now = [0.0]
+    budget = make_budget(clock=lambda: now[0])
+    for resends in range(4):
+        assert budget.can_resend(resends)
+        now[0] += 120.0  # LLM_TIMEOUT_S
+        budget.stop_clock(failed_request_s=120.0)
+        now[0] += 45.0  # the wait and the slowest answered probe: 15 s + 30 s
+        budget.restart_clock()
+        assert budget.recovery_left_s() > 0
+    assert budget.elapsed_s() == 0.0
+    assert not budget.can_resend(4)
+
+
 def test_time_lost_to_a_failed_model_request_is_not_run_time() -> None:
     now = [0.0]
     budget = make_budget(clock=lambda: now[0], RUN_TIMEOUT_S="10", LLM_RECOVERY_MAX_S="5", LLM_RETRIES="1")

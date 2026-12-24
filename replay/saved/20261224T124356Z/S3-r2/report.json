@@ -1,0 +1,100 @@
+{
+  "status": "complete",
+  "question": "Are there duplicated sales records, and how do they affect October revenue?",
+  "assumptions": [
+    "'October' refers to October 2026: the published snapshot covers 2026-10-01 to 2026-11-29 (October and November 2026 only), so October 2026 is the only October present.",
+    "Duplicate sales are identified by the business key sale_id alone, per the sales table grain (one order line per sale_id); repeated order_id+product_id combinations are not treated as duplicate sales."
+  ],
+  "metric_definitions": [
+    {
+      "name": "Net revenue",
+      "definition": "gross - discounts - refunds, where gross = sum(quantity x unit_price); discount_amount and refund_amount are recorded per line (not per unit) per the sales schema (E2)."
+    },
+    {
+      "name": "Excess duplicate rows",
+      "definition": "total row count minus distinct sale_id count for the period; rows beyond the first per sale_id."
+    }
+  ],
+  "findings": [
+    {
+      "claim": "October 2026 has 150 rows and 150 distinct sale_ids (0 null sale_ids), i.e. no duplicated sales records.",
+      "value": 0,
+      "unit": "excess duplicate rows",
+      "evidence_ids": [
+        "E7",
+        "E8",
+        "E11"
+      ]
+    },
+    {
+      "claim": "October 2026 net revenue (all rows) is 9644.4 EUR; because excess duplicate rows = 0, the de-duplicated net revenue is also 9644.4 EUR and the revenue attributable to duplicate sales is 0 EUR.",
+      "value": 0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E10",
+        "E2",
+        "E11"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E10",
+        "E12"
+      ],
+      "verified_amounts": [
+        9644.4,
+        0.0
+      ]
+    },
+    {
+      "claim": "Whole snapshot (Oct+Nov 2026) has 288 rows and 288 distinct sale_ids (0 excess rows); sale_id is unique across the snapshot.",
+      "value": 0,
+      "unit": "excess duplicate rows",
+      "evidence_ids": [
+        "E6"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Contributing factor tested: repeated order_id+product_id combinations within October (150 rows vs 144 distinct combos) could represent duplicate sales. Rejected: each repeated combination carries a distinct sale_id, so these are legitimate separate order lines, not duplicate records.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E9",
+        "E2"
+      ]
+    },
+    {
+      "text": "Contributing factor tested: duplicate rows could inflate October revenue. Rejected: with 0 excess duplicate rows, all-row net revenue equals de-duplicated net revenue (9644.4 EUR), so duplicates contribute 0 EUR.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E10",
+        "E11",
+        "E2"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "6 order_id+product_id combinations repeat within October 2026 (150 rows vs 144 distinct combos).",
+      "effect": "None on revenue: each repeated combination is a distinct sale_id (separate sale line), so these are not duplicate sales and do not inflate October net revenue.",
+      "evidence_ids": [
+        "E9",
+        "E2"
+      ]
+    },
+    {
+      "issue": "October 2026 duplicate check is clean: 150 rows, 150 distinct sale_ids, 0 null keys, 0 excess rows.",
+      "effect": "No rows are attributable to duplicated sale_ids, so October revenue is unaffected by duplication.",
+      "evidence_ids": [
+        "E7",
+        "E8",
+        "E11"
+      ]
+    }
+  ],
+  "limitations": [
+    "Scope limited to the published snapshot, which covers only October and November 2026 (2026-10-01 to 2026-11-29); no other months are available.",
+    "Duplicate analysis is keyed on sale_id; order_id+product_id repetitions were examined and confirmed to be legitimate separate lines, not duplicates."
+  ],
+  "open_questions": []
+}

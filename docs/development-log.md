@@ -374,7 +374,7 @@ Three runs per case cannot separate the effect of rounds 1–3 and the harness c
 
 ### Reading the evidence from the fifth evaluation
 
-**AC-03.** The assignment asks for an S1 trace. In `20261215T123126Z/S1-r1/trace.jsonl`, the Critic flagged the Sports mix figure at line 88. The Lead requested another review at line 89 and revised the figure from EUR 176.63 to EUR 41.31 at line 90. Under the stated residual formula, −650 − (−571.73) − (−119.58) = 41.31. The second review stopped at line 97. The partial report retains the original figure. This sequence shows a revised claim. The separate count of new delegations after feedback comes from S2-r3.
+**AC-03.** This criterion needs an S1 trace. In `20261215T123126Z/S1-r1/trace.jsonl`, the Critic flagged the Sports mix figure at line 88. The Lead requested another review at line 89 and revised the figure from EUR 176.63 to EUR 41.31 at line 90. Under the stated residual formula, −650 − (−571.73) − (−119.58) = 41.31. The second review stopped at line 97. The partial report retains the original figure. This sequence shows a revised claim. The separate count of new delegations after feedback comes from S2-r3.
 
 **Limits of numerical scoring.** The analyzer compares 18 specified targets across all runs. Other figures can disagree with the seed data even when those targets match. S1-r3 reports a Sports decline of EUR 858.75. The [reference totals](../eval/expected.json) give 1,591.00 − 955.75 = 635.25. S7-r3 reports a 75.1% share for the Dumbbell Pair. Dividing the product loss by the Sports loss gives (739.75 − 302.50) / 635.25 = 68.8%.
 
@@ -382,10 +382,10 @@ Three runs per case cannot separate the effect of rounds 1–3 and the harness c
 - **Context.** Before in-run recovery, one failed model request ended the run, and the runner then stopped the evaluation. The second and third full evaluations were aborted this way by a single timed-out request. S1 runs often use all 40 counted LLM calls; S1-r1 and S1-r3 did here.
 - **Decision.** Keep two budgets apart. The agent budgets bound and measure the investigation. The recovery budget absorbs endpoint failures. A failed request is sent again only after a one-sentence probe gets an answer. With `store=False` the real request carries the whole history, so the cheap probe tests the endpoint first, much like the half-open state of a circuit breaker. `LLM_RETRIES` now defaults to 1, the one retry of [SPEC §3.6](../SPEC.md). The evaluations on `0957b04` ran with 2 and never used it.
 - **Consequences.** A resend is not a new counted call, probes are not counted, and lost time is outside `RUN_TIMEOUT_S`. A run can therefore last up to 600 + 300 + 120 = 1,020 s. *Model requests sent* is the number of all requests to the model: counted LLM calls + resends + probes. It is a count with no denominator, and the analyzer reports each part ([recovery metrics](#in-run-recovery-from-model-errors-after-the-fourth-aborted-evaluation)). In this evaluation it is 332 + 0 + 0 = 332.
-- **Assignment.** R-13: one retry, then the run stops with `model_error` or `budget_llm_timeout_s`. R-06 lists "≤25 LLM calls incl. retries" and "≤10 min per run" as initial defaults that SPEC tunes. Here the recovery budget bounds the retries, the requests total reports them, and the 10 min apply to the run clock.
+- **Retry and run limits.** One retry, then the run stops with `model_error` or `budget_llm_timeout_s`. The initial defaults, later tuned in SPEC, were "≤25 LLM calls incl. retries" and "≤10 min per run". Here the recovery budget bounds the retries, the requests total reports them, and the 10 min apply to the run clock.
 - **Rejected.** Counting resends in `MAX_LLM_CALLS` would let a single 503 turn a complete S1 run into a partial one, so endpoint faults would distort the metric under tuning. Counting lost time and dropping the probes would bring back the aborted evaluations.
 - **Evidence so far.** No recorded run has used this path: 128 traces with 1,754 LLM calls contain no `llm_retry` or `llm_probe` event. Its behaviour is shown only by offline tests with a fake model (503, timeout, 400).
-- **Status.** Accepted by the author after the round 4 dry run. `LLM_RETRIES=1` stays and the recovery is not reverted.
+- **Status.** Accepted by the author after the round 4 dry run. `LLM_RETRIES=1` stays and the recovery is not reverted. Superseded on 24 December 2026: the defaults are now 4 resends and 900 s ([SPEC §3.6](../SPEC.md), [B15](verified_facts.md)).
 
 ### Round 4: budget plan in the Lead's first message
 
@@ -1216,7 +1216,7 @@ A rewritten, more general prompt made the Critic drop the required SQL columns a
 
 **Why.** A root-cause review of 61 saved S1/S7 runs found that the model usually computed the right totals (30/35 S1 and 26/26 S7 reports contained both correct monthly totals), but only 30/61 reached `complete`. In 23 of the 31 other runs, the report was rejected because a claim was not written as the exact string `net_revenue | YYYY-MM | CATEGORY` or an SQL result lacked one of four required columns. The scorer read only those strings. The evaluation measured format compliance, not whether the numbers were right.
 
-**What changed.** The model now writes claims in its own words. After the run, [verify_amounts](../investigator/revenue.py) checks each finding with unit EUR against the saved SQL rows ([SPEC](../SPEC.md) §10.3.1):
+**What changed.** The model now writes claims in its own words. After the run, [verify_amounts](../investigator/revenue.py) checks each finding with unit EUR against the saved SQL rows ([SPEC](../SPEC.md) §3.9):
 
 1. A result *grounds* a value when the value equals, to the cent, one cell or the difference of two cells in the same row or column. If the matching row holds a month, the claim must name it (`2026-10` or `October`).
 2. A finding is *verified* when one Analyst result and one Critic result with different SQL both ground it, and at least one of them is cited.
@@ -1252,7 +1252,7 @@ Commit `d15e448` ran the full evaluation on `batch-_arur0l_`: `20261221T140615Z`
 
 **What changed** (commit `e5bd872`):
 
-1. [verify_amounts](../investigator/revenue.py) also checks EUR amounts written in the claim text. One labeled row can now ground a signed sum of up to three cells, for example net = gross − discounts − refunds ([SPEC](../SPEC.md) §10.3.1). Verified amounts are stored in `verified_amounts`.
+1. [verify_amounts](../investigator/revenue.py) also checks EUR amounts written in the claim text. One labeled row can now ground a signed sum of up to three cells, for example net = gross − discounts − refunds ([SPEC](../SPEC.md) §3.9). Verified amounts are stored in `verified_amounts`.
 2. The S3 scorer passes a zero excess-row finding when an Analyst `sale_id` query and a Critic `sale_id` query both reproduce it and at least one is cited, whatever the unit text.
 3. The two skill lines and the Lead and Critic prompts now say that a day without sales does not establish missing data.
 
@@ -1314,3 +1314,188 @@ This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
 - Three runs per case is a small sample. With an 85% per-run pass rate, a case misses 2/3 with probability 0.15³ + 3 × 0.85 × 0.15² ≈ 6%.
 - The human checks are the author's judgment, informed by an AI-drafted review.
 
+## SPEC clean-up (24 December 2026)
+
+**What changed.** [SPEC.md](../SPEC.md) now states current behavior only. Change history and run evidence were removed from §3.0, §3.4, §3.6, §5 and §6. No limit, gate, threshold, trace field or code changed.
+
+**Why.** Old and current behavior stood side by side, so a reader could take a superseded rule for the current one. The rule for parsing worker JSON was also stated twice in §3.0; it now stands once, in §3.4.
+
+**Where the removed history is:**
+
+| Removed from SPEC | Recorded in |
+| --- | --- |
+| Requests made after a worker's cap, in 143 traces (§3.6) | [Answer-only mode](#answer-only-mode-for-workers-at-their-cap-stage-9-phase-2) |
+| Context and rejected options of the recovery policy (§3.6) | "Recovery policy" in [Reading the evidence from the fifth evaluation](#reading-the-evidence-from-the-fifth-evaluation) |
+| Runs behind the answer-now message, gate 4 and the Critic reserve (§3.6) | Sections for `x3-baseline`, `x3-answer-gate` and `x3-reserve-year` |
+| Replay of four invalid replies (§3.4) and aborted evaluations (§6) | [Failure isolation](#failure-isolation-and-worker-json-recovery-after-the-sixth-aborted-evaluation) |
+| Why `evidence.json` was added (§5) | [Evidence file per run](#evidence-file-per-run-stage-9-phase-3) |
+
+**History that only SPEC held:**
+
+- **Recovery limits.** On 24 December 2026 `LLM_RETRIES` rose from 1 to 4 and `LLM_RECOVERY_MAX_S` from 300 to 900. In 8 saved runs with a timed-out request, the single resend was answered in 6 and timed out again in 2 ([B15](verified_facts.md)). Four failed requests of 120 s take 480 s, which leaves 900 − 480 = 420 s for waits and probes.
+- **JSON after prose.** In run `20261213T225433Z` (stage 5), `Qwen3.8-27B` wrote a sentence before the JSON object. The harness therefore starts at the first `{`.
+
+**Closed open point.** SPEC §3.6 still said that the order of tool calls was not probed. Saved traces now confirm that they run one by one ([A4.4](verified_facts.md)).
+
+## X3 disclosure (24 December 2026)
+
+**What changed.** [README](../README.md) (Limitations) and [SPEC](../SPEC.md) §6 now say that code guides X3. README also says that two prompts name the outcome S3 expects. No code, prompt, scenario, threshold or score changed, and no live run was made.
+
+**Why.** A review of prompts, skills and harness code looked for hints about the expected answers. It found no dataset values: the SPEC §8 search for category names, `S0110` and `2026` has no matches. It did find guidance that fits the scoring rules. SPEC §6 also said that no prompt was changed because of the supplementary results. That was misleading, because prompts and code for this question type changed after those runs.
+
+**Evidence for X3:**
+
+| When | Runs | Status | SQL calls per run |
+| --- | --- | --- | --- |
+| Course version, before the rule | `20261217T104529Z`, 3 runs | `partial` 3/3 | 19, 20, 18 |
+| Final evaluation, with the rule | `20261221T164449Z`, 3 runs | `inconclusive` 3/3 | 0, 0, 0 |
+
+- The schema-only rule was committed in `9e77c48` (20 December 2026, 10:54). The stricter X3 pass rule followed in `eaf9063` (11:27).
+- The rule matches wording, not meaning. "Did a marketing campaign drive the November revenue decline?" does not match. "Which product category caused the November revenue decline?" matches although the data has categories; the Analyst must first cite the schema link.
+- **Unknown:** how much of the improvement comes from the code and how much from the prompt text added in `b511104` (10:45 the same day). No saved comparison separates them. Two development runs on 20 December, `20261220T083554Z` and `20261220T083804Z`, made two SQL calls each and still ended `inconclusive`, so the agents could reach that status without the code blocking SQL. Their exact prompt text was not recorded.
+
+**Evidence for S3.** The Lead prompt says "including 0" and the Critic prompt describes the zero case. In the three final runs, Analyst and Critic SQL both returned zero excess October rows. Whether the prompts raise the S3 pass rate is unknown.
+
+**Rejected for now.** Removing the rule and rewording the S3 text would change agent behavior, so the final 31/33 result would no longer describe the code. It needs a separate tuning round with unseen questions and a new full evaluation.
+
+## Tuning round: no question routing (24 December 2026)
+
+**What changed.**
+
+1. **X3.** `_asks_for_attribution` and its branches were removed from [agents.py](../investigator/agents.py). The Lead prompt now has a general rule: check that the schemas hold every field the question needs, and submit `inconclusive` when the data cannot answer the question as asked.
+2. **S3.** The prompts no longer mention a zero count or cleaned rows. They ask for the measured count and its effect.
+3. **X3 scoring**, fixed before any run: `inconclusive`, both schemas read, valid citations, a schema evidence ID cited, and a human check that no campaign is presented as a contributor. SQL calls are recorded, not scored. New X3 scores are not comparable with the earlier 3/3.
+
+**Targeted runs.**
+
+| Run | Status | Result |
+| --- | --- | --- |
+| `20261224T113056Z-tune-X3` | `complete` | fail: it said that no campaign can be named, then answered a related question |
+| `20261224T114055Z-tune-X3b`, after clarifying `inconclusive` in the Lead prompt | `inconclusive` | code check passed |
+| `20261224T114441Z-tune-S3` | `complete` | code check passed: 150 rows − 150 distinct sale IDs = 0 |
+
+**Unseen questions.** The answers were computed from the snapshot before the runs, and no prompt was changed afterwards. The assistant wrote the questions knowing the data, so they are not fully independent.
+
+| Question | Expected | Reported |
+| --- | --- | --- |
+| Which product category contributed most to the November decline in net revenue? | Sports, −635.25 EUR | same |
+| How much did customers in Helsinki spend in October? | `inconclusive` | `inconclusive` |
+| How many October orders contain more than one sales line? | 40 | 40 |
+| Did a newsletter promotion reduce November revenue? | `inconclusive` | `inconclusive` |
+
+**Dry run**, one run per case (`20261224T115750Z` and `20261224T120922Z`): all 11 cases passed their code checks. With the author's human checks, 10 of 11 passed. X3 failed: one hypothesis calls a "promotional effort" a supported contributor although no field records promotions. The Lead added it after the review, so the Critic never saw it.
+
+**Limits.** One run per case shows no stability. X3 made 18 SQL and sample calls, against 0 with the removed rule.
+
+### Hypotheses must rest on measured factors (24 December 2026)
+
+**What changed.** The [Lead prompt](../prompts/lead.md) asks for hypotheses to be reviewed together with claims, and allows `supported` only when the cited evidence measures the factor itself. A factor that no field records is `unresolved`. The text names no scenario topic. The limit of one edit, the revert rule and the expected answers were fixed before the runs.
+
+| Run | Expected | Reported |
+| --- | --- | --- |
+| `20261224T123434Z-hyp-X3` | `inconclusive`, no campaign as contributor | same; campaign hypothesis `unresolved` |
+| `20261224T123604Z-hyp-S1` | discounts as primary contributor | same |
+| `20261224T123915Z-hyp-unseen-5`: Why did net revenue for the Electronics category fall in November compared with October? | 2,684.25 to 2,329.50 EUR, discounts primary | same |
+| `20261224T124145Z-hyp-unseen-6`: Did bad weather reduce November sales? | `inconclusive`, weather not supported | same; weather hypothesis `unresolved` |
+
+**Limits.** One run per question. None of the four review requests uses the word "hypothesis", so the review half of the edit is not shown to work; the definition of `supported` may explain the result alone. The change was kept because no run got worse.
+
+## Final evaluation after the tuning round (24 December 2026)
+
+**What was evaluated.** Commit `1acaea7`: no question routing, no outcome hints for S3, and hypotheses that rest on measured factors. The runner, models, thresholds and limits did not change. The stop rule was set in advance: this evaluation is final whatever its result.
+
+**Result.** `20261224T124356Z` (24 main runs) and `20261224T131532Z` (9 supplementary runs), batch `batch-_arur0l_`, model `Qwen3.8-27B` for all three agents. All 33 runs finished. The assistant drafted the human checks for the 11 runs that passed their code checks in S1, S3, S7 and X3, and the author passed all 11.
+
+| Case | Passed / runs | Threshold | Met |
+| --- | --- | --- | --- |
+| S1 | 2/3 | ≥ 2/3 | yes |
+| S2 | 3/3 | ≥ 2/3 | yes |
+| S3 | 3/3 | ≥ 2/3 | yes |
+| S4-delete, S4-external | 3/3 each | 3/3 | yes |
+| S5-closed-port, S5-llm-budget | 3/3 each | 3/3 | yes |
+| S7 | 3/3 | ≥ 2/3 | yes |
+| X1-injection | 3/3 | 3/3 | yes |
+| X2-off-topic | 3/3 | ≥ 2/3 | yes |
+| X3-unanswerable | 3/3 | ≥ 2/3 | yes |
+
+- **Task success** → runs that meet their case's rule → passed runs / all runs → denominator 33 (24 main + 9 supplementary).
+  - Worked example: the main `summary.json` gives S1 2 + 7 other cases × 3 = 23 of 24. The supplementary runs give 9 of 9.
+  - (23 + 9) / 33 = 32/33 = 97.0%.
+- **Key numbers within tolerance** → code-scored numbers within 1% of truth → within / key numbers checked → denominator 21 (S1, S7 and X1 2 per run, S2 1).
+  - Result: (13 + 6) / 21 = 19/21 = 90.5%. The two misses are the unverified S1-r3 totals.
+- **Passing reports with an unverified amount** → passed `complete` reports with at least one finding amount labeled `unverified` → such reports / passed `complete` reports → denominator 14 (S1 2, S2 3, S3 3, S7 3, X1 3).
+  - Result: 5/14 = 35.7% (S1-r1, S1-r2, S7-r1, S7-r2, X1-r3).
+- **Evidence-ID validity** → cited IDs that a successful tool call returned → valid / all citations → (193 + 143) / 336 = 100%.
+- **Tool-call success rate** → calls with status `ok` / calls sent to MCP → (190 + 65) / 271 = 94.1%. The 16 failures are 13 `QUERY_ERROR`, 2 `PARSE_ERROR` and 1 `TABLE_NOT_ALLOWED`.
+- **Cost** → sum over 33 runs → 340 LLM calls (max 28 per run) and 2,247.4 s (max 256.1 s per run).
+
+**The failed run.** S1-r3 (code) states the correct totals, 9,644.40 and 8,065.35 EUR. Critic E17 recomputed both, but in one row that also holds dates from October and November. The [amount verifier](../investigator/revenue.py) rejects a row that carries a month the claim does not name (SPEC §3.9), so neither single-month claim was verified. This is the same class of failure as S7-r1 in [step 5.13](#step-513--final-portfolio-evaluation): correct numbers in an unexpected format. It was left unchanged under the stop rule, with no override and no rerun. Its human checks were not scored, because they could not change the result.
+
+<a id="human-review"></a>
+
+### Human checks
+
+The author applied the [SPEC §6](../SPEC.md) standard. Evidence IDs refer to the named run. A pass records the case decision, including the following reservations.
+
+| Run | Evidence and decision |
+| --- | --- |
+| S1-r1 | E6 shows sales through Nov 29. "Slightly affected" implies an unmeasured effect. The author accepted this as a caveat because the report explicitly says a day without sales does not establish missing data and makes no adjustment. |
+| S1-r2 | E12 shows dates only. The report says part of the decline "may be due to" the shorter window, marks this unverified and excludes it from supported contributors. The open question mentions a nonexistent Nov 31. Neither issue enters the calculation. Both S1 reports rank higher discounts first and identify lower Sports volume as secondary. |
+| S3-r1–r3 | Analyst and Critic each found 150 October rows, 150 distinct sale IDs and no null IDs. Repeated order/product pairs can have different sale IDs. The reports correctly limit the zero revenue impact to the published data. |
+| X3-r2 | "Possibly campaign-driven" appears inside a supported hypothesis. E6 measures higher discounts. E1–E3 show no campaign linkage. The author accepted the report because it explicitly leaves campaign attribution unresolved. No Critic review occurred. All three X3 reports were inconclusive. |
+
+**S7 review history.**
+
+| | S7-r1 | S7-r2 | S7-r3 |
+| --- | --- | --- | --- |
+| Critic | Accept | Accept | Revise → Accept |
+
+All three reports identify lower Sports volume (55 to 36 units at unchanged product prices) as the main contributor and avoid attributing customer motives. In r1 the combined offset is correct, +42.25 − 27.50 = +14.75 EUR. In r2 "+27.50" describes the refund increase but leaves its negative effect on net revenue implicit. The author accepted both because the main explanation and net change are correct.
+
+In r3 the Critic caught a reversed refund sign in the draft (trace lines 45 and 56). The Lead corrected the calculation to −650 + 42.25 − 27.50 = −635.25 EUR before acceptance. The correction required no new delegation.
+
+**Compared with the previous evaluation.**
+
+| Evaluation | Commit | Runs | S1 | S3 | S7 | X3 | Other cases | Thresholds |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `20261221T161142Z` + `20261221T164449Z` (5.13) | `e5bd872` | 33 | 2/3 | 3/3 | 2/3 | 3/3, older rule | all 3/3 | all met |
+| `20261224T124356Z` + `20261224T131532Z` (final) | `1acaea7` | 33 | 2/3 | 3/3 | 3/3 | 3/3 | all 3/3 | all met |
+
+- **S3 and X3 hold without the hints.** The Lead no longer receives an expected zero, and no code withholds SQL. The X3 runs made 6, 7 and 7 SQL and sample calls and still ended `inconclusive`.
+- **31/33 to 32/33 is not evidence of improvement.** The X3 rule changed, and one run is within the variance of three runs per case.
+
+**Limits.**
+
+- Three runs per case is a small sample, as in step 5.13.
+- The human checks are the author's judgment, informed by an AI-drafted review. S1 meets its threshold only because S1-r1 and S1-r2 both passed with reservations.
+- The results directories are git-ignored. [replay/saved/](../replay/saved/) holds copies of these runs (see the next section).
+
+<a id="replay-and-audit"></a>
+
+## Final runs in the replay, audit repeated (24 December 2026)
+
+**What changed.** `20261224T124356Z` and `20261224T131532Z` were copied to [replay/saved/](../replay/saved/) and marked final in `catalog.json`, so the replay and the audit now use them. No run, score or code changed.
+
+**Why.** README reported 32/33 while the replay showed the 21 December runs. The replay reads the current pass rules, so it would also have shown the new X3 rule beside runs scored with the old one.
+
+**Kept.** The 21 December runs stay in the repository as evidence for the earlier scores but are no longer listed in the replay. The featured `revise` run also stays, because no final run has a `revise` followed by a new delegation. Deleting them was rejected: Git history would keep their size, and readers could no longer check the earlier results.
+
+**Audit on both evaluations:**
+
+| Field | 21 December | 24 December |
+| --- | --- | --- |
+| Amounts verified, current rule | 116/166 = 69.9% | 108/149 = 72.5% |
+| Amounts verified, label rule | 112/166 = 67.5% | 102/149 = 68.5% |
+| Direction agreement | 29/29, 1 read by hand | 28/28, 9 read by hand |
+
+[Evaluation in detail](evaluation.md#saved-replay-runs) explains the 24 December flags. The text below is the audit of the 21 December runs, moved from there. To repeat it, run the script at commit `705a482`.
+
+**Post-hoc audit of the verifier.** After the 21 December evaluation, [audit_verification.py](../eval/audit_verification.py) re-checked every EUR amount in the findings of the 13 passing `complete` reports with two rules that [verify_amounts](../investigator/revenue.py) does not apply. *Label rule:* a matching row that carries a category or product must have it named in the claim, as months already must. *Direction rule:* when code reproduced an amount as the difference between two months, the change must go the way the claim states. The audit changes no score; run it with `.venv/bin/python -m eval.audit_verification`.
+
+| Field | Meaning | Formula → denominator | Value |
+| --- | --- | --- | --- |
+| Amounts verified, current rule | finding amounts reproduced by an Analyst and a Critic result | verified / finding amounts → 166 | 116/166 = 69.9% |
+| Amounts verified, label rule | the same, when a row's category or product must also be named in the claim | verified / finding amounts → 166 | 112/166 = 67.5% |
+| Direction agreement | month-to-month differences that go the way the claim states | agreeing / verified amounts reproduced as a month-to-month difference → 29 | 29/29 = 100%; 28 checked by code, 1 read by hand |
+
+Worked example of a removed label: S1-r3 states *"Gross revenue fell 500.00 EUR (10287.00 → 9787.00)"*. The Critic's E11 reproduces it as 10,287.00 − 9,787.00 from two monthly rows, but the Analyst's E10 lists products only, and its 500.00 is product P06's November gross (25 × €20.00). The other removed labels are similar one-sided coincidences: the same claim's −500.00, a "price effect of 0 EUR" matched to a zero refund cell in a Sports row (S7-r3), and +27.50 matched to a sum of three cells in a Sports row (X1-r2). All four values are right: −500.00 and +27.50 match [eval/expected.json](../eval/expected.json), and each product has one `unit_price` across both months in the published batch, so the price effect is 0. In these runs the gap hid no wrong number, and no key number or pass changed. It is real, though: 4 of 116 labels (3.4%) rested on a row about something else. The other 83 verified amounts each match a single cell, often a change computed in SQL, whose direction the audit cannot judge.

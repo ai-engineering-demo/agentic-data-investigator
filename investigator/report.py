@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from investigator.state import Evidence, InvestigationState, Issue
+from investigator.stop_explanations import StopExplanation
 
 MODEL_STATUSES = ("complete", "partial", "inconclusive", "refused")  # "error" is harness-only
 HYPOTHESIS_RESULTS = ("supported", "rejected", "unresolved")
@@ -194,8 +195,10 @@ def _evidence_lines(evidence: Evidence) -> list[str]:
     return [*lines, ""]
 
 
-def render_markdown(report: Mapping[str, Any], state: InvestigationState) -> str:
-    """Render a report plus stop reason, counters, verdicts and the evidence appendix."""
+def render_markdown(
+    report: Mapping[str, Any], state: InvestigationState, explanation: StopExplanation | None = None
+) -> str:
+    """Render a report plus stop reason, its explanation (SPEC §3.8), counters, verdicts and the evidence appendix."""
     counters = state.counters
     lines = [
         "# Investigation report",
@@ -204,6 +207,8 @@ def render_markdown(report: Mapping[str, Any], state: InvestigationState) -> str
         f"- Status: {report['status']}",
         f"- Stop reason: {state.stop_reason or 'unknown'}",
     ]
+    if explanation is not None:
+        lines += [f"- {line}" for line in explanation.lines()]
     lines += _section("Assumptions", [f"- {_inline(text)}" for text in report["assumptions"]])
     lines += _section(
         "Metric definitions",

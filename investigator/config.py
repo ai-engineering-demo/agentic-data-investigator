@@ -40,8 +40,8 @@ class Settings:
     max_rows_to_model: int
     llm_timeout_s: float
     seed_dir: str
-    llm_retries: int = 1  # resends of one model request after a transient error: one retry (SPEC §3.6, R-13)
-    llm_recovery_max_s: float = 300.0  # most time per run lost to failed model requests and recovery
+    llm_retries: int = 4  # resends of one model request after transient errors (SPEC §3.6)
+    llm_recovery_max_s: float = 900.0  # most time per run lost to failed model requests and recovery
 
     def __repr__(self) -> str:
         fields = {name: getattr(self, name) for name in self.__dataclass_fields__}

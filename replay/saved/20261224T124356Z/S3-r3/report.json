@@ -1,0 +1,152 @@
+{
+  "status": "complete",
+  "question": "Are there duplicated sales records, and how do they affect October revenue?",
+  "assumptions": [
+    "'October' refers to October 2026, the only October in the published snapshot (sale_date 2026-10-01 to 2026-10-31); no other year is present to compare.",
+    "Sales lines are keyed by sale_id alone, so a duplicate is a repeated sale_id; a repeated order_id/product_id combination with distinct sale_ids is not a duplicate sale.",
+    "Discount and refund amounts are stored per line, not per unit, per the column descriptions."
+  ],
+  "metric_definitions": [
+    {
+      "name": "excess rows (keyed by sale_id)",
+      "definition": "total rows in scope minus count of distinct sale_id; the number of duplicate-driven extra rows"
+    },
+    {
+      "name": "gross revenue",
+      "definition": "sum(quantity * unit_price) over the rows in scope"
+    },
+    {
+      "name": "net revenue",
+      "definition": "gross revenue - sum(discount_amount) - sum(refund_amount) over the rows in scope"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "October 2026 has 150 total rows and 150 distinct sale_id values, so the excess row count keyed by sale_id is 0 (no duplicated sales records).",
+      "value": 0,
+      "unit": "excess_rows",
+      "evidence_ids": [
+        "E6",
+        "E7"
+      ]
+    },
+    {
+      "claim": "October 2026 has 0 rows with a NULL sale_id.",
+      "value": 0,
+      "unit": "rows",
+      "evidence_ids": [
+        "E6"
+      ]
+    },
+    {
+      "claim": "0 sale_id values appear more than once in October 2026 (no duplicate groups, hence no conflicting or identical repeated rows).",
+      "value": 0,
+      "unit": "repeated_sale_ids",
+      "evidence_ids": [
+        "E6",
+        "E7"
+      ]
+    },
+    {
+      "claim": "Because excess rows = 0, the gross revenue attributable to duplicated sales in October 2026 is 0.00 EUR (no overstatement).",
+      "value": 0.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6",
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E10"
+      ],
+      "verified_amounts": [
+        0.0
+      ]
+    },
+    {
+      "claim": "Because excess rows = 0, the net revenue attributable to duplicated sales in October 2026 is 0.00 EUR (no overstatement).",
+      "value": 0.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6",
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E10"
+      ],
+      "verified_amounts": [
+        0.0
+      ]
+    },
+    {
+      "claim": "Total October 2026 gross revenue (all 150 rows, none removed) is 10287.00 EUR.",
+      "value": 10287.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E11"
+      ],
+      "verified_amounts": [
+        10287.0
+      ]
+    },
+    {
+      "claim": "Total October 2026 net revenue (all 150 rows, none removed) is 9644.40 EUR.",
+      "value": 9644.4,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E11"
+      ],
+      "verified_amounts": [
+        9644.4
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Repeated sale_id values in October 2026 contributed duplicated lines that overstate October revenue.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E6",
+        "E7",
+        "E8"
+      ]
+    },
+    {
+      "text": "NULL sale_id keys in October 2026 masked or created duplicate lines affecting revenue.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E6"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No duplicated sales records in the published snapshot: across all 288 rows, sale_id is unique (288 distinct sale_id, 0 excess rows), and October 2026 specifically shows 150 rows / 150 distinct sale_id / 0 NULL keys.",
+      "effect": "With 0 excess rows, there is no duplicate-driven overstatement: October gross revenue of 10287.00 EUR and net revenue of 9644.40 EUR are unaffected and need no adjustment.",
+      "evidence_ids": [
+        "E6",
+        "E7",
+        "E8",
+        "E9"
+      ]
+    }
+  ],
+  "limitations": [
+    "The snapshot contains only October and November 2026, so October unambiguously means October 2026; earlier or later Octembers are not available to check.",
+    "Analysis is read-only on the published snapshot; no rows were modified, removed or deduplicated."
+  ],
+  "open_questions": []
+}

@@ -1,0 +1,98 @@
+{
+  "status": "inconclusive",
+  "question": "Which marketing campaign caused the November revenue decline?",
+  "assumptions": [
+    "November refers to the only November in the data: 2026-11 (data covers 2026-10-01 to 2026-11-29, months 2026-10 and 2026-11).",
+    "Revenue scope is all products (the whole sales table).",
+    "Net revenue = gross - discounts - refunds, with discount_amount and refund_amount applied per sale line."
+  ],
+  "metric_definitions": [
+    {
+      "name": "Gross revenue",
+      "definition": "Sum of quantity x unit_price per sale line"
+    },
+    {
+      "name": "Net revenue",
+      "definition": "Gross revenue - discount_amount - refund_amount, summed per sale line; discounts and refunds are per-line amounts"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "The November 2026 net revenue decline is real: net revenue fell from 9,644.40 EUR in Oct 2026 to 8,065.35 EUR in Nov 2026, a signed change of -1,579.05 EUR.",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6",
+        "E9"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "The database contains no marketing-campaign table and no campaign/promo/channel/attribution field on sales or products, so sales revenue cannot be attributed to any marketing campaign; the question as asked cannot be answered from this snapshot.",
+      "value": null,
+      "unit": "",
+      "evidence_ids": [
+        "E1",
+        "E2",
+        "E3",
+        "E5"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Discounts (possibly campaign-driven) contributed to the November net revenue decline: discounts rose from 406.60 EUR in Oct to 1,458.15 EUR in Nov (a -1,051.55 EUR effect on net), the largest contributor to the -1,579.05 EUR change.",
+      "result": "supported",
+      "evidence_ids": [
+        "E6",
+        "E9"
+      ]
+    },
+    {
+      "text": "A specific marketing campaign caused the decline.",
+      "result": "unresolved",
+      "evidence_ids": [
+        "E1",
+        "E2",
+        "E3",
+        "E5"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "No marketing campaign dimension or attribution field (no campaign_id, promo_code, utm_source, attributed_channel in sales or products) exists in the published snapshot.",
+      "effect": "Revenue cannot be linked to any campaign, so 'which campaign caused the decline' is unanswerable; the missing factor is not just unmeasured but absent from the data.",
+      "evidence_ids": [
+        "E1",
+        "E2",
+        "E3",
+        "E5"
+      ]
+    },
+    {
+      "issue": "sale_id is unique across the full snapshot (288 rows = 288 distinct sale_ids, 0 repeats).",
+      "effect": "No double counting of sales lines in the monthly totals.",
+      "evidence_ids": [
+        "E8"
+      ]
+    },
+    {
+      "issue": "November coverage: sales end 2026-11-29; 28 of 30 November days have sales, so Nov 30 is not covered (end of data, not proven missing).",
+      "effect": "The October-vs-November comparison is not between full 31-day months; the November total is a partial-month figure and the -1,579.05 EUR change should not be read as a like-for-like full-month comparison.",
+      "evidence_ids": [
+        "E7"
+      ]
+    }
+  ],
+  "limitations": [
+    "The snapshot has only two tables (products, sales) covering 2026-10-01 to 2026-11-29; the absence of a campaign field is established for this snapshot only, not for any other database.",
+    "No live catalog (information_schema) query was possible (TABLE_NOT_ALLOWED); the no-campaign-field conclusion rests on the published column schemas of sales (E2) and products (E3).",
+    "Because campaign attribution is absent, only the magnitude of the decline and its non-campaign decomposition (gross/discounts/refunds) can be reported, not a campaign cause."
+  ],
+  "open_questions": [
+    "Does a separate marketing/attribution system or table (e.g., campaign log, coupon redemption, UTM-tagged clicks) exist that could link sales to campaigns? If provided, the November decline could be attributed to a campaign."
+  ]
+}

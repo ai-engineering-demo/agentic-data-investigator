@@ -14,6 +14,7 @@ request (A4.7).
 import asyncio
 import json
 import re
+import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from time import perf_counter
@@ -31,6 +32,7 @@ from investigator.context_limits import check_context
 from investigator.llm import error_fields, is_transient, probe
 from investigator.mcp_tools import PlatformUnavailable
 from investigator.report import OBJECT_LISTS, TEXT, TEXT_LIST, _field_errors, _one_of, gate_errors, parse_report
+from investigator.retry_notice import retry_notice
 from investigator.revenue import duplicate_amount
 from investigator.skills import load_skills
 from investigator.state import AnalystResult, Finding, InvestigationState, Issue, Verdict
@@ -104,7 +106,7 @@ class CountLlmCalls(ChatMiddleware):
 
     A request that fails with a transient error (`llm.is_transient`) is recovered (SPEC §3.6): the
     run clock stops, the model is probed until it answers, and the same request is sent again by
-    calling `call_next()` once more (A4.9). A resend is not a new counted call. Exceptions raised
+    calling `call_next()` again (A4.9), up to `LLM_RETRIES` times. A resend is not a new counted call. Exceptions raised
     here are not caught by the tool loop and end `agent.run` (A4.7).
     """
 
@@ -135,8 +137,8 @@ class CountLlmCalls(ChatMiddleware):
                 if not (is_transient(error) and self._budget.can_resend(resends)):
                     self._write_call(context, type(error).__name__, failed_s, resends)
                     raise
-                self._trace.write("llm_retry", agent=self._agent, status="error", **error_fields(error),
-                                  latency_ms=_ms(failed_s), attempt=resends + 1, counters=self._counters())
+                self._write_recovery("llm_retry", status="error", **error_fields(error), latency_ms=_ms(failed_s),
+                                     attempt=resends + 1, max_attempts=self._budget.max_attempts)
                 if not await self._recover(failed_s):
                     self._write_call(context, type(error).__name__, failed_s, resends)
                     raise
@@ -182,9 +184,13 @@ class CountLlmCalls(ChatMiddleware):
     def _write_probe(self, error: Exception | None, start: float, failed_at: float) -> None:
         now = perf_counter()
         fields = error_fields(error) if error is not None else {"error": None, "status_code": None}
-        self._trace.write("llm_probe", agent=self._agent, status="ok" if error is None else "error", **fields,
-                          latency_ms=_ms(now - start), since_failure_s=round(now - failed_at, 1),
-                          counters=self._counters())
+        self._write_recovery("llm_probe", status="ok" if error is None else "error", **fields,
+                             latency_ms=_ms(now - start), since_failure_s=round(now - failed_at, 1))
+
+    def _write_recovery(self, event: str, **fields: Any) -> None:
+        """Trace a recovery event and tell the person waiting; stdout stays reserved for the result."""
+        self._trace.write(event, agent=self._agent, **fields, counters=self._counters())
+        print(f"[{self._agent}] {retry_notice({'event': event, **fields})}", file=sys.stderr, flush=True)
 
     def _write_call(self, context: ChatContext, error: str | None, latency_s: float, resends: int) -> None:
         """One `llm_call` event per counted call; `attempts` only when the request was sent again."""
@@ -564,13 +570,15 @@ def stop_run(
     reason: str,
     event: str,
     message: str | None = None,
+    detail: dict[str, Any] | None = None,
     **fields: Any,
 ) -> None:
-    """Record a stop reason (the first one wins) and trace it."""
+    """Record a stop reason with its detail (the first one wins) and trace it."""
     if state.stop_reason is not None and event == "budget_stop":
         return  # already stopping; nothing new to record
     if state.stop_reason is None:
         state.stop_reason = reason
+        state.stop_detail = detail
     trace.write(event, agent=agent, stop_reason=state.stop_reason, message=message,
                 counters=asdict(state.counters), **fields)
 
@@ -586,7 +594,7 @@ def record_stop(state: InvestigationState, trace: Trace, agent: str, error: Exce
     elif isinstance(error, ChatClientException) and isinstance(error.__cause__, APITimeoutError):
         stop_run(state, trace, agent, LLM_TIMEOUT, "budget_stop", describe(error))
     elif isinstance(error, ChatClientException):
-        stop_run(state, trace, agent, MODEL_ERROR, "error", describe(error))
+        stop_run(state, trace, agent, MODEL_ERROR, "error", describe(error), detail=error_fields(error))
     else:
         stop_run(state, trace, agent, INTERNAL_ERROR, "error", describe(error))
 
@@ -671,14 +679,6 @@ def budget_plan(settings: Settings) -> str:
     )
 
 
-def _asks_for_attribution(question: str) -> bool:
-    """Route English attribution requests to a metadata-only first delegation."""
-    return bool(re.search(
-        r"\b(?:which|what)\b[^?.!]*\b(?:cause[ds]?|drove|drives?|led to|responsible for|contributed to)\b",
-        question, re.IGNORECASE,
-    ))
-
-
 def lead_input(question: str, settings: Settings) -> str:
     """Question plus the run's limits and, when the budget allows a full cycle, a budget plan."""
     limits = (
@@ -691,9 +691,6 @@ def lead_input(question: str, settings: Settings) -> str:
         "data tool calls also count toward the total."
     )
     plan = budget_plan(settings)
-    if _asks_for_attribution(question):
-        plan = ("First delegation is schema-only. If discovery confirms a required link is absent, "
-                "submit inconclusive with schema citations immediately. Otherwise delegate analysis separately.")
     return f"Question: {question}\n\n{limits}" + (f"\n\n{plan}" if plan else "")
 
 
@@ -729,29 +726,12 @@ class LeadTools:
     def _counters(self) -> dict[str, int]:
         return asdict(self._state.counters)
 
-    def _schema_only(self) -> bool:
-        """Attribution needs a positive, schema-cited link before data access."""
-        state = self._state
-        if not _asks_for_attribution(state.question):
-            return False
-        return not any(
-            finding.value == 1 and state.evidence[key].tool == "get_table_schema"
-            for result in state.analyst_results for finding in result.findings
-            for key in finding.evidence_ids
-        )
-
     async def _run_worker[T](
         self, agent: str, worker: Agent, task: str, parse: Parser[T], output_format: str
     ) -> WorkerOutcome[T] | None:
         """Run a worker; any failure, or a reply still invalid after recovery and one correction,
         stops the run (None)."""
         tools = self._worker_tools[agent]
-        if agent == "analyst" and self._schema_only():
-            tools = [item for item in tools if item.name in {"list_tables", "get_table_schema"}]
-            task += ("\nSchema only. Check all tables. Return findings ONLY for an existing link to the "
-                     "requested dimension, naming its columns, citing schema IDs and setting value to 1 for present. "
-                     "Otherwise return empty findings and explain missing or incomplete links with IDs "
-                     "in limitations. A failed lookup cannot establish absence.")
         replies: list[dict[str, Any]] = []
         try:
             outcome = await run_worker(worker, task, parse, output_format, self._state, replies,
@@ -804,15 +784,6 @@ class LeadTools:
     async def review(self, claims: str) -> dict[str, Any]:
         if self._state.stop_reason is not None:
             return self._stopping()
-        if (_asks_for_attribution(self._state.question)
-                and self._state.analyst_results
-                and all(e.tool in {"list_tables", "get_table_schema"} for e in self._state.evidence.values())):
-            # Discovery alone has no analysis to review. Never infer absence from a failed lookup.
-            self._trace.write("review", agent="lead", tool="request_review", status="skipped",
-                              reason="schema_only", counters=self._counters())
-            return _error("SCHEMA_ONLY", "No analysis to review. If the schemas confirm a missing link, "
-                          "submit inconclusive now with schema citations. Otherwise delegate the remaining "
-                          "discovery or analysis to the Analyst.")
         try:
             self._budget.start_review()
         except BudgetExceeded as exceeded:

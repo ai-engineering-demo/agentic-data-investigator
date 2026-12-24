@@ -1,4 +1,4 @@
-"""Scripted fake of the Lehmus Responses API for offline tests (SPEC R-11).
+"""Scripted fake of the Lehmus Responses API for offline tests (SPEC §0.2 rule 4).
 
 Each agent gets a real `OpenAIChatClient` whose HTTP transport is an in-process
 `httpx2.MockTransport` (the probe method in docs/verified_facts.md, Appendix). The framework's

@@ -57,6 +57,11 @@ class Budget:
         """Whether a model request already sent again `resends` times may be recovered once more."""
         return resends < self._settings.llm_retries and self.recovery_left_s() > 0
 
+    @property
+    def max_attempts(self) -> int:
+        """Most times one model request is sent: the first attempt plus the resends."""
+        return self._settings.llm_retries + 1
+
     def recovery_left_s(self) -> float:
         return self._settings.llm_recovery_max_s - self.lost_s()
 

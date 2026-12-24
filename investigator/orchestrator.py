@@ -47,6 +47,7 @@ from investigator.mcp_tools import McpTools, PlatformUnavailable, open_mcp_tools
 from investigator.report import format_issue, render_markdown
 from investigator.revenue import verify_amounts
 from investigator.state import Counters, InvestigationState
+from investigator.stop_explanations import StopExplanation, explain_stop
 from investigator.trace import Trace
 
 RUNS_DIR = PROJECT_ROOT / "runs"
@@ -76,6 +77,7 @@ class RunResult:
     status: str
     stop_reason: str
     counters: Counters
+    explanation: StopExplanation | None = None  # SPEC §3.8
 
 
 def run(
@@ -121,7 +123,9 @@ async def investigate(
     if state.stop_reason is None:  # defensive: every path above sets a stop reason, so this is a harness fault
         stop_run(state, trace, "lead", INTERNAL_ERROR, "error", "The run ended without a stop reason")
     report = accepted if accepted is not None else harness_report(state)
-    verify_amounts(report, state)  # label each EUR amount against Analyst and Critic SQL (SPEC §10.3)
+    verify_amounts(report, state)  # label each EUR amount against Analyst and Critic SQL (SPEC §3.9)
+
+    explanation = explain_stop(state.stop_reason, state.stop_detail, settings)
 
     # Every run file gets the trace's redaction: model text, SQL and data values can hold the key (SPEC §5).
     _write_evidence(run_dir, state, trace)
@@ -129,14 +133,14 @@ async def investigate(
     (run_dir / "report.json").write_text(json.dumps(trace.redact(report), indent=2, ensure_ascii=False) + "\n",
                                          encoding="utf-8")
     # Redact the rendered text: the evidence appendix reads the unredacted records in state.
-    report_path.write_text(trace.redact(render_markdown(report, state)), encoding="utf-8")
+    report_path.write_text(trace.redact(render_markdown(report, state, explanation)), encoding="utf-8")
     ended = datetime.now(UTC)
     meta = _meta(settings, state, report["status"], started, ended, budget.lost_s())
-    meta.update(data_version=state.data_version)
+    meta.update(data_version=state.data_version, stop_explanation=asdict(explanation) if explanation else None)
     (run_dir / "meta.json").write_text(json.dumps(trace.redact(meta), indent=2) + "\n", encoding="utf-8")
     trace.write("run_end", agent="lead", status=report["status"], stop_reason=state.stop_reason,
                 elapsed_s=meta["elapsed_s"], llm_recovery_s=meta["llm_recovery_s"], counters=asdict(state.counters))
-    return RunResult(run_dir, report_path, report["status"], state.stop_reason, state.counters)
+    return RunResult(run_dir, report_path, report["status"], state.stop_reason, state.counters, explanation)
 
 
 async def _run_lead(
@@ -285,6 +289,16 @@ def _git_commit() -> str | None:
     return result.stdout.strip() or None
 
 
+def _git_dirty() -> bool | None:
+    """True when staged, unstaged or untracked non-ignored files exist, so the run may differ from HEAD."""
+    try:
+        result = subprocess.run(["git", "status", "--porcelain"], cwd=PROJECT_ROOT, capture_output=True, text=True,
+                                timeout=5, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return bool(result.stdout.strip())
+
+
 def _meta(
     settings: Settings, state: InvestigationState, status: str, started: datetime, ended: datetime, lost_s: float
 ) -> dict[str, Any]:
@@ -307,4 +321,5 @@ def _meta(
         "budgets": _budgets(settings),
         "packages": _package_versions(),
         "git_commit": _git_commit(),
+        "git_dirty": _git_dirty(),
     }

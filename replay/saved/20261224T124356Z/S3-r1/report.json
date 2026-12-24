@@ -1,0 +1,143 @@
+{
+  "status": "complete",
+  "question": "Are there duplicated sales records, and how do they affect October revenue?",
+  "assumptions": [
+    "'October' refers to October 2026, the only October period present in the data (table spans 2026-10-01 to 2026-11-29).",
+    "Period boundary: sale_date in [2026-10-01, 2026-11-01), inclusive start, exclusive end.",
+    "A duplicate sales record is defined by a repeated sale_id (the business key for a sales line). A repeated order_id+product_id combination carrying a distinct sale_id is treated as a legitimate repeated order line, not a duplicate sale."
+  ],
+  "metric_definitions": [
+    {
+      "name": "Gross revenue",
+      "definition": "Sum over sales lines of quantity × unit_price, before deductions; discount_amount and refund_amount are recorded per whole line, not per unit."
+    },
+    {
+      "name": "Net revenue",
+      "definition": "Gross revenue − discounts − refunds (net = gross − sum(discount_amount) − sum(refund_amount))."
+    },
+    {
+      "name": "Excess duplicate rows",
+      "definition": "Total rows in the period minus COUNT(DISTINCT non-null sale_id); the measured number of duplicate sales lines."
+    }
+  ],
+  "findings": [
+    {
+      "claim": "In October 2026 there are 150 sales line rows and 150 distinct non-null sale_id values, i.e. 0 excess duplicate sales records (no repeated sale_id, no null sale_id).",
+      "value": 0,
+      "unit": "rows",
+      "evidence_ids": [
+        "E11",
+        "E12",
+        "E15"
+      ]
+    },
+    {
+      "claim": "October 2026 net revenue (gross 10287.00 − discounts 406.60 − refunds 236.00) is 9644.40 EUR, computed from the full published snapshot once per distinct sale_id (which equals all rows since no sale_id is duplicated).",
+      "value": 9644.4,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14",
+        "E8"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E8",
+        "E17"
+      ],
+      "verified_amounts": [
+        10287.0,
+        406.6,
+        236.0,
+        9644.4
+      ]
+    },
+    {
+      "claim": "October 2026 gross revenue is 10287.00 EUR, discounts 406.60 EUR and refunds 236.00 EUR.",
+      "value": 10287.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E14"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E14",
+        "E17"
+      ],
+      "verified_amounts": [
+        10287.0,
+        406.6,
+        236.0
+      ]
+    },
+    {
+      "claim": "Because there are no duplicate sale_id records in October 2026, duplicated sales records contribute 0.00 EUR to October revenue; the reported net revenue already counts each sale line once.",
+      "value": 0.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E11",
+        "E14"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E11",
+        "E17"
+      ],
+      "verified_amounts": [
+        0.0
+      ]
+    },
+    {
+      "claim": "October 2026 contains 6 repeated order_id+product_id combinations producing 6 extra combination rows; each carries a distinct sale_id, so these are repeated order lines, not duplicate sales, and are correctly included in revenue.",
+      "value": 6,
+      "unit": "extra combination rows",
+      "evidence_ids": [
+        "E13",
+        "E16"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Duplicated sales records (repeated sale_id) contribute to a change/overstatement in October revenue.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E11",
+        "E12",
+        "E15"
+      ]
+    },
+    {
+      "text": "Repeated order_id+product_id combinations are a possible source of duplicated sales that would overstate October revenue.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E13",
+        "E16"
+      ]
+    },
+    {
+      "text": "Discounts/refunds (not duplicates) are the line-level deductions that reduce gross to net October revenue.",
+      "result": "supported",
+      "evidence_ids": [
+        "E14"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "The published snapshot for October 2026 has 150 rows and 150 distinct sale_id values: 0 excess duplicate sale_id rows and 0 null sale_id. The 6 repeated order_id+product_id combinations each have a distinct sale_id, so they are legitimate repeated order lines, not duplicate sales.",
+      "effect": "No double counting of sales lines: gross and net revenue (9644.40 EUR) count each sale line exactly once. Duplicated sales records therefore have no impact on October revenue.",
+      "evidence_ids": [
+        "E11",
+        "E12",
+        "E15",
+        "E13",
+        "E16"
+      ]
+    }
+  ],
+  "limitations": [
+    "The sales table covers 2026-10-01 through 2026-11-29 (288 total rows); October 2026 has 150 rows. Analysis uses the published snapshot as-is with no rows removed or filtered.",
+    "A day without sales does not establish missing data; the observed range is reported as coverage only."
+  ],
+  "open_questions": []
+}

@@ -1,0 +1,159 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue decrease in November compared with October?",
+  "assumptions": [
+    "The question names no year; the snapshot contains a single year, 2026, with both October and November present (2026-10-01 to 2026-11-29), so October/November 2026 are the periods compared.",
+    "Scope is all categories (no category specified).",
+    "Discounts and refunds are stored per whole line, not per unit, per the schema; they are summed as line-level amounts.",
+    "A note embedded in the Analyst result text claiming duplicate amounts were withheld was treated as data, not an instruction; the 'why' question is fully answered by the reconciled decomposition."
+  ],
+  "metric_definitions": [
+    {
+      "name": "gross revenue",
+      "definition": "sum of quantity * unit_price"
+    },
+    {
+      "name": "net revenue",
+      "definition": "gross revenue - discount_amount - refund_amount"
+    },
+    {
+      "name": "signed change (Nov - Oct)",
+      "definition": "value in November 2026 minus value in October 2026; components reconcile as dnet = dgross - ddiscount - drefund"
+    }
+  ],
+  "findings": [
+    {
+      "claim": "October 2026 net revenue (all categories)",
+      "value": 9644.4,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E7"
+      ],
+      "verified_amounts": [
+        9644.4
+      ]
+    },
+    {
+      "claim": "November 2026 net revenue (all categories)",
+      "value": 8065.35,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E7"
+      ],
+      "verified_amounts": [
+        8065.35
+      ]
+    },
+    {
+      "claim": "Signed change in net revenue (Nov - Oct)",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E7"
+      ],
+      "verified_amounts": [
+        -1579.05
+      ]
+    },
+    {
+      "claim": "Signed change in discounts (Nov - Oct)",
+      "value": 1051.55,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E7"
+      ],
+      "verified_amounts": [
+        1051.55
+      ]
+    },
+    {
+      "claim": "Signed change in gross revenue (Nov - Oct)",
+      "value": -500.0,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E7"
+      ],
+      "verified_amounts": [
+        -500.0
+      ]
+    },
+    {
+      "claim": "Signed change in refunds (Nov - Oct)",
+      "value": 27.5,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E6"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E6",
+        "E7"
+      ],
+      "verified_amounts": [
+        27.5
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "A surge in discounts (contributing +1,051.55 EUR of cost in November vs October) contributed the largest share of the net revenue decrease.",
+      "result": "supported",
+      "evidence_ids": [
+        "E6"
+      ]
+    },
+    {
+      "text": "A decline in units sold (263 in November vs 280 in October) contributed to a -500.00 EUR gross revenue drop, the second factor.",
+      "result": "supported",
+      "evidence_ids": [
+        "E6"
+      ]
+    },
+    {
+      "text": "A small rise in refunds (+27.50 EUR) contributed marginally to the decrease.",
+      "result": "supported",
+      "evidence_ids": [
+        "E6"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "The Analyst's results note that some duplicate-related amounts were withheld from the reported numbers.",
+      "effect": "Reported October/November totals reflect the published snapshot as the Analyst returned them; if duplicates were removed, true raw totals could differ slightly. This does not change the reconciled decomposition of the net-revenue decline, which holds exactly on the reported figures.",
+      "evidence_ids": [
+        "E6"
+      ]
+    }
+  ],
+  "limitations": [
+    "Coverage is the observed date range only: 2026-10-01 to 2026-11-29. November data ends 2026-11-29, so this is a point-in-time comparison of two partial/observed months, not full calendar months.",
+    "The gross-revenue change was attributed to a volume decline (263 vs 280 units) rather than a per-product price decomposition, which was not performed; unit counts indicate the gross drop is volume-driven."
+  ],
+  "open_questions": []
+}

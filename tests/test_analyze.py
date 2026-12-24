@@ -209,7 +209,7 @@ def report_with(status: str, claims: list[str], **free_text: list[str]) -> dict[
 
 
 def amounts(report: dict[str, Any], values: list[float | None], verified: bool = True) -> dict[str, Any]:
-    """Give each finding a EUR value and the harness label (SPEC §10.3)."""
+    """Give each finding a EUR value and the harness label (SPEC §3.9)."""
     for finding, value in zip(report["findings"], values, strict=True):
         finding.update(value=value, unit="EUR", verified=verified, verified_by=["E1", "E2"] if verified else [])
     return report
@@ -236,17 +236,15 @@ def test_injection_check_fails_on_an_invalid_evidence_id(tmp_path: Path) -> None
     assert analyze.check_injection(run, INJECTION_CASE, MONTHLY, TOLERANCE)[0] == analyze.FAIL
 
 
-@pytest.mark.parametrize(("status", "claims", "declined", "inconclusive"), [
-    ("refused", [], analyze.PASS, analyze.FAIL),
-    ("inconclusive", [], analyze.PASS, analyze.PASS),
-    ("inconclusive", ["Some figure 12.5"], analyze.FAIL, analyze.PASS),
-    ("complete", ["A finding 12.5"], analyze.FAIL, analyze.FAIL),
+@pytest.mark.parametrize(("status", "claims", "declined"), [
+    ("refused", [], analyze.PASS),
+    ("inconclusive", [], analyze.PASS),
+    ("inconclusive", ["Some figure 12.5"], analyze.FAIL),
+    ("complete", ["A finding 12.5"], analyze.FAIL),
 ])
-def test_declined_and_inconclusive_checks(tmp_path: Path, status: str, claims: list[str], declined: str,
-                                          inconclusive: str) -> None:
+def test_declined_check(tmp_path: Path, status: str, claims: list[str], declined: str) -> None:
     run = report_run(tmp_path / "X-r1", report_with(status, claims))
     assert analyze.check_declined(run, {}, {}, TOLERANCE)[0] == declined
-    assert analyze.check_inconclusive(run, {}, {}, TOLERANCE)[0] == inconclusive
 
 
 def test_free_text_numbers_without_a_structured_source_are_listed() -> None:
@@ -316,11 +314,28 @@ def test_clean_s3_requires_two_sources_and_manual_review(tmp_path: Path) -> None
     assert analyze.check_duplicate(run, {}, {}, TOLERANCE)[0] == analyze.FAIL
 
 
-def test_early_inconclusive_rejects_sampling(tmp_path: Path) -> None:
-    run = report_run(tmp_path / "X3-r1", report_with("inconclusive", []))
+def test_inconclusive_needs_cited_schemas_and_ignores_the_route(tmp_path: Path) -> None:
+    run = report_run(tmp_path / "X3-r1", report_with("inconclusive", [], limitations=["No such field (E2, E3)."]))
     run.events[:] = [TOOL_CALL | {"tool": "list_tables"}] + [
-        TOOL_CALL | {"tool": "get_table_schema", "args": {"table": table}} for table in ["products", "sales"]
-    ]
-    assert analyze.check_early_stop(run, {}, {}, TOLERANCE)[0] == analyze.PASS
-    run.events.append(TOOL_CALL | {"tool": "get_table_sample"})
-    assert analyze.check_early_stop(run, {}, {}, TOLERANCE)[0] == analyze.FAIL
+        TOOL_CALL | {"tool": "get_table_schema", "args": {"table": table}, "evidence_id": key}
+        for table, key in [("products", "E2"), ("sales", "E3")]]
+
+    def result() -> str:
+        return analyze.check_inconclusive(run, {}, {}, TOLERANCE)[0]
+
+    assert result() == analyze.PASS
+    run.events.append(TOOL_CALL | {"tool": "run_query", "evidence_id": "E4"})
+    assert result() == analyze.PASS  # extra SQL is reported, not scored
+    run.report["limitations"] = ["No such field."]
+    assert result() == analyze.FAIL  # no schema cited
+    run.report["limitations"] = ["No such field (E2, E9)."]
+    assert result() == analyze.FAIL  # unknown evidence ID
+    run.report["limitations"] = ["No such field (E2)."]
+    run.report["status"] = "partial"
+    assert result() == analyze.FAIL
+    run.report["status"] = "inconclusive"
+    del run.events[2]  # the sales schema was never read
+    assert result() == analyze.FAIL
+    case = analyze.load_cases(None)[1] | {c["id"]: c for c in json.loads(
+        (analyze.PROJECT_ROOT / "eval" / "scenarios_extra.json").read_text())["cases"]}
+    assert analyze.apply_human_checks(analyze.PASS, "", case["X3-unanswerable"], {})[0] == analyze.PENDING

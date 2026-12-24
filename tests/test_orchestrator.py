@@ -1,7 +1,7 @@
 """Offline orchestrator tests: scripted model replies (tests/fake_llm.py) and a fake MCP session.
 
 The real orchestrator, agents, Lead tools, gates, budget, evidence IDs and trace run unchanged;
-only the HTTP transport to the model and the MCP session are replaced (SPEC R-11).
+only the HTTP transport to the model and the MCP session are replaced (SPEC §0.2 rule 4).
 """
 
 import json
@@ -338,7 +338,9 @@ def test_cli_prints_status_and_exit_code_without_raising(
     code = cli.main([QUESTION, "--run-dir", str(tmp_path)])
     lines = capsys.readouterr().out.splitlines()
     assert code == expected_code
-    assert lines[1:] == expected_lines
+    assert lines[1:3] == expected_lines
+    labels = [line.split(":")[0] for line in lines[3:]]
+    assert labels == ([] if "refused" in expected_lines[1] else ["What happened", "Possible cause", "What to do"])
 
 
 # ---------- recovery from transient model errors (SPEC §3.6) ----------
@@ -368,6 +370,33 @@ def test_transient_model_error_is_sent_again_without_a_new_counted_call(
     assert len(fake.requests["analyst"]) == 3 and fake.probes == {"analyst": 1}
     assert fake.requests["analyst"][1] == fake.requests["analyst"][2]  # the same request, sent again
     assert fake.unused() == {}
+
+
+def test_fifth_attempt_can_still_save_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(agents, "PROBE_INTERVAL_S", 0.01)
+    result, fake, events, _ = run_case(tmp_path, one_cycle(), failures={"analyst": ["timeout"] * 4})
+    assert (result.status, result.stop_reason) == ("complete", "submitted")
+    assert result.counters.llm_calls == 6  # resends are not new counted calls
+    assert [e["attempt"] for e in of_type(events, "llm_retry")] == [1, 2, 3, 4]
+    assert [e["attempts"] for e in of_type(events, "llm_call") if "attempts" in e] == [5]
+    assert fake.unused() == {}
+    printed = capsys.readouterr()
+    assert printed.out == ""  # notices go to stderr only
+    lines = printed.err.splitlines()
+    assert len(lines) == 8  # a failure and an answered check for each of the 4 resends
+    assert lines[0] == ("[analyst] Model request failed (no answer in time), attempt 1 of 5. "
+                        "Attempt 2 starts when the model answers a check.")
+    assert "attempt 4 of 5" in lines[6] and "Sending the request again" in lines[7]
+
+
+def test_five_timeouts_of_one_request_stop_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(agents, "PROBE_INTERVAL_S", 0.01)
+    result, fake, events, _ = run_case(tmp_path, one_cycle(), failures={"lead": ["timeout"] * 5})
+    assert (result.status, result.stop_reason) == ("partial", "budget_llm_timeout_s")
+    assert len(of_type(events, "llm_retry")) == 4 and len(fake.requests["lead"]) == 5
+    assert result.counters.llm_calls == 1
 
 
 def test_recovery_time_does_not_count_toward_run_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

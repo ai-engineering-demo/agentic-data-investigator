@@ -1,0 +1,143 @@
+{
+  "status": "complete",
+  "question": "Why did net revenue decrease in November compared with October?",
+  "assumptions": [
+    "The question names no year; the sales data covers only 2026 (sales exist only in October and November 2026), so October and November 2026 are the months compared (E6, E7).",
+    "\"Total scope\" means all categories combined; a category breakdown is provided to identify primary contributors (E9, E10).",
+    "Discount and refund amounts are per sale line, not per unit, per the schema description (E3)."
+  ],
+  "metric_definitions": [
+    {
+      "name": "Gross revenue",
+      "definition": "Sum over sale lines of quantity x unit_price, before any deductions (E3)."
+    },
+    {
+      "name": "Net revenue",
+      "definition": "Gross revenue - discounts - refunds, where discount and refund amounts are per line (E3)."
+    },
+    {
+      "name": "Net revenue change",
+      "definition": "November 2026 net revenue minus October 2026 net revenue, decomposed as Delta gross - Delta discount - Delta refund."
+    },
+    {
+      "name": "Discount per line",
+      "definition": "Total discount in the month divided by number of sale lines in the month (E11)."
+    }
+  ],
+  "findings": [
+    {
+      "claim": "October 2026 total net revenue was 9644.40 EUR (gross 10287.00, discounts 406.60, refunds 236.00, 280 units, 150 sale lines).",
+      "value": 9644.4,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E9"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "November 2026 total net revenue was 8065.35 EUR (gross 9787.00, discounts 1458.15, refunds 263.50, 263 units, 138 sale lines).",
+      "value": 8065.35,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E9"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    },
+    {
+      "claim": "Net revenue decreased by 1579.05 EUR from October to November 2026, decomposed as gross -500.00, discounts +1051.55, refunds +27.50 (reconciles to -1579.05).",
+      "value": -1579.05,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E9"
+      ],
+      "verified": true,
+      "verified_by": [
+        "E9",
+        "E17"
+      ],
+      "verified_amounts": [
+        1579.05,
+        -500.0,
+        1051.55,
+        27.5,
+        -1579.05
+      ]
+    },
+    {
+      "claim": "Discounts were the primary contributor to the decrease: total discounts rose 406.60 to 1458.15 EUR (+1051.55), average discount per line rose from 2.71 to 10.57 EUR, and sale lines carrying a discount rose from 61 to 97; the largest November discount was in Home & Kitchen (527.00 EUR).",
+      "value": 1051.55,
+      "unit": "EUR",
+      "evidence_ids": [
+        "E11",
+        "E12"
+      ],
+      "verified": false,
+      "verified_by": [],
+      "verified_amounts": []
+    }
+  ],
+  "hypotheses": [
+    {
+      "text": "Larger discounts in November contributed to most of the net revenue decrease (primary factor, ~2/3 of the drop).",
+      "result": "supported",
+      "evidence_ids": [
+        "E9",
+        "E11",
+        "E12"
+      ]
+    },
+    {
+      "text": "Lower sales volume contributed to the decrease: gross fell 500.00 EUR entirely because units fell from 280 to 263, valued at October average prices; product prices were unchanged so price and mix effects are zero.",
+      "result": "supported",
+      "evidence_ids": [
+        "E9",
+        "E15",
+        "E16",
+        "E13"
+      ]
+    },
+    {
+      "text": "Higher refunds contributed to the decrease: refunds rose from 236.00 to 263.50 EUR (+27.50).",
+      "result": "supported",
+      "evidence_ids": [
+        "E9"
+      ]
+    },
+    {
+      "text": "A product price change contributed to the gross decrease.",
+      "result": "rejected",
+      "evidence_ids": [
+        "E13"
+      ]
+    }
+  ],
+  "data_quality": [
+    {
+      "issue": "Published snapshot has no excess duplicates for the two-month window: 288 rows, 288 distinct sale_id, 0 null sale_id, 0 excess duplicate rows; sale_id is unique and no rows were deleted.",
+      "effect": "No double counting in the monthly totals; row counts equal distinct sale_id per month (October 150, November 138).",
+      "evidence_ids": [
+        "E14",
+        "E9"
+      ]
+    },
+    {
+      "issue": "Snapshot date range is 2026-10-01 to 2026-11-29; 2026-11-30 is not present.",
+      "effect": "A day without recorded sales does not establish missing data, so this is reported only as coverage, not as a contributor to the change.",
+      "evidence_ids": [
+        "E7"
+      ]
+    }
+  ],
+  "limitations": [
+    "The data covers only October and November 2026; there is no other year or prior-period baseline.",
+    "November max date is 2026-11-29; the snapshot's final day is not present, reported as coverage only.",
+    "The discount rise is not split between the increase in the number of discounted lines (61->97) and the increase in average discount per line (2.71->10.57 EUR); both moved in the same direction and jointly explain the +1051.55 EUR."
+  ],
+  "open_questions": [
+    "How much of the November discount rise came from more lines carrying discounts versus larger discounts per line? (Data shows both rose but does not split the effect.)"
+  ]
+}
