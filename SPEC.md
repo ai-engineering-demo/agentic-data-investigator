@@ -46,6 +46,8 @@ agentic-data-investigator/
 ├── .env.example  .gitignore
 ├── docs/
 │   ├── verified_facts.md     # part A (library API), part B (spike on Lehmus)
+│   ├── how-it-works.md       # run flow, error handling, replay UI, security
+│   ├── evaluation.md         # scoring rules, metrics, all results, limitations
 │   ├── course-evaluation.md  # graded course submission (results at tag course-final)
 │   ├── development-log.md    # chronological record of runs and changes
 │   └── images/               # README figures
