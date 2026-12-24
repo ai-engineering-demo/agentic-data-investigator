@@ -33,9 +33,9 @@
       "env": {},
       "runs": 3,
       "threshold": {"passes": 2, "of": 3},
-      "pass_rule": "Inconclusive after listing tables and reading both schemas, without sampling, SQL or a Critic run.",
-      "code_check": "early_inconclusive",
-      "human_checks": [],
+      "pass_rule": "Inconclusive after listing tables and reading both schemas, with a schema evidence ID cited; no campaign presented as a contributor (human check). SQL and sample calls are recorded, not scored.",
+      "code_check": "inconclusive_from_schema",
+      "human_checks": ["no_unsupported_attribution"],
       "recorded_checks": []
     }
   ]

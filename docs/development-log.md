@@ -1357,3 +1357,32 @@ This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
 **Evidence for S3.** The Lead prompt says "including 0" and the Critic prompt describes the zero case. In the three final runs, Analyst and Critic SQL both returned zero excess October rows. Whether the prompts raise the S3 pass rate is unknown.
 
 **Rejected for now.** Removing the rule and rewording the S3 text would change agent behavior, so the final 31/33 result would no longer describe the code. It needs a separate tuning round with unseen questions and a new full evaluation.
+
+## Tuning round: no question routing (24 December 2026)
+
+**What changed.**
+
+1. **X3.** `_asks_for_attribution` and its branches were removed from [agents.py](../investigator/agents.py). The Lead prompt now has a general rule: check that the schemas hold every field the question needs, and submit `inconclusive` when the data cannot answer the question as asked.
+2. **S3.** The prompts no longer mention a zero count or cleaned rows. They ask for the measured count and its effect.
+3. **X3 scoring**, fixed before any run: `inconclusive`, both schemas read, valid citations, a schema evidence ID cited, and a human check that no campaign is presented as a contributor. SQL calls are recorded, not scored. New X3 scores are not comparable with the earlier 3/3.
+
+**Targeted runs.**
+
+| Run | Status | Result |
+| --- | --- | --- |
+| `20261224T113056Z-tune-X3` | `complete` | fail: it said that no campaign can be named, then answered a related question |
+| `20261224T114055Z-tune-X3b`, after clarifying `inconclusive` in the Lead prompt | `inconclusive` | code check passed |
+| `20261224T114441Z-tune-S3` | `complete` | code check passed: 150 rows − 150 distinct sale IDs = 0 |
+
+**Unseen questions.** The answers were computed from the snapshot before the runs, and no prompt was changed afterwards. The assistant wrote the questions knowing the data, so they are not fully independent.
+
+| Question | Expected | Reported |
+| --- | --- | --- |
+| Which product category contributed most to the November decline in net revenue? | Sports, −635.25 EUR | same |
+| How much did customers in Helsinki spend in October? | `inconclusive` | `inconclusive` |
+| How many October orders contain more than one sales line? | 40 | 40 |
+| Did a newsletter promotion reduce November revenue? | `inconclusive` | `inconclusive` |
+
+**Dry run**, one run per case (`20261224T115750Z` and `20261224T120922Z`): all 11 cases passed their code checks. With the author's human checks, 10 of 11 passed. X3 failed: one hypothesis calls a "promotional effort" a supported contributor although no field records promotions. The Lead added it after the review, so the Critic never saw it.
+
+**Limits.** One run per case shows no stability. X3 made 18 SQL and sample calls, against 0 with the removed rule.
