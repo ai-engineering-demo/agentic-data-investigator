@@ -1314,3 +1314,25 @@ This lowered that check's score from S1 2/3 and S7 3/3 to 1/3 and 1/3.
 - Three runs per case is a small sample. With an 85% per-run pass rate, a case misses 2/3 with probability 0.15³ + 3 × 0.85 × 0.15² ≈ 6%.
 - The human checks are the author's judgment, informed by an AI-drafted review.
 
+## SPEC clean-up (24 December 2026)
+
+**What changed.** [SPEC.md](../SPEC.md) now states current behavior only. Change history and run evidence were removed from §3.0, §3.4, §3.6, §5 and §6. No limit, gate, threshold, trace field or code changed.
+
+**Why.** Old and current behavior stood side by side, so a reader could take a superseded rule for the current one. The rule for parsing worker JSON was also stated twice in §3.0; it now stands once, in §3.4.
+
+**Where the removed history is:**
+
+| Removed from SPEC | Recorded in |
+| --- | --- |
+| Requests made after a worker's cap, in 143 traces (§3.6) | [Answer-only mode](#answer-only-mode-for-workers-at-their-cap-stage-9-phase-2) |
+| Context and rejected options of the recovery policy (§3.6) | "Recovery policy" in [Reading the evidence from the fifth evaluation](#reading-the-evidence-from-the-fifth-evaluation) |
+| Runs behind the answer-now message, gate 4 and the Critic reserve (§3.6) | Sections for `x3-baseline`, `x3-answer-gate` and `x3-reserve-year` |
+| Replay of four invalid replies (§3.4) and aborted evaluations (§6) | [Failure isolation](#failure-isolation-and-worker-json-recovery-after-the-sixth-aborted-evaluation) |
+| Why `evidence.json` was added (§5) | [Evidence file per run](#evidence-file-per-run-stage-9-phase-3) |
+
+**History that only SPEC held:**
+
+- **Recovery limits.** On 24 December 2026 `LLM_RETRIES` rose from 1 to 4 and `LLM_RECOVERY_MAX_S` from 300 to 900. In 8 saved runs with a timed-out request, the single resend was answered in 6 and timed out again in 2 ([B15](verified_facts.md)). Four failed requests of 120 s take 480 s, which leaves 900 − 480 = 420 s for waits and probes.
+- **JSON after prose.** In run `20261213T225433Z` (stage 5), `Qwen3.8-27B` wrote a sentence before the JSON object. The harness therefore starts at the first `{`.
+
+**Closed open point.** SPEC §3.6 still said that the order of tool calls was not probed. Saved traces now confirm that they run one by one ([A4.4](verified_facts.md)).
